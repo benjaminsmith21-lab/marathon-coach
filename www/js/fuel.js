@@ -1,6 +1,8 @@
 // Fuelling guidance per session. opts.fasted = usually trains on coffee/nothing; opts.raceKm = main race distance.
 // General sports-nutrition guidance, not medical advice.
 
+// Two-bottle DIY setup: one strong drink, one water; alternating sips mixes to roughly 6–8% in the stomach
+export const DIY_DRINK = '450 ml water + 55 g sugar (about 4½ tbsp) + ¼ tsp salt + a squeeze of lemon';
 export function fuelPlan(d, weightKg = 100, opts = {}) {
   const fasted = opts.fasted !== false; const rk = +opts.raceKm || 42.195;
   const coffee = fasted ? ', plus your black coffee' : '';
@@ -32,10 +34,23 @@ export function fuelPlan(d, weightKg = 100, opts = {}) {
     title: 'Race-day fuel', short: ['Carbs 3 h out. Gel every 30 min.', 'Eat anything. You earned it.'],
     rows: [
       ['Before', '2.5–3 h before the start', `A big carb breakfast: 2 slices of toast or a bagel with honey and jam, a banana, and a sports drink (around 150 g of carbs). ${fasted ? 'Your usual black coffee about an hour before.' : 'Coffee about an hour before if you usually have it.'}`, 'Muscle fuel stores top up overnight; breakfast refills the liver. Use exactly what you practised on long runs. Nothing new on race day.'],
-      ['During', 'From 30 min, every 30–35 min', 'A gel with water at aid stations, aiming for 45–60 g of carbs an hour.', 'You only store enough fast fuel for roughly 90 minutes of running. Steady top-ups from early on are what stop the wall at 30 km.'],
+      ['During', 'From 30 min, every 30–35 min', 'A gel with water at aid stations, aiming for 45–60 g of carbs an hour. If you\'ve rehearsed it: 100 mg of caffeine (tablet or caffeinated gel) at about 2 hours.', 'You only store enough fast fuel for roughly 90 minutes of running. Steady top-ups from early on are what stop the wall at 30 km.'],
       ['After', 'Within an hour', 'Whatever you fancy, with plenty of fluid. Celebrate.', 'Recovery starts now, and so does the birthday.'],
     ],
   };
+  if ((k === 'long' || isB || km >= 14) && opts.fuelStyle === 'diy' && k !== 'race') {
+    const trail = /Trail/.test(d.title) || isB;
+    const dur = km * (opts.longPace || 420);
+    const extraMin = Math.max(0, dur / 60 - 95); const extraGels = Math.ceil(extraMin / 35);
+    const rows = [
+      ['Before', '1.5–2 h before', `Toast with honey and a banana (60–80 g of carbs)${coffee}.`, 'Long runs are where you train your stomach for race morning.'],
+      ['Bottles', 'Pack two', `Drink bottle: ${DIY_DRINK}. Second bottle: plain water.`, 'The drink is strong on purpose: chased with water it mixes to about 6–8% in your stomach, the range that empties fast without sloshing.'],
+      ['During', 'From 20–30 min, every 15 min', `A few mouthfuls of drink, then a mouthful of water.${extraGels ? ` The drink bottle covers about 90 minutes: add ${extraGels} gel${extraGels > 1 ? 's' : ''} (or a refill) after that, one every 35 min.` : ''}`, 'About 45–60 g of carbs an hour keeps the late-run fade away.'],
+      ...(km >= 18 && ['Build', 'Peak'].includes(d.phase) ? [['Rehearse', 'Race-day practice', 'On 2–3 of these long runs: gels instead of the drink (that\'s race day, no vest) and, if you want caffeine on race day, a 100 mg tablet around halfway.', 'Nothing new on race day. Your gut and your heart rate both need a trial run.']] : []),
+      ['After', 'Within 30–60 min', 'Carbs and protein: a protein shake or chocolate milk with a banana, then a proper meal.', 'Refill fuel stores and start muscle repair. Don\'t cut calories on long-run days.'],
+    ];
+    return { title: 'Long-run fuel', short: ['Toast + banana 2 h out. Drink bottle from 20 min.', 'Shake or choc milk now, then a meal.'], rows };
+  }
   if (k === 'long' || isB || (k === 'race' && isB) || km >= 14) {
     const trail = /Trail/.test(d.title) || isB;
     return {
