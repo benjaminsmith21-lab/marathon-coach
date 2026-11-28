@@ -940,7 +940,8 @@ function renderPlan() {
       <div><span class="wn">Week ${w.week}</span><span class="phase ph-${w.phase}">${w.phase}${w.cutback ? ' · easier' : ''}</span>${w.bRace ? `<span class="phase ph-B">${esc(w.bRace)}</span>` : ''}${S.busy[w.mon] ? '<span class="phase ph-busy">busy</span>' : ''}<div class="small muted">${fmtDate(w.mon, { day: 'numeric', month: 'short' })}</div></div>
       <div class="wk-r"><b>${pk} km</b>${ak != null ? `<div class="mini"><i style="width:${pct}%"></i></div>` : ''}</div></div>`;
     if (S.openWeek === w.week) {
-      html += `<div class="weekbar"><button class="pb ${S.busy[w.mon] ? 'on' : ''}" data-busy="${w.mon}">${S.busy[w.mon] ? 'Busy week ✓' : 'Busy week?'}</button><button class="pb" data-checkin="${w.mon}">Copy check-in</button></div><div class="week-b">`;
+      const soon = cur && (w === cur || w.week === cur.week + 1);
+      html += `${soon ? `<div class="weekbar"><button class="pb ${S.busy[w.mon] ? 'on' : ''}" data-busy="${w.mon}">${S.busy[w.mon] ? 'Busy week ✓' : 'Busy week? Lighten it'}</button></div>` : ''}<div class="week-b">`;
       weekDays(w).forEach((d, i) => {
         const k = kmOnDate(S.activities, d.date); const past = d.date < t;
         const ok = d.date <= t && sessionDone(d, d.date) && d.kind !== 'rest';
