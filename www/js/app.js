@@ -62,7 +62,7 @@ function schedulePush() {
 }
 async function doPush(manual) {
   try {
-    const r = await pushToIntervals(dayFor, planPaces(), 14);
+    const r = await pushToIntervals(dayFor, planPaces(), 14, () => {}, watchHr());
     if (manual) toast(`Sent ${r.count} runs to Intervals.icu${r.removed ? `, removed ${r.removed}` : ''}. Sync Garmin Connect to get them on your watch.`, 5000);
   } catch (e) { if (manual) toast(e.message, 6000); console.warn(e); }
 }
@@ -99,6 +99,7 @@ const raceName = () => S.settings.raceName || raceProfile(raceKm()).label;
 // Training paces come from the pace basis (current fitness, once you accept a suggestion) or the goal.
 // Race pace always stays at the goal.
 const planPaces = () => { const rk = S.plan.raceKm || 42.195; const basis = +S.settings.paceBasis || S.plan.goalSec; const p = paces(basis, rk); p.mp = S.plan.goalSec / rk; return p; };
+function watchHr() { const c = hrCaps(); return { easy: c.easy, long: c.long, max: maxHrEst(), mode: S.settings.watchTargets || 'hr' }; }
 function maxHrEst() { const s = S.settings; const ag = ageOn(today(), s); const seen = Math.max(0, ...S.activities.filter((x) => x.maxHr && x.date >= addDays(today(), -365)).map((x) => x.maxHr)); if (+s.maxHr) return +s.maxHr; return Math.max(seen, ag ? Math.round(208 - 0.7 * ag) : 0, +s.hrEasy ? Math.round(+s.hrEasy / 0.75) : 0) || null; }
 function prediction() {
   if (!S.plan) return null;
@@ -645,6 +646,22 @@ function endPause() {
     });
   } else toast({ t: 'Welcome back', s: r ? `Easing you in until ${fmtDate(r.endsOn, { day: 'numeric', month: 'short' })}` : 'Straight back into the plan', ic: 'play' });
 }
+function watchTipsHtml(d) {
+  const hrMode = (S.settings.watchTargets || 'hr') === 'hr' && store.get('intervalsKey');
+  const easyish = ['easy', 'long'].includes(d.kind) && !/trail|race-pace|MP/i.test(d.title);
+  const c = hrCaps(); const cap = d.kind === 'long' ? c.long : c.easy; const mx = maxHrEst();
+  const est = d.kind === 'long' && planPaces() ? d.km * ((planPaces().long[0] + planPaces().long[1]) / 2) : 0;
+  const tips = [];
+  if (easyish) {
+    tips.push(['Target', hrMode && mx ? `Heart rate ${Math.round(Math.floor(cap / mx * 100 - 10) * mx / 100)}–${cap} bpm. Your watch beeps if you drift above it; slow down or walk until it settles.` : `Heart rate under ${cap}. Pace is only a ceiling.`]);
+    tips.push(['Data screen', 'Heart rate (big), heart-rate zone gauge, distance, time. Leave pace off this screen so it can\'t tempt you.']);
+  } else if (['quality', 'mp', 'race'].includes(d.kind)) {
+    tips.push(['Data screen', 'Lap pace (big), lap distance, heart rate, time. The workout handles the reps and recoveries.']);
+  } else tips.push(['Data screen', 'Heart rate, distance, time.']);
+  if (est >= 90 * 60) tips.push(['Fuel', hrMode ? `Built into the workout: each new step (every 35 min) is your cue for a gel and a few mouthfuls of water.` : 'Set a recurring time alert (Run settings → Alerts → Time → every 35:00) as your gel reminder.']);
+  if (d.km >= 14) tips.push(['Drink', 'Carry 500 ml if it\'s over about 20°C or longer than 90 minutes. Sip to thirst.']);
+  return `<details class="adjust watch"><summary>${icon('watch', 16)} Watch setup for this run</summary>${tips.map(([k, v]) => `<div class="rp-seg"><b>${k}</b><span>${v}</span></div>`).join('')}</details>`;
+}
 function readinessSheet(t, d, r) {
   const h = r.hrv, sl = r.sleep; const lines = [];
   if (h?.lastNight && h?.weekly) { const pct = Math.round((1 - h.lastNight / h.weekly) * 100); lines.push(`<b>HRV ${h.lastNight} ms</b> last night, against your 7-day average of ${h.weekly}${pct > 0 ? ` (${pct}% lower)` : ''}. Lower HRV usually means your body is still busy recovering: from training, stress, poor sleep or alcohol.`); }
@@ -1008,6 +1025,7 @@ function openDay(date) {
     ${d.km ? `<div class="m small-m">${d.km}<small>km</small>${d.paceText ? `<span class="pace">${esc(d.paceText)}</span>` : ''}</div>` : ''}
     ${d.kind === 'strength' ? whyHtml(d.strength?.type) : (() => { const rc = runCoach(d, date); return rc ? `<section class="coach sheet-coach"><div class="coach-k">${icon('sparkles', 14)} Coach</div><div class="coach-h">${esc(rc.head)}</div>${d.detail && !rc.hasHistory ? `<p>${esc(d.detail.replace(/ Take a gel every[^.]*\./, ''))}</p>` : ''}${rc.lines.map((l) => `<p>${l}</p>`).join('')}</section>` : `<div class="detail">${esc(d.detail || '')}</div>`; })()}
     ${d.km ? `<div class="strength">${warmupHtml(runWarmup(d))}</div>` : ''}
+    ${d.km ? watchTipsHtml(d) : ''}
     ${d.strength ? `<div class="str-row" style="margin-top:12px"><div>${d.kind === 'strength' ? '' : `<b>${esc(d.strength.title)}</b>`}<div class="small muted">~${d.strength.mins || 40} min</div></div>${S.sDone[date] ? '<div class="donepill">✓ Done</div>' : `<button class="btn" id="sheetWo" style="width:auto;margin:0">Start</button>`}</div>` : ''}
     ${strengthHtml(d.strength, d.prehab, d.niggleNote, d.date, d.kind === 'strength')}
     ${acts.length ? `<h2>Logged</h2>${acts.map((a) => `<div class="act-row"><span class="muted">${a.type}</span><span>${esc(a.name || '')}</span><b>${a.km ? a.km + ' km' : fmtDuration(a.sec)}</b></div>`).join('')}` : ''}
@@ -1294,6 +1312,9 @@ function renderSettings() {
         <input id="gkey" type="password" placeholder="${store.get('garminKey') ? '•••••• saved' : 'Personal API key'}"><div class="btns"><button class="btn" id="saveG">Save & sync</button><button class="btn ghost" id="clrG">Remove</button></div></div>
       <div class="card"><div class="row between"><b>Intervals.icu → watch</b><span class="tag ${store.get('intervalsKey') ? 'ok' : ''}">${store.get('intervalsKey') ? 'Connected' : 'Not connected'}</span></div>
         <details class="info"><summary>Setup<span>ⓘ</span></summary>${stepsHtml(INTERVALS_STEPS(S.plan ? thresholdPaceLabel(planPaces()) : null))}</details>
+        <label>Easy and long runs on the watch target</label>
+        <div class="seg3 seg2">${[['hr', 'Heart rate'], ['pace', 'Pace']].map(([v, l]) => `<button class="pb ${(s.watchTargets || 'hr') === v ? 'on' : ''}" data-wt="${v}">${l}</button>`).join('')}</div>
+        ${(s.watchTargets || 'hr') === 'hr' ? `<p class="inline-warn">${icon('info', 15)} In Intervals.icu → Settings → Run, set <b>Max HR to ${maxHrEst() || '…'}</b>. Targets are sent as % of max, so this makes them land on your caps (${hrCaps().easy} easy, ${hrCaps().long} long).</p>` : ''}
         <input id="ikey" type="password" placeholder="${store.get('intervalsKey') ? '•••••• saved' : 'API key'}"><div class="btns"><button class="btn" id="saveI">Save & send</button><button class="btn ghost" id="clrI">Remove</button></div></div>
       <details class="card info"><summary><b>Strava (optional)</b><span>ⓘ</span></summary>
         <p class="small muted">Reportedly subscriber-only since Oct 2026. Create an app at strava.com/settings/api (callback domain: localhost), authorise, then paste the URL you land on.</p>
@@ -1402,6 +1423,7 @@ function renderSettings() {
   view.querySelectorAll('[data-nt]').forEach((b) => b.addEventListener('click', () => { const n = ncfg(); n[b.dataset.nt] = { ...n[b.dataset.nt], on: !n[b.dataset.nt].on }; save(); renderSettings(); }));
   view.querySelectorAll('[data-ntt]').forEach((el) => el.addEventListener('change', () => { const n = ncfg(); n[el.dataset.ntt] = { ...n[el.dataset.ntt], t: el.value || n[el.dataset.ntt].t }; save(); scheduleReminders(); }));
   $('#ntTest')?.addEventListener('click', async () => { const ok = await sendTest(); toast(ok ? { t: 'Test on its way', s: 'Arrives in a few seconds' } : { t: 'Couldn\'t send', s: notifyAvailable() ? 'Notifications are blocked in Android settings' : 'Only works in the Android app', tone: 'bad' }); });
+  view.querySelectorAll('[data-wt]').forEach((b) => b.addEventListener('click', () => { S.settings.watchTargets = b.dataset.wt; save(); renderSettings(); toast({ t: b.dataset.wt === 'hr' ? 'Heart-rate targets' : 'Pace targets', s: 'Re-sending your next 2 weeks to the watch' }); }));
   view.querySelectorAll('[data-sex]').forEach((b) => b.addEventListener('click', () => { S.settings.sex = b.dataset.sex; save(); renderSettings(); }));
   $('#fBday')?.addEventListener('change', (e) => { S.settings.birthday = e.target.value; if (e.target.value) S.settings.age = ageOn(today(), S.settings); save(); renderSettings(); });
   view.querySelectorAll('[data-fast]').forEach((b) => b.addEventListener('click', () => { S.settings.fasted = b.dataset.fast === '1'; save(); renderSettings(); }));

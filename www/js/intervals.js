@@ -25,9 +25,21 @@ function jogStep(txt, p) {
   return `- Jog 2m ${pr(p.recovery)}`;
 }
 
+// Heart-rate band as % of max HR (Intervals.icu can't take absolute bpm): cap at the top, ~10% below it at the bottom
+const hrBand = (cap, max) => { const hi = Math.floor((cap / max) * 100); return `${hi - 10}-${hi}% HR`; };
+// Long easy runs over ~90 min become time steps so the watch beeps at every gel: each new step = gel + water
+function fuelSteps(totalSec, target) {
+  const every = 35 * 60; const n = Math.floor((totalSec - 10 * 60) / every);
+  if (n < 2) return null;
+  const rest = Math.max(5, Math.round((totalSec - n * every) / 60));
+  const mid = n - 1 > 1 ? `Gel now ${n - 1}x\n- Gel + water ${Math.round(every / 60)}m ${target}\n\n` : `- Gel + water ${Math.round(every / 60)}m ${target}\n`;
+  return `- Settle in ${Math.round(every / 60)}m ${target}\n\n${mid}- Last gel, then finish ${rest}m ${target}`;
+}
 // Convert a plan day into Intervals.icu workout text. Returns null for non-runs.
-export function workoutText(d, p) {
+// hr: { easy, long, max, mode: 'hr' | 'pace' }. In HR mode easy and long runs target heart rate instead of pace.
+export function workoutText(d, p, hr = null) {
   if (!d || !d.km || d.kind === 'rest') return null;
+  const useHr = hr && hr.mode !== 'pace' && hr.max;
   const det = d.detail || '';
   const wu = `Warmup\n- ${km(2)} ${pr(p.easy)}\n`;
   const cd = `\n\nCooldown\n- ${km(2)} ${pr(p.easy)}`;
@@ -35,15 +47,17 @@ export function workoutText(d, p) {
 
   if (d.kind === 'race') {
     if (/^B RACE/.test(d.title)) return `- ${km(d.km)} Z3 HR`;
-    return `- ${km(42.2)} ${p1(p.mp)}`;
+    return `- ${km(d.km)} ${p1(p.mp)}`;
   }
   if (d.title === 'Trail long run') return `- ${km(d.km)} Z2 HR`;
   if (d.kind === 'long') {
+    const tgt = useHr ? hrBand(hr.long, hr.max) : pr(p.long);
     if ((m = det.match(/finish with (\d+) km/))) {
       const mp = +m[1];
-      return `- ${km(d.km - mp)} ${pr(p.long)}\n- Marathon pace ${km(mp)} ${p1(p.mp)}`;
+      return `- ${km(d.km - mp)} ${tgt}\n- Race pace ${km(mp)} ${p1(p.mp)}`;
     }
-    return `- ${km(d.km)} ${pr(p.long)}`;
+    const est = d.km * ((p.long[0] + p.long[1]) / 2);
+    return (useHr && est >= 90 * 60 && fuelSteps(est, tgt)) || `- ${km(d.km)} ${tgt}`;
   }
   if (/strides/i.test(d.title) || /strides/i.test(det)) {
     return `- ${km(Math.max(1, d.km - 0.6))} ${pr(p.easy)}\n\nStrides 6x\n- Stride 20s ${pr(p.interval)}\n- Walk/jog 40s ${pr(p.recovery)}`;
@@ -71,11 +85,12 @@ export function workoutText(d, p) {
   if ((m = det.match(/([\d.]+)\s*km @ marathon pace/))) return `${wu}\n- Marathon pace ${km(+m[1])} ${p1(p.mp)}${cd}`;
   // Easy / recovery / shake-out / anything else
   const rng = /recovery|shake/i.test(d.title) ? p.recovery : p.easy;
+  if (useHr) return `- ${km(d.km)} ${hrBand(/recovery|shake/i.test(d.title) ? hr.easy - 5 : hr.easy, hr.max)}`;
   return `- ${km(d.km)} ${pr(rng)}`;
 }
 
 // Push the next `days` days. Upserts by external_id; deletes events for days that are no longer runs.
-export async function pushToIntervals(dayFor, paces, days = 14, log = () => {}) {
+export async function pushToIntervals(dayFor, paces, days = 14, log = () => {}, hr = null) {
   const headers = auth();
   const pushed = store.get('intervalsPushed', {}); // date -> event id
   const events = [];
@@ -84,7 +99,7 @@ export async function pushToIntervals(dayFor, paces, days = 14, log = () => {}) 
   for (let i = 0; i < days; i++) {
     const date = addDays(t, i);
     const d = dayFor(date);
-    const text = workoutText(d, paces);
+    const text = workoutText(d, paces, hr);
     if (text) {
       events.push({
         category: 'WORKOUT', type: 'Run', start_date_local: `${date}T00:00:00`,
