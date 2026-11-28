@@ -1,0 +1,39 @@
+name: Clean up old releases
+
+# Run this yourself from the Actions tab ("Run workflow").
+# Deletes every release, tag and build run except the newest release, so old versions of the code
+# can't be downloaded any more. The app only ever uses the newest release, so updates keep working.
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete old releases and their tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          LATEST=$(gh api repos/$REPO/releases/latest --jq .tag_name)
+          echo "Keeping $LATEST"
+          gh api --paginate "repos/$REPO/releases?per_page=100" --jq '.[].tag_name' | while read t; do
+            [ "$t" = "$LATEST" ] && continue
+            gh release delete "$t" -R "$REPO" --yes --cleanup-tag && echo "deleted $t"
+          done
+          gh api --paginate "repos/$REPO/git/matching-refs/tags" --jq '.[].ref' | while read ref; do
+            [ "$ref" = "refs/tags/$LATEST" ] && continue
+            gh api -X DELETE "repos/$REPO/git/$ref" && echo "deleted $ref"
+          done
+      - name: Delete old build runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh api --paginate "repos/$REPO/actions/runs?per_page=100" --jq '.workflow_runs[] | select(.id != ${{ github.run_id }}) | .id' | while read id; do
+            gh api -X DELETE "repos/$REPO/actions/runs/$id" >/dev/null && echo "deleted run $id"
+          done
