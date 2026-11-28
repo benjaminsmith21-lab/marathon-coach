@@ -827,7 +827,8 @@ function renderToday() {
   const done = kmOnDate(S.activities, t);
   const fresh = newMilestones();
   let html = '';
-  if (fresh.length) html += `<div class="celebrate"><div class="burst">${icon('trophy', 28)}</div><div><b>${esc(fresh[0].label)}</b><div class="small muted">Milestone unlocked${fresh.length > 1 ? ` (+${fresh.length - 1} more)` : ''}</div></div><button class="icon" id="msOk">${icon('check', 18)}</button></div>`;
+  let celebrateHtml = '';
+  if (fresh.length) celebrateHtml = `<div class="celebrate"><div class="burst">${icon('trophy', 28)}</div><div><b>${esc(fresh[0].label)}</b><div class="small muted">Milestone unlocked${fresh.length > 1 ? ` (+${fresh.length - 1} more)` : ''}</div></div><button class="icon" id="msOk">${icon('check', 18)}</button></div>`;
   // Hero: full-bleed poster
   const cd = countdownText();
   const dateLine = `${esc(fmtDate(t, { weekday: 'long', day: 'numeric', month: 'short' }))}${d?.phase ? ` · ${d.phase} week ${w ? w.week : ''}` : ''}${cd ? `<span class="p-count">${esc(cd)}</span>` : ''}`;
@@ -862,6 +863,7 @@ function renderToday() {
       html += `<div class="line-item"><div><b>${r.level === 'red' ? 'Recovery is poor' : 'Recovery is down'}</b><div class="small muted">${esc(r.reasons.join(' · '))}</div></div><button class="btn ghost" id="swapEasy">Make it easy</button></div>`;
     }
   }
+  html += celebrateHtml;
   // Race week
   { const rw = raceWeekRace(t); if (rw) { const dd = daysBetween(t, rw.date); const plan = racePlan(rw, {}); const kd = Object.values(S.raceKit[rw.date] || {}).filter(Boolean).length;
     html += `<button class="rw-card" id="rwOpen"><div><div class="rw-k">${dd === 0 ? 'Race day' : 'Race week'}</div><b>${esc(rw.name)}${dd === 0 ? '' : dd === 1 ? ' tomorrow' : ` in ${dd} days`}</b><span>Pacing · fuel · race morning · kit ${kd}/${plan.kit.length}</span></div>${icon('chevron-right', 18)}</button>`; S._rw = rw; } }

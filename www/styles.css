@@ -512,3 +512,8 @@ button.p-ready { border: 0; cursor: pointer; font-family: inherit; font-size: 12
 .rw-card.ck { margin-top: 4px; background: linear-gradient(120deg, rgba(96,165,250,.2), rgba(96,165,250,.05)); } .rw-card.ck .rw-k { color: var(--blue); }
 details.adjust.watch { margin-top: 10px; border-top: 0; padding-top: 0; }
 .info-box { display: block; font-size: 13.5px; line-height: 1.45; color: var(--soft); background: var(--panel2); border-radius: 12px; padding: 10px 12px; margin: 10px 0 4px; } .info-box b { color: var(--text); }
+/* Update banner: floats above the tab bar, within thumb reach */
+#updateBar.update { position: fixed; left: 12px; right: 12px; max-width: 560px; margin: 0 auto; bottom: calc(84px + env(safe-area-inset-bottom)); z-index: 45; display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 16px; border-radius: 16px; background: var(--act); color: #fff; box-shadow: 0 12px 30px rgba(0,0,0,.45); top: auto; }
+#updateBar.update span { flex: 1; font-weight: 600; font-size: 14px; }
+#updateBar.update .btn { width: auto; margin: 0; background: #fff; color: var(--act); padding: 9px 14px; font-size: 14px; }
+.celebrate { margin-top: 14px; }
