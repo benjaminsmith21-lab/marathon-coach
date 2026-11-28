@@ -480,8 +480,9 @@ function raceProgressHtml() {
   const ran = Math.round(W.reduce((a, w) => a + (w.mon <= t ? actualKm(w) : 0), 0));
   const planned = Math.round(W.reduce((a, w) => a + plannedKm(w), 0));
   const marks = (S.settings.bRaces || []).filter((r) => r.date >= start && r.date <= end).map((r) => `<span class="rp-mark b" style="left:${(daysBetween(start, r.date) / span) * 100}%"><em>${esc(r.name || 'B race')}</em></span>`).join('');
-  return `<h2>Road to race day</h2><div class="card rp"><div class="row between"><b>${icon('flag', 16)} ${esc(raceName())}</b><span class="small muted">Week ${Math.min(W.length, pastWeeks.length + 1)} of ${W.length}</span></div>
-    <div class="rp-track"><i style="width:${pos * 100}%"></i>${marks}<span class="rp-mark a" style="left:100%"><em>Marathon</em></span><span class="rp-you" style="left:${pos * 100}%"></span></div>
+  return `<div class="card rp"><div class="row between"><b>${icon('flag', 16)} ${esc(raceName())}</b><span class="small muted">Week ${Math.min(W.length, pastWeeks.length + 1)} of ${W.length}</span></div>
+    <div class="rp-track"><i style="width:${pos * 100}%"></i>${marks}<span class="rp-mark a" style="left:100%"><em>${esc(S.settings.raceShort || 'Race')}</em></span><span class="rp-you" style="left:${pos * 100}%"></span></div>
+    ${predictHtml()}
     <div class="rp-stats"><div><b>${ran}</b><span>km run</span></div><div><b>${planned}</b><span>km planned</span></div><div><b>${Object.keys(S.sDone).length}</b><span>strength sessions</span></div></div></div>`;
 }
 const MILESTONES = [
@@ -862,7 +863,6 @@ function renderToday() {
       else if (ratio > 1.15) html += `<p class="inline-warn">${icon('triangle-alert', 15)} Last week: ${Math.round(ratio * 100)}% of plan. Extra km is how injuries start.</p>`;
     }
   }
-  html += raceProgressHtml();
   view.innerHTML = html;
   const p = planPaces();
   { const n = ringParts(t).filter((x) => x.ok).length; if (S._ringPrev != null && n > S._ringPrev) $('#ringBtn svg')?.classList.add('bump'); S._ringPrev = n; }
@@ -904,7 +904,7 @@ function predictHtml() {
   const snooze = store.get('paceSnooze');
   const suggest = Math.abs(diff) > (strong ? 0.05 : 0.08) && !(diff < 0 && !strong) && (!snooze || daysBetween(snooze, today()) >= 14);
   const easyNow = paceLabel(planPaces(), 'easy'); const easyNew = (() => { const p = paces(pr.sec, S.plan.raceKm || 42.195); return paceLabel(p, 'easy'); })();
-  return `<div class="card pred"><div class="row between"><b>${icon('flag', 16)} If you raced today</b><span class="pred-tag ${status.k}">${status.k === 'on' ? 'On track' : status.k === 'ahead' ? 'Ahead' : 'Building'}</span></div>
+  return `<div class="pred"><div class="row between"><b>If you raced today</b><span class="pred-tag ${status.k}">${status.k === 'on' ? 'On track' : status.k === 'ahead' ? 'Ahead' : 'Building'}</span></div>
     <div class="pred-v">${fmtRace(pr.lo)}–${fmtRace(pr.hi)}</div>
     <div class="small muted">Best guess ${fmtRace(pr.sec)} · goal ${esc(S.settings.goal)} · ${status.t}</div>
     ${nPts >= 2 ? lineChart(hist, { color: 'var(--act)', unit: ' min' }) : ''}
@@ -920,19 +920,18 @@ function predictHtml() {
 function pacesHtml() {
   const p = planPaces();
   const basis = +S.settings.paceBasis;
-  return `<details class="card info paces"><summary><b>Your paces</b><span class="small muted">${basis ? `training from ${fmtRace(basis)}` : `goal ${esc(S.settings.goal)}`}</span></summary>
+  return `<details class="card info paces"><summary><b>Training paces</b><span class="small muted">${basis ? `training from ${fmtRace(basis)}` : `goal ${esc(S.settings.goal)}`}</span></summary>
     ${basis ? `<div class="small muted" style="margin-bottom:8px">Easy, long, threshold and interval paces are set from your current fitness (${fmtRace(basis)}). Race pace stays at your ${esc(S.settings.goal)} goal. <button class="linkbtn" id="paceReset">Use goal paces instead</button></div>` : ''}
     <div class="pace-grid"><span class="k-easy-text">Easy</span><b>${paceLabel(p, 'easy')}</b><span class="k-long-text">Long</span><b>${paceLabel(p, 'long')}</b>
     <span class="k-mp-text">${raceKm() >= 30 ? 'Marathon' : 'Race'}</span><b>${paceLabel(p, 'mp')}</b><span class="k-quality-text">Threshold</span><b>${paceLabel(p, 'tempo')}</b><span class="k-quality-text">Interval</span><b>${paceLabel(p, 'interval')}</b></div>
-    <div class="small muted">Easy and long runs: heart rate first (under ~${hrCaps().easy}/${hrCaps().long}). Pace is a ceiling.</div></details>`;
+    <div class="small muted">These are the targets on your watch. Easy and long runs: heart rate comes first (under ~${hrCaps().easy}/${hrCaps().long}); pace is just a ceiling.</div></details>`;
 }
 function renderPlan() {
   if (!S.plan) { view.innerHTML = '<div class="card">No plan yet. Generate one in Settings.</div>'; return; }
   const t = today(); const cur = weekFor(t);
   if (S.openWeek == null) S.openWeek = cur ? cur.week : 1;
   const lp = store.get('intervalsLastPush');
-  let html = raceProgressHtml() + predictHtml() + pacesHtml();
-  if (store.get('intervalsKey')) html += `<div class="card row between slim"><div><b>Watch sync</b><div class="small muted">${lp ? 'Sent ' + new Date(lp.at).toLocaleString('en-AU', { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : 'Not sent yet'} · auto on changes</div></div><button class="btn ghost" id="pushNow" style="width:auto;margin:0">Send now</button></div>`;
+  let html = raceProgressHtml();
   S.plan.weeks.forEach((w) => {
     const pk = plannedKm(w); const isPast = addDays(w.mon, 6) < t;
     const ak = isPast || w === cur ? actualKm(w) : null;
@@ -953,6 +952,7 @@ function renderPlan() {
     }
     html += '</div>';
   });
+  html += pacesHtml();
   view.innerHTML = html;
   view.querySelectorAll('[data-busy]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); const m = b.dataset.busy; if (S.busy[m]) delete S.busy[m]; else S.busy[m] = true; save(); renderPlan(); toast(S.busy[m] ? 'Busy week: long run, hills and one strength session kept.' : 'Back to the full week.', 4000); }));
   view.querySelectorAll('[data-checkin]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); copyCheckin(b.dataset.checkin); }));
@@ -1090,26 +1090,26 @@ function renderData() {
   const allActs = S.activities;
   const earned = MILESTONES.filter((m) => S.milestones?.[m.id] || m.test());
   view.innerHTML = `
-    <div class="syncbar"><span class="small muted">${S.lastSync ? 'Synced ' + new Date(S.lastSync).toLocaleString('en-AU', { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : 'Not synced yet'}</span>
-      <span id="syncLog" class="small muted"></span>${hasGarmin ? `<button class="btn ghost" id="syncG" style="width:auto;margin:0">${icon('refresh-cw', 15)} Sync</button>` : '<button class="btn ghost" data-go="settings" style="width:auto;margin:0">Connect Garmin</button>'}</div>
     <div class="grid2 heads">
       <div class="stat"><div class="l">This week</div><div class="v">${thisKm}<small> km</small></div><div class="d ${thisKm >= lastKm ? 'up' : ''}">${lastKm ? `last week ${lastKm}` : ''}</div></div>
       <div class="stat"><div class="l">Easy-run HR</div><div class="v">${hrNow ?? '–'}</div><div class="d ${hrNow && hrNow <= hrCaps().easy ? 'up' : 'down'}">${hrNow ? (hrNow <= hrCaps().easy ? `under the ${hrCaps().easy} cap ✓` : `${hrNow - hrCaps().easy} over the cap`) : 'needs synced runs'}</div></div>
       <div class="stat"><div class="l">Cadence</div><div class="v">${cadNow ?? '–'}</div><div class="d ${cadNow && cadNow >= cadenceTarget(today()) ? 'up' : ''}">target ${cadenceTarget(today())}</div></div>
       <div class="stat"><div class="l">Weight (7-day)</div><div class="v">${ws.a7 != null ? ws.a7.toFixed(1) : '–'}<small> kg</small></div><div class="d ${ws.delta != null && ws.delta < 0 ? 'up' : ''}">${ws.delta != null ? `${ws.delta > 0 ? '+' : ''}${ws.delta.toFixed(1)} vs last week` : 'log daily'}</div></div>
     </div>
-    ${engineHtml()}
-    ${strengthProgressHtml()}
-    <h2>Easy-run heart rate</h2><div class="card">${lineChart(hr, { target: hrCaps().easy, color: 'var(--easy)' }) || '<div class="small muted">Shows once you have a few weeks of synced easy runs.</div>'}<div class="small muted">Weekly average on easy and long days. Falling over time = fitter. Your aim: under 150.</div></div>
     <h2>Weekly distance</h2><div class="card"><div class="bars2">${f.weeks.map((x, i, arr) => `<div class="b2"><span class="b2v">${Math.round(x.km)}</span><div class="b2bar" style="height:${Math.max(2, Math.round((x.km / max) * 88))}px"></div><span class="b2d">${(arr.length > 8 ? i % 2 === (arr.length - 1) % 2 : true) && x.mon ? fmtDate(x.mon, { day: 'numeric', month: 'short' }) : ''}</span></div>`).join('')}</div><div class="axis-cap">km per week · week starting</div></div>
+    <h2>Easy-run heart rate</h2><div class="card">${lineChart(hr, { target: hrCaps().easy, color: 'var(--easy)' }) || '<div class="small muted">Shows once you have a few weeks of synced easy runs.</div>'}<div class="small muted">Weekly average on easy and long days. Falling over time = fitter. Your aim: under 150.</div></div>
     <h2>Cadence</h2><div class="card">${lineChart(cad, { target: cadenceTarget(today()), color: 'var(--strength)' }) || '<div class="small muted">Sync Garmin to see cadence.</div>'}<div class="small muted">Cadence is steps per minute. Slightly quicker, shorter steps reduce the load on your knees and hips. Your target rises about 1 step every 10 days, towards ~160.</div></div>
     ${weightChartHtml()}
+    ${engineHtml()}
+    ${strengthProgressHtml()}
     ${(() => { const o = S.plan ? repeatOffences(coachApi()) : []; return o.length ? `<h2>What I keep telling you</h2>${o.map((x) => `<div class="line-item"><div><b>${esc(x.label)}</b><div class="small muted">${esc(x.fix)}</div></div><span class="rep">${x.n}/${x.of}</span></div>`).join('')}` : ''; })()}
     ${earned.length ? `<h2>Milestones</h2><div class="chips">${earned.map((m) => `<span class="chip on">${icon('trophy', 14)} ${esc(m.label)}</span>`).join('')}</div>` : ''}
     ${drinkImpactHtml()}
     ${r ? `<h2>Recovery</h2><div class="card">${readinessChip(r)}<div class="small muted" style="margin-top:8px">${r.hrv ? `HRV ${r.hrv.lastNight ?? '–'} ms (7-day ${r.hrv.weekly ?? '–'}) · ${esc(r.hrv.status ?? '')}` : ''}${r.sleep ? `<br>Sleep ${r.sleep.hours ?? '–'} h · score ${r.sleep.score ?? '–'}` : ''}${S.recovery?.vo2max ? `<br>VO2 max ${S.recovery.vo2max}` : ''}</div></div>` : ''}
     <h2>Activities</h2>
     <div class="card" id="actList">${allActs.slice(0, 5).map(actRow).join('') || '<span class="muted">No activities yet.</span>'}${allActs.length > 5 ? `<button class="btn ghost" id="showAll">Show all ${allActs.length}</button>` : ''}</div>
+    <div class="syncbar foot"><span class="small muted">${S.lastSync ? 'Synced ' + new Date(S.lastSync).toLocaleString('en-AU', { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : 'Not synced yet'}</span>
+      <span id="syncLog" class="small muted"></span>${hasGarmin ? `<button class="btn ghost" id="syncG" style="width:auto;margin:0">${icon('refresh-cw', 15)} Sync</button>` : '<button class="btn ghost" data-go="settings" style="width:auto;margin:0">Connect Garmin</button>'}</div>
     <details class="card info"><summary><b>Advanced</b><span>ⓘ</span></summary>
       <div class="small muted">Import a CSV from Garmin Connect (Activities → Export CSV) or Strava's bulk export.</div>
       <input type="file" id="csv" accept=".csv,text/csv" style="margin-top:10px">
