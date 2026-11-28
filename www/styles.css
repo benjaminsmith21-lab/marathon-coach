@@ -299,7 +299,7 @@ h2 { font-family: var(--display); text-transform: none; letter-spacing: .005em; 
 .p-meta { color: var(--soft); font-size: 15px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; } .p-meta b { color: var(--text); }
 .p-ready { align-self: flex-start; display: inline-flex; gap: 6px; align-items: center; font-size: 12px; font-weight: 700; padding: 5px 10px; border-radius: 99px; background: rgba(251,191,36,.15); color: var(--warn); margin-top: 8px; } .p-ready.red { background: rgba(248,113,113,.15); color: var(--bad); }
 .p-more { margin-top: 10px; color: var(--soft); font-size: 14px; } .p-more summary { list-style: none; cursor: pointer; color: var(--muted); display: inline-flex; gap: 6px; align-items: center; font-weight: 600; } .p-more summary::-webkit-details-marker { display: none; } .p-more p { margin: 6px 0 0; }
-.p-warn, .inline-warn { color: var(--warn); font-size: 14px; display: flex; gap: 8px; align-items: flex-start; margin: 10px 2px; }
+.p-warn, .inline-warn { color: var(--warn); font-size: 14px; line-height: 1.45; display: block; margin: 10px 2px; } .p-warn svg, .inline-warn svg { vertical-align: -3px; margin-right: 6px; }
 .p-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; } .p-actions .btn { width: auto; margin: 0; flex: 1 1 auto; }
 .p-sub, .p-sub2 { color: var(--muted); font-size: 14px; margin: 10px 0 0; }
 .ringbtn { margin: -4px -4px 0 0; }
@@ -511,3 +511,4 @@ button.p-ready { border: 0; cursor: pointer; font-family: inherit; font-size: 12
 .rd-list p { font-size: 14px; color: var(--soft); line-height: 1.45; margin: 8px 0; } .rd-list b { color: var(--text); }
 .rw-card.ck { margin-top: 4px; background: linear-gradient(120deg, rgba(96,165,250,.2), rgba(96,165,250,.05)); } .rw-card.ck .rw-k { color: var(--blue); }
 details.adjust.watch { margin-top: 10px; border-top: 0; padding-top: 0; }
+.info-box { display: block; font-size: 13.5px; line-height: 1.45; color: var(--soft); background: var(--panel2); border-radius: 12px; padding: 10px 12px; margin: 10px 0 4px; } .info-box b { color: var(--text); }

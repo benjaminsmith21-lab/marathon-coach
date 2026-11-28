@@ -1314,7 +1314,7 @@ function renderSettings() {
         <details class="info"><summary>Setup<span>ⓘ</span></summary>${stepsHtml(INTERVALS_STEPS(S.plan ? thresholdPaceLabel(planPaces()) : null))}</details>
         <label>Easy and long runs on the watch target</label>
         <div class="seg3 seg2">${[['hr', 'Heart rate'], ['pace', 'Pace']].map(([v, l]) => `<button class="pb ${(s.watchTargets || 'hr') === v ? 'on' : ''}" data-wt="${v}">${l}</button>`).join('')}</div>
-        ${(s.watchTargets || 'hr') === 'hr' ? `<p class="inline-warn">${icon('info', 15)} In Intervals.icu → Settings → Run, set <b>Max HR to ${maxHrEst() || '…'}</b>. Targets are sent as % of max, so this makes them land on your caps (${hrCaps().easy} easy, ${hrCaps().long} long).</p>` : ''}
+        ${(s.watchTargets || 'hr') === 'hr' ? `<div class="info-box"><b>One setting to match:</b> in Intervals.icu → Settings → Run, set Max HR to <b>${maxHrEst() || '…'}</b>.<br>Heart-rate targets are sent as a % of max, so this keeps them on your caps: ${hrCaps().easy} bpm easy, ${hrCaps().long} bpm long. Change max HR here in Settings → Fitness.</div>` : ''}
         <input id="ikey" type="password" placeholder="${store.get('intervalsKey') ? '•••••• saved' : 'API key'}"><div class="btns"><button class="btn" id="saveI">Save & send</button><button class="btn ghost" id="clrI">Remove</button></div></div>
       <details class="card info"><summary><b>Strava (optional)</b><span>ⓘ</span></summary>
         <p class="small muted">Reportedly subscriber-only since Oct 2026. Create an app at strava.com/settings/api (callback domain: localhost), authorise, then paste the URL you land on.</p>
