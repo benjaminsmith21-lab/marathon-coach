@@ -123,7 +123,7 @@ function render() {
       ${e.note ? `<div class="wo-note">${esc(e.note)}</div>` : ''}${e.waveHint ? `<div class="wo-wave">${icon('trending-up', 14)} ${esc(e.waveHint)}</div>` : ''}<div class="wo-sets">${dots}</div>${tctl}${cues}</div>`;
   }).join('');
   root.innerHTML = `${top}<div class="wo-body" id="woBody">
-    <div class="wo-kicker">${blk.warm ? 'Warm-up' : `Block ${st.block + (ctx.warmup ? 0 : 1)} of ${B.length - (ctx.warmup ? 1 : 0)}`}</div>
+    <div class="wo-kicker">${blk.warm ? 'Warm-up' : blk.items.every((x) => x.core) ? 'Core finisher · 5 min' : `Block ${st.block + (ctx.warmup ? 0 : 1)} of ${B.length - (ctx.warmup ? 1 : 0)}`}</div>
     <div class="wo-h">${esc(blk.warm ? ctx.warmup.title : blk.items.map((x) => x.name).join(' + '))}</div>
     ${!blk.warm && blk.items.every((x) => /\bring/i.test(x.name) || ['supported-hang', 'scap-pulls'].includes(x.id)) ? `<div class="wo-where">${icon('map-pin', 14)} Rings: all together, so you only set up once.</div>` : ''}
     ${blk.items.length > 2 && !blk.warm ? '<div class="muted small">Circuit: one set of each, then rest.</div>' : blk.items.length > 1 && !blk.warm ? '<div class="muted small">Alternate: one set of each, then rest.</div>' : ''}

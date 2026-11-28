@@ -77,8 +77,23 @@ function builder(kb, loads = {}, lighter = false, eq = null) {
 
 const SHOULDER_NOTE = 'Shoulder: stop the set if you feel any apprehension or "slipping". Pain-free range only.';
 
+// 5-minute core finisher: its own block at the end of each main session
+const CORE = {
+  legs: [['dead-bug', 'Dead bug', '2×8/side'], ['side-plank', 'Side plank', '2×25 s/side']],
+  UpperA: [['ring-fallout', 'Ring fallout', '2×8'], ['hollow-hold', 'Hollow hold', '2×20 s']],
+  UpperB: [['lying-leg-raise', 'Lying leg raise', '2×10'], ['pallof-hold', 'Pallof press + hold', '2×6/side (3 s hold)']],
+};
+const CORE_FOR = { BaseA: 'legs', BaseB: 'legs', BuildA: 'legs', BuildB: 'legs', PeakM: 'legs', Upper: 'UpperA', UpperB: 'UpperB' };
+function withCore(sess, type) {
+  const key = CORE_FOR[type]; if (!key) return sess;
+  const core = CORE[key].map(([id, name, sets]) => ({ id, name, sets, kg: id === 'pallof-hold' ? 'band' : 'BW', note: undefined, load: null, core: true }));
+  const n = sess.ex.length;
+  const sizes = sess.groups || Array.from({ length: Math.ceil(n / 2) }, (_, i) => (i === Math.ceil(n / 2) - 1 && n % 2 ? 1 : 2));
+  return { ...sess, ex: [...sess.ex, ...core], groups: [...sizes, core.length], mins: (sess.mins || 40) + 5 };
+}
 export function strengthSession(type, kb, loads = {}, equip = null, opts = {}) {
   let s = baseSession(type, kb, loads, equip);
+  if (s) s = withCore(s, type);
   if (s && equip) s = adaptSession(s, equip, kb);
   if (s && opts.phaseWeek != null) s = progressReps(s, type, opts.phaseWeek);
   return s;
@@ -429,12 +444,14 @@ export function adaptSession(sess, eq, kb) {
       return sub(e, e.name.replace(/^DB /, ''), null);
     }
     if (!has.rings && e.id === 'scap-pulls') return has.bands ? sub(e, 'Band pull-apart', 'band', 'band-pull-apart') : sub(e, 'Prone Y raise', null);
+    if (!has.rings && e.id === 'ring-fallout') return sub(e, 'Long-lever plank', null, 'plank');
     if (!has.rings && e.id === 'ring-face-pull') return has.bands ? sub(e, 'Band face pull', 'band', 'face-pull') : sub(e, 'Prone Y-T raise', null);
     if (!has.rings && e.id === 'supported-hang') return sub(e, 'Prone Y-T-W raise', null);
     if (!has.rings && /\bring/i.test(e.name)) return rowAlt(e);
     if (!has.bands && e.kg === 'band') {
       if (e.id === 'face-pull') return sub(e, 'Prone Y-T raise', null);
       if (e.id === 'pallof-press') return sub(e, 'Dead bug', null, 'dead-bug');
+      if (e.id === 'pallof-hold') return sub(e, 'Bird dog', null, 'bird-dog');
       if (e.id === 'band-pushdown') return has.db ? sub(e, 'DB floor triceps extension', dbFromKg(8, true), 'floor-triceps') : sub(e, 'Diamond push-up', null);
       if (e.id === 'band-external-rotation') return has.db ? sub(e, 'Side-lying DB external rotation', dbFromKg(2, false)) : sub(e, 'Prone T raise', null);
       return sub(e, e.name.replace(/band\s*/i, ''), null);

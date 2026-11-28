@@ -44,7 +44,9 @@ export const LIB = {
    "Hips sagging toward floor.",
    "Shoulder collapsing away from ear.",
    "Rotating chest toward floor."
-  ]
+  ],
+  "img": "Side_Bridge",
+  "similar": false
  },
  "dead-bug": {
   "name": "Dead Bug",
@@ -455,6 +457,10 @@ export const LIB = {
  "rear-delt-raise": { "name": "Bent-over rear-delt raise", "setup": "Hinge forward with a flat back, light dumbbells hanging below your chest.", "cues": ["Raise the arms out wide, leading with the elbows.", "Thumbs slightly down.", "Pause at the top."], "mistakes": ["Swinging.", "Going too heavy and using the traps."], "img": "Seated_Bent-Over_Rear_Delt_Raise", "similar": true },
  "ring-row-fe": { "name": "Ring row (feet elevated)", "setup": "Rings at waist height, feet up on a step or box, body straight.", "cues": ["Pull your chest to the rings.", "Elbows at about 45°.", "Lower under control."], "mistakes": ["Hips sagging.", "Shrugging up to the ears."], "img": "Inverted_Row_with_Straps", "similar": true },
  "ring-face-pull": { "name": "Ring face pull", "setup": "Rings at chest height, lean back holding them with arms straight.", "cues": ["Pull the rings towards your forehead, elbows high.", "Finish with hands beside your ears.", "The steeper the lean, the harder."], "mistakes": ["Pulling to the chest.", "Bending at the hips."], "img": "Face_Pull", "similar": true },
+ "ring-fallout": { "name": "Ring fallout", "setup": "Kneeling (easier) or standing (harder), holding the rings at chest height, arms straight.", "cues": ["Let the rings drift forward as your body leans, ribs pulled down.", "Go only as far as you can without your lower back arching.", "Pull back with your abs, not your shoulders."], "mistakes": ["Hips sagging.", "Going too far too soon."], "img": "Suspended_Fallout", "similar": false },
+ "hollow-hold": { "name": "Hollow hold", "setup": "Lie on your back, lower back pressed into the floor.", "cues": ["Lift shoulders and legs a few centimetres off the floor.", "Arms by your ears (harder) or by your sides (easier).", "Lower back stays glued down: bend the knees if it lifts."], "mistakes": ["Lower back arching off the floor.", "Holding your breath."], "img": null, "similar": false },
+ "lying-leg-raise": { "name": "Lying leg raise", "setup": "Lie on your back, hands under your hips, legs straight.", "cues": ["Raise legs to vertical, keeping the lower back down.", "Lower slowly for 3 seconds.", "Stop just above the floor."], "mistakes": ["Lower back arching as the legs lower.", "Swinging."], "img": "Flat_Bench_Lying_Leg_Raise", "similar": true },
+ "pallof-hold": { "name": "Pallof press + hold", "setup": "Band anchored at chest height to your side, standing side-on.", "cues": ["Press the band straight out from your chest.", "Hold 3 seconds without letting it twist you.", "Bring it back slowly."], "mistakes": ["Rotating towards the anchor.", "Shrugging."], "img": "Pallof_Press", "similar": false },
  "floor-triceps": {
   "name": "DB floor triceps extension",
   "setup": "Lie on the floor, dumbbells held over your chest with palms facing in.",
