@@ -457,12 +457,23 @@ function sessionDone(d, date) {
   return runOk && strOk;
 }
 function checkinDone(date) { return S.weights[date] != null && S.niggles[date] != null && S.drinks[date] != null; }
+function sessionLabel(d) {
+  if (!d) return 'Session';
+  if (d.paused) return 'Paused';
+  if (d.kind === 'race') return 'Race';
+  if (d.kind === 'long') return /trail/i.test(d.title) ? 'Trail long run' : 'Long run';
+  if (d.kind === 'easy') return /club/i.test(d.title) || S.settings.club?.name && d.title.includes(S.settings.club.name) ? 'Club run' : 'Easy run';
+  if (/hill/i.test(d.title)) return 'Hill session';
+  if (['quality', 'mp'].includes(d.kind)) return 'Run session';
+  if (d.kind === 'strength' || d.strength) return isLegFree(d.strength?.type) ? 'Upper body workout' : 'Strength workout';
+  return 'Rest day';
+}
 function ringParts(date) {
   const d = dayFor(date);
   return [
-    { k: 'Session', ok: sessionDone(d, date), c: 'var(--done)' },
-    { k: 'Check-in', ok: checkinDone(date), c: 'var(--blue)' },
-    { k: mobName(), ok: !!S.mobility[date], c: 'var(--strength)' },
+    { k: sessionLabel(d), ok: sessionDone(d, date), c: 'var(--done)' },
+    { k: 'Morning log', ok: checkinDone(date), c: 'var(--blue)' },
+    { k: mobName(), ok: !!S.mobility[date], c: 'var(--long)' },
   ];
 }
 function ringSvg(parts, size = 64) {
@@ -634,18 +645,40 @@ function endPause() {
     });
   } else toast({ t: 'Welcome back', s: r ? `Easing you in until ${fmtDate(r.endsOn, { day: 'numeric', month: 'short' })}` : 'Straight back into the plan', ic: 'play' });
 }
+function readinessSheet(t, d, r) {
+  const h = r.hrv, sl = r.sleep; const lines = [];
+  if (h?.lastNight && h?.weekly) { const pct = Math.round((1 - h.lastNight / h.weekly) * 100); lines.push(`<b>HRV ${h.lastNight} ms</b> last night, against your 7-day average of ${h.weekly}${pct > 0 ? ` (${pct}% lower)` : ''}. Lower HRV usually means your body is still busy recovering: from training, stress, poor sleep or alcohol.`); }
+  if (h?.status && /low|poor|unbalanced/i.test(h.status)) lines.push(`Garmin rates your HRV <b>${esc(String(h.status).toLowerCase())}</b>.`);
+  if (sl?.score != null && sl.score < 60) lines.push(`<b>Sleep score ${sl.score}</b>${sl.hours ? ` (${sl.hours} h)` : ''}. Under 60 is a rough night.`);
+  const y = addDays(t, -1);
+  if (S.drinks[y] >= 1 || S.drinks[t] >= 1) lines.push(`You logged drinks${S.drinks[t] >= 1 ? ' last night' : ' yesterday'}. Alcohol is one of the most reliable ways to flatten HRV.`);
+  const hard = d && (['quality', 'mp', 'long'].includes(d.kind) || /hill/i.test(d.title || ''));
+  const what = !d ? '' : d.kind === 'rest' ? 'It\'s a rest day anyway, so you\'re on the right track. Sleep early.'
+    : hard && !d.overridden ? 'Today\'s session is a hard one. Swap it for an easy run and move the hard work later in the week if you bounce back.'
+    : d.km ? 'Keep today\'s run truly easy: heart rate well under your cap, walk the hills if you need to.'
+    : d.strength ? 'Lift as planned but stop each set a rep or two short, and skip anything that feels grindy.' : '';
+  sheet(`<div class="sh-h">${r.level === 'red' ? 'Recovery day' : 'Go easier today'}</div>
+    <div class="rd-list">${lines.map((l) => `<p>${l}</p>`).join('') || '<p>Your Garmin recovery numbers are down today.</p>'}</div>
+    ${what ? `<div class="rp-seg"><b>What to do</b><span>${what}</span></div>` : ''}
+    <p class="small muted">One night's numbers from your watch. If you feel genuinely good once you're moving, easy running is still fine.</p>
+    ${hard && !d.overridden ? '<button class="btn" id="rdSwap">Make today easy</button>' : ''}<button class="btn ghost" id="close">Got it</button>`, () => {
+    $('#close').addEventListener('click', () => $('#sheet').classList.add('hidden'));
+    $('#rdSwap')?.addEventListener('click', () => { $('#sheet').classList.add('hidden'); $('#swapEasy')?.click() || (S.overrides[t] = { kind: 'easy', title: 'Easy run (recovery swap)', km: round1((d.km || 8) * 0.7), pace: 'easy', paceText: paceLabel(planPaces(), 'easy'), detail: 'Swapped for recovery. Move the hard session later in the week if you feel good.', strength: d.strength }, save(), render(), toast('Today switched to easy')); });
+  });
+}
 function ringSheet(t, d) {
   const parts = ringParts(t); const n = parts.filter((x) => x.ok).length;
-  const ci = [S.weights[t] != null, S.niggles[t] != null, S.drinks[t] != null].filter(Boolean).length;
-  const sess = d ? (d.kind === 'rest' && !d.strength ? 'Rest day: counts as done' : d.title) : '';
+  const miss = [S.weights[t] == null && 'weight', S.niggles[t] == null && 'body check', S.drinks[t] == null && 'drinks'].filter(Boolean);
+  const sess = d ? (d.kind === 'rest' && !d.strength ? 'Counts as done' : d.km ? `${d.km} km${d.paceText ? ' · ' + d.paceText : ''}` : `~${d.strength?.mins || 45} min`) : '';
+  const st = streak((x) => S.mobility[x]);
   const rows = [
-    { k: 'Session', sub: sess, ic: d?.km ? 'footprints' : 'dumbbell', act: 'session' },
-    { k: 'Check-in', sub: `${ci} of 3 logged`, ic: 'scale', act: 'checkin' },
-    { k: mobName(), sub: S.mobility[t] ? 'Done' : 'Any time today', ic: 'flame', act: 'pli' },
+    { k: sessionLabel(d), sub: sess, ic: d?.km ? 'footprints' : 'dumbbell', act: 'session' },
+    { k: 'Morning log', sub: miss.length ? `${miss.join(', ').replace(/^./, (c) => c.toUpperCase())} to log` : 'Weight, body and drinks', ic: 'scale', act: 'checkin' },
+    { k: mobName(), sub: S.mobility[t] ? 'Done' : st > 1 ? `${st}-day streak going` : '', ic: 'flame', act: 'pli' },
   ];
   const left = parts.filter((x) => !x.ok).map((x) => x.k);
   const msg = n === 3 ? 'Ring closed.' : n === 2 ? 'One to go.' : n === 1 ? 'Two to go.' : 'Close the ring.';
-  const sub = n === 3 ? 'That\'s a day done properly.' : `${left.join(' and ')} left. Plenty of day.`;
+  const sub = n === 3 ? 'That\'s a day done properly.' : `${left.length > 1 ? left.slice(0, -1).join(', ') + ' and ' + left[left.length - 1] : left[0]} left. Plenty of day.`;
   sheet(`<div class="rs-top">${ringSvg(parts, 88)}<div><div class="sh-h" style="margin:0">${msg}</div><div class="muted">${esc(sub)}</div></div></div>
     <div class="rs-list">${rows.map((r, i) => `<button class="rs-row ${parts[i].ok ? 'ok' : ''}" data-rs="${r.act}" style="--c:${parts[i].c}"><span class="rs-ic">${icon(parts[i].ok ? 'check' : r.ic, 18)}</span><span class="rs-t"><b>${r.k}</b><span>${esc(r.sub)}</span></span>${parts[i].ok ? '' : icon('chevron-right', 16)}</button>`).join('')}</div>`, () => {
     document.querySelectorAll('[data-rs]').forEach((b) => b.addEventListener('click', () => {
@@ -791,7 +824,7 @@ function renderToday() {
     const strDone = d.strength && S.sDone[t];
     html += `<section class="poster k-${d.kind}-art">
       <div class="p-top"><span>${dateLine}</span>${ring}</div>
-      ${r && r.level !== 'green' ? `<div class="p-ready ${r.level}">${icon('heart-pulse', 14)} ${r.level === 'red' ? 'Recovery day' : 'Go easier today'}</div>` : ''}
+      ${r && r.level !== 'green' ? `<button class="p-ready ${r.level}" id="readyBtn">${icon('heart-pulse', 14)} ${r.level === 'red' ? 'Recovery day' : 'Go easier today'} ${icon('chevron-right', 13)}</button>` : ''}
       ${(() => { const h = headline(d); return `<h1${h.callout ? ' class="callout"' : ''}>${esc(h.text)}</h1>${h.sub ? `<p class="p-hsub">${esc(h.sub)}</p>` : ''}`; })()}
       <div class="p-meta"><span class="dot k-${d.kind}"></span><span>${esc(d.title)}</span>${d.km ? `<b>${d.km} km</b>` : ''}${d.paceText ? `<span class="muted">${esc(d.paceText)}</span>` : ''}</div>
       ${d.detail && !['strength', 'rest'].includes(d.kind) ? `<details class="p-more"><summary>${icon('info', 15)} Details</summary><p>${esc(d.detail)}</p></details>` : ''}
@@ -843,10 +876,7 @@ function renderToday() {
   }
   // Weekly check-in
   const dow = dayIndex(t);
-  if (dow === 6 || dow === 0) {
-    const ckMon = dow === 6 ? mondayOf(t) : addDays(mondayOf(t), -7);
-    html += `<div class="line-item"><div><b>Weekly check-in</b><div class="small muted">Copy your week and send it to Claude</div></div><button class="btn" data-checkin2="${ckMon}">Copy</button></div>`;
-  }
+  // (weekly check-in now lives at the top of Progress on Sundays and Mondays)
   if (w) {
     const pk = plannedKm(w), ak = actualKm(w);
     html += `<h2>This week</h2><div class="week7">`;
@@ -868,6 +898,7 @@ function renderToday() {
   { const n = ringParts(t).filter((x) => x.ok).length; if (S._ringPrev != null && n > S._ringPrev) $('#ringBtn svg')?.classList.add('bump'); S._ringPrev = n; }
   $('#ringBtn')?.addEventListener('click', () => ringSheet(t, d));
   $('#msOk')?.addEventListener('click', () => { fresh.forEach((m) => { S.milestones[m.id] = today(); }); store.set('milestones', S.milestones); render(); });
+  $('#readyBtn')?.addEventListener('click', () => readinessSheet(t, d, r));
   $('#swapEasy')?.addEventListener('click', () => {
     S.overrides[t] = { kind: 'easy', title: 'Easy run (recovery swap)', km: round1((d.km || 8) * 0.7), pace: 'easy', paceText: paceLabel(p, 'easy'), detail: 'Swapped for recovery. Move the hard session later in the week if you feel good.', strength: d.strength };
     save(); render(); toast('Today switched to easy');
@@ -1091,6 +1122,8 @@ function renderData() {
   const allActs = S.activities;
   const earned = MILESTONES.filter((m) => S.milestones?.[m.id] || m.test());
   view.innerHTML = `
+    ${(() => { const td = today(); const dw = dayIndex(td); if (dw !== 6 && dw !== 0) return ''; const ckMon = dw === 6 ? mondayOf(td) : addDays(mondayOf(td), -7);
+      return `<div class="rw-card ck"><div><div class="rw-k">Weekly check-in</div><b>How did the week go?</b><span>Copy your week and paste it to Claude for a review</span></div><button class="btn" data-checkin2="${ckMon}" style="width:auto;margin:0">Copy</button></div>`; })()}
     <div class="grid2 heads">
       <div class="stat"><div class="l">This week</div><div class="v">${thisKm}<small> km</small></div><div class="d ${thisKm >= lastKm ? 'up' : ''}">${lastKm ? `last week ${lastKm}` : ''}</div></div>
       <div class="stat"><div class="l">Easy-run HR</div><div class="v">${hrNow ?? '–'}</div><div class="d ${hrNow && hrNow <= hrCaps().easy ? 'up' : 'down'}">${hrNow ? (hrNow <= hrCaps().easy ? `under the ${hrCaps().easy} cap ✓` : `${hrNow - hrCaps().easy} over the cap`) : 'needs synced runs'}</div></div>
@@ -1120,6 +1153,7 @@ function renderData() {
   const log = (m) => { const el = $('#syncLog'); if (el) el.textContent = m; };
   $('#vo2In')?.addEventListener('change', (e) => { const v = parseFloat(e.target.value.replace(',', '.')); if (v > 15 && v < 90) { S.vo2Hist[today()] = Math.round(v * 10) / 10; save(); renderData(); } });
   $('#syncG')?.addEventListener('click', () => doSync('garmin', log));
+  view.querySelectorAll('[data-checkin2]').forEach((b) => b.addEventListener('click', () => copyCheckin(b.dataset.checkin2)));
   $('#syncS')?.addEventListener('click', () => doSync('strava', log));
   $('#showAll')?.addEventListener('click', () => { $('#actList').innerHTML = allActs.map(actRow).join(''); });
   $('#csv').addEventListener('change', async (e) => {

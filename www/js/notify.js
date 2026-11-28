@@ -48,7 +48,7 @@ export async function reschedule(ctx) {
       }
       if (cfg.weigh?.on && ctx.weights[date] == null) push('weigh', 'Morning weigh-in', 'Before coffee, after the loo. Three seconds, then log it.');
       if (cfg.mob?.on && !ctx.mobility[date] && !d?.paused) push('mob', `${ctx.mobName} not done yet`, 'Even 10 minutes counts. Keeps the ring and your hips happy.');
-      if (cfg.checkin?.on && new Date(date + 'T00:00:00').getDay() === 0) push('checkin', 'Weekly check-in', 'Two minutes: how did the week go? Copy it from the Plan tab and send it to your coach.');
+      if (cfg.checkin?.on && new Date(date + 'T00:00:00').getDay() === 0) push('checkin', 'Weekly check-in', 'Two minutes: how did the week go? It\'s at the top of the Progress tab.');
     }
     if (list.length) await ln.schedule({ notifications: list });
   } catch (e) { console.warn('notify', e); }
