@@ -1,0 +1,1472 @@
+import { BUILD } from './version.js';
+import { openWorkout } from './workout.js';
+import { icon } from './icons.js';
+import { coachNote, repeatOffences } from './coach.js';
+import { fuelPlan as fuelPlanRaw } from './fuel.js';
+import { activePause, returnInfo, pauseAdjust, detectGap, REASONS } from './pause.js';
+import { exportBackup, readBackupFile, summarise, restore } from './backup.js';
+import { predict, fmtRace } from './predict.js';
+import { racePlan, fmtClock } from './raceweek.js';
+import { DEFAULT_NOTIFY, TYPES as NOTIFY_TYPES, reschedule, ensurePermission, sendTest, available as notifyAvailable } from './notify.js';
+import { lastTime, sessionEntries, findPBs, record, loadKg } from './history.js';
+import { band, thresholds, ageOn, bracketLabel, trend as vo2Trend, vo2Moment, TOP } from './vo2.js';
+import { openOnboarding, equipForm, bindEquip, GARMIN_STEPS, INTERVALS_STEPS, stepsHtml } from './onboard.js';
+import { unfilteredLine, pliLine, unlockPack, hasPack } from './unfiltered.js';
+import { LIB } from './exlib.js';
+import { PREHAB, mobilityFocus, isLegFree, strengthSession, runWarmup, strengthWarmup, stepLoad, DB_LB, applyTime, WHY, dbLadder } from './strength.js';
+import { appReady, checkForUpdate } from './updater.js';
+import { pushToIntervals, thresholdPaceLabel } from './intervals.js';
+import { store, today, addDays, mondayOf, fmtDate, daysBetween, fmtDuration, parseHms, round1, esc, DAY_NAMES, dayIndex } from './util.js';
+import { generatePlan, marathonFromVo2, paces, paceLabel, raceProfile, marathonEquivalent } from './plan.js';
+import { syncGarmin, syncStrava, parseCsv, mergeActivities, fitnessFrom, kmOnDate, strengthOnDate, readiness, stravaAuthUrl, stravaExchange, STRAVA_REDIRECT } from './data.js';
+
+// Defaults for a new install (setup fills in the rest)
+const DEFAULTS = { strengthDow: [1, 3], dryTarget: 5, club: { name: '', days: {} }, bRaces: [], raceDate: '', goal: '', raceKm: 21.0975, runDays: 4, strengthDays: 2, longDay: 6, kb: '', weeklyOverride: '', longOverride: '' };
+const S = {
+  settings: { ...DEFAULTS, ...store.get('settings', {}) },
+  activities: store.get('activities', []),
+  recovery: store.get('recovery', null),
+  plan: store.get('plan', null),
+  overrides: store.get('overrides', {}),
+  lastSync: store.get('lastSync', null),
+  niggles: store.get('niggles', {}),
+  weights: store.get('weights', {}),
+  loads: store.get('loads', {}),
+  loadLog: store.get('loadLog', []),
+  exNotes: store.get('exNotes', {}),
+  times: store.get('exTimes', {}),
+  fueled: store.get('fueled', {}),
+  sDone: store.get('sDone', {}),
+  busy: store.get('busy', {}),
+  milestones: store.get('milestones', {}),
+  wo: store.get('wo', {}),
+  setPage: null,
+  drinks: store.get('drinks', {}),
+  hrvHist: store.get('hrvHist', {}),
+  vo2Hist: store.get('vo2Hist', {}),
+  pauses: store.get('pauses', []),
+  predHist: store.get('predHist', {}),
+  exHist: store.get('exHist', {}),
+  raceKit: store.get('raceKit', {}),
+  pbs: store.get('pbs', []),
+  sleepHist: store.get('sleepHist', {}),
+  mobility: store.get('mobility', {}),
+  tab: 'today',
+  openWeek: null,
+};
+let pushTimer = null;
+function schedulePush() {
+  if (!store.get('intervalsKey') || !S.plan) return;
+  clearTimeout(pushTimer);
+  pushTimer = setTimeout(() => doPush(false), 2500);
+}
+async function doPush(manual) {
+  try {
+    const r = await pushToIntervals(dayFor, planPaces(), 14);
+    if (manual) toast(`Sent ${r.count} runs to Intervals.icu${r.removed ? `, removed ${r.removed}` : ''}. Sync Garmin Connect to get them on your watch.`, 5000);
+  } catch (e) { if (manual) toast(e.message, 6000); console.warn(e); }
+}
+const save = () => {
+  schedulePush();
+  store.set('settings', S.settings); store.set('activities', S.activities); store.set('recovery', S.recovery);
+  store.set('plan', S.plan); store.set('overrides', S.overrides); store.set('lastSync', S.lastSync); store.set('niggles', S.niggles); store.set('weights', S.weights); store.set('loads', S.loads); store.set('loadLog', S.loadLog); store.set('exNotes', S.exNotes); store.set('exTimes', S.times); store.set('fueled', S.fueled); store.set('sDone', S.sDone); store.set('busy', S.busy); store.set('drinks', S.drinks); store.set('hrvHist', S.hrvHist); store.set('vo2Hist', S.vo2Hist); store.set('pauses', S.pauses); store.set('predHist', S.predHist); store.set('exHist', S.exHist); store.set('raceKit', S.raceKit); store.set('pbs', S.pbs); store.set('sleepHist', S.sleepHist); store.set('mobility', S.mobility);
+};
+const $ = (sel, el = document) => el.querySelector(sel);
+const view = $('#view');
+
+// Toast: toast('text') or toast({ t, s, ic, tone, action: { label, fn } })
+function toast(msg, ms = 2600) {
+  const o = typeof msg === 'string' ? { t: msg } : msg;
+  const bad = o.tone === 'bad' || (!o.tone && /fail|error|couldn|nope|can't|not /i.test(o.t));
+  const ic = o.ic || (bad ? 'triangle-alert' : 'check');
+  const el = $('#toast');
+  el.className = `toast ${bad ? 'bad' : ''}`;
+  el.innerHTML = `<span class="tst-ic">${icon(ic, 16)}</span><span class="tst-t"><b>${esc(o.t)}</b>${o.s ? `<span>${esc(o.s)}</span>` : ''}</span>${o.action ? `<button class="tst-a">${esc(o.action.label)}</button>` : ''}`;
+  if (o.action) el.querySelector('.tst-a').onclick = () => { el.classList.add('hidden'); o.action.fn(); };
+  requestAnimationFrame(() => el.classList.add('show'));
+  clearTimeout(toast._t); toast._t = setTimeout(() => { el.classList.remove('show'); setTimeout(() => el.classList.add('hidden'), 250); }, o.action ? Math.max(ms, 4500) : ms);
+}
+
+// ---------- Plan helpers ----------
+function settingsForPlan() {
+  const s = S.settings;
+  return { raceGain: +S.settings.raceGain || 0, raceKm: raceKm(), raceName: raceName(), hrEasy: hrCaps().easy, hrLong: hrCaps().long, raceDate: s.raceDate, goalSec: goalSeconds(), runDays: +s.runDays, strengthDays: (s.strengthDow || []).length || +s.strengthDays || 0, strengthDow: s.strengthDow, longDay: +s.longDay, kb: String(s.kb).split(/[,\s]+/).map(Number).filter(Boolean).sort((a, b) => a - b), club: s.club, bRaces: (s.bRaces || []).filter((r) => r.date && r.km && r.date < s.raceDate) };
+}
+const mobName = () => S.settings.mobName || 'Mobility';
+const fuelPlan = (d, w) => fuelPlanRaw(d, w, { fasted: !!S.settings.fasted, raceKm: raceKm() });
+const raceKm = () => +S.settings.raceKm || 42.195;
+const raceName = () => S.settings.raceName || raceProfile(raceKm()).label;
+// Training paces come from the pace basis (current fitness, once you accept a suggestion) or the goal.
+// Race pace always stays at the goal.
+const planPaces = () => { const rk = S.plan.raceKm || 42.195; const basis = +S.settings.paceBasis || S.plan.goalSec; const p = paces(basis, rk); p.mp = S.plan.goalSec / rk; return p; };
+function maxHrEst() { const s = S.settings; const ag = ageOn(today(), s); const seen = Math.max(0, ...S.activities.filter((x) => x.maxHr && x.date >= addDays(today(), -365)).map((x) => x.maxHr)); if (+s.maxHr) return +s.maxHr; return Math.max(seen, ag ? Math.round(208 - 0.7 * ag) : 0, +s.hrEasy ? Math.round(+s.hrEasy / 0.75) : 0) || null; }
+function prediction() {
+  if (!S.plan) return null;
+  const f = fitnessFrom(S.activities);
+  const pr = predict({ raceKm: S.plan.raceKm || 42.195, today: today(), addDays, results: S.settings.results || [], activities: S.activities, vo2: vo2Now(), maxHr: maxHrEst(), weeklyKm: f.weeklyKm, longestKm: f.longestKm });
+  // Course climbing: roughly 45 s per 100 m of gain on a road course (rule of thumb)
+  const gain = +S.settings.raceGain || 0;
+  if (pr && gain >= 100) { const add = Math.round((gain / 100) * 45); pr.sec += add; pr.lo += add; pr.hi += add; pr.hillAdd = add; }
+  return pr;
+}
+function hrCaps() {
+  const s = S.settings;
+  if (+s.hrEasy) return { easy: +s.hrEasy, long: +s.hrLong || +s.hrEasy + 5 };
+  const ag = ageOn(today(), s); const max = +s.maxHr || (ag ? Math.round(208 - 0.7 * ag) : 190);
+  const e = Math.round(max * 0.77 / 5) * 5; return { easy: e, long: e + 5, max };
+}
+function goalSeconds() {
+  // Marathon/half: "3:45" = h:mm. 10 km: "52:00" = mm:ss. Three parts = h:mm:ss
+  const parts = String(S.settings.goal).split(':').map(Number);
+  if (parts.length === 2 && raceKm() < 15) return parts[0] * 60 + parts[1];
+  if (parts.length === 2) return parts[0] * 3600 + parts[1] * 60;
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  return 4 * 3600;
+}
+function currentFitness() {
+  const f = fitnessFrom(S.activities);
+  return {
+    ...f,
+    weeklyKm: S.settings.weeklyOverride !== '' ? +S.settings.weeklyOverride : (f.weeklyKm || 25),
+    longestKm: S.settings.longOverride !== '' ? +S.settings.longOverride : (f.longestKm || 12),
+  };
+}
+function buildPlan({ keepHistory = false } = {}) {
+  const st = settingsForPlan();
+  const fresh = generatePlan(st, currentFitness(), today());
+  if (keepHistory && S.plan) {
+    const old = S.plan.weeks.filter((w) => w.mon < fresh.weeks[0].mon);
+    fresh.weeks = old.concat(fresh.weeks).map((w, i) => ({ ...w, week: i + 1 }));
+    fresh.start = fresh.weeks[0].mon;
+    // drop overrides for regenerated dates
+    Object.keys(S.overrides).forEach((d) => { if (d >= fresh.weeks[old.length].mon) delete S.overrides[d]; });
+  } else S.overrides = {};
+  S.plan = fresh; save();
+}
+function baseDay(date) {
+  if (!S.plan) return null;
+  if (S.overrides[date]) return strengthDayLabel(freshStrength({ ...S.overrides[date], date, overridden: true }));
+  const w = S.plan.weeks.find((w) => date >= w.mon && date <= addDays(w.mon, 6));
+  if (!w) return null;
+  const d = { ...w.days[daysBetween(w.mon, date)], phase: w.phase };
+  if (d.pace) d.paceText = paceLabel(planPaces(), d.pace);
+  return strengthDayLabel(freshStrength(d));
+}
+// Stored plans keep old session text; rebuild titles/exercises from the session type at read time.
+function weekInfo(date) {
+  const ws = S.plan?.weeks || []; const i = ws.findIndex((w) => date >= w.mon && date <= addDays(w.mon, 6));
+  if (i < 0) return { idx: 0, phaseWeek: 0 };
+  let k = 0; while (i - k - 1 >= 0 && ws[i - k - 1].phase === ws[i].phase) k++;
+  return { idx: i, phaseWeek: k };
+}
+function freshStrength(d) {
+  if (d?.strength?.type && d.date) {
+    const wi = weekInfo(d.date);
+    // Upper alternates A/B week to week
+    const type = d.strength.type === 'Upper' && wi.idx % 2 === 1 ? 'UpperB' : d.strength.type === 'UpperB' && wi.idx % 2 === 0 ? 'Upper' : d.strength.type;
+    const f = strengthSession(type, kbList(), S.loads, equip(), { phaseWeek: wi.phaseWeek });
+    if (f) d = { ...d, strength: { type, phaseWeek: wi.phaseWeek, ...f } };
+  }
+  return d;
+}
+// A non-running day with a strength session is a training day, not a rest day.
+function strengthDayLabel(d) {
+  if (d && d.kind === 'rest' && d.strength) return { ...d, kind: 'strength', title: d.strength.title, detail: 'No run today. Strength is the session.' };
+  return d;
+}
+// Injury guardrail: a niggle >= 4/10 (or one getting worse) downgrades the next 3 days.
+const NIGGLE_AREAS = ['Calf / Achilles', 'Knee', 'Shin', 'Foot', 'Hip / glute', 'Hamstring', 'Back', 'Shoulder', 'Other'];
+function activeNiggle() {
+  const t = today();
+  const entries = Object.entries(S.niggles).sort((a, b) => a[0].localeCompare(b[0]));
+  const last = entries[entries.length - 1];
+  if (!last || daysBetween(last[0], t) > 2) return null;
+  const [date, n] = last;
+  const prev = entries.slice(0, -1).reverse().find(([, x]) => x.area === n.area);
+  const worse = prev && daysBetween(prev[0], date) <= 7 && n.pain >= prev[1].pain + 2 && n.pain >= 3;
+  if (n.pain >= 4 || worse) return { date, ...n, worse };
+  return null;
+}
+function busyAdjust(d) {
+  if (!d || d.overridden) return d;
+  const w = weekFor(d.date); if (!w || !S.busy[w.mon]) return d;
+  const days = w.days;
+  const firstLegIdx = days.findIndex((x) => x.strength && !isLegFree(x.strength.type));
+  const idx = days.findIndex((x) => x.date === d.date);
+  let out = { ...d, busy: true };
+  if (out.kind === 'easy' && !/shake/i.test(out.title)) out = { ...out, title: `Optional: ${out.title.replace(/: \d+(\.\d)? km$/, '')}`, km: Math.min(out.km || 5, 5), detail: 'Busy week: optional 30 min easy. Skip it guilt-free if time is tight.' };
+  if (out.kind === 'long') out = { ...out, km: round1(out.km * 0.85), detail: out.detail + ' (Busy week: shortened ~15%.)' };
+  if (out.strength && idx !== firstLegIdx) {
+    if (out.kind === 'strength') out = { ...out, kind: 'rest', title: 'Rest', detail: 'Busy week: strength trimmed to one session.', strength: undefined };
+    else out = { ...out, strength: undefined };
+  }
+  return out;
+}
+function dayFor(date) {
+  const d0 = dayForInner(date);
+  return S.plan ? pauseAdjust(d0, date, S.pauses, paceLabel(planPaces(), 'easy')) : d0;
+}
+function dayForInner(date) {
+  const d = busyAdjust(baseDay(date));
+  const n = activeNiggle();
+  if (!d || !n || d.kind === 'race' || date < today() || date > addDays(n.date, 3)) return d;
+  const shoulderOnly = n.area === 'Shoulder';
+  if (shoulderOnly) {
+    if (d.strength && !isLegFree(d.strength.type)) return d; // legs fine
+    if (d.strength) return { ...d, strength: undefined, niggleNote: 'Upper-body session skipped: shoulder niggle.' };
+    return d;
+  }
+  if (n.pain >= 7 && d.kind !== 'rest') return { ...d, kind: 'rest', title: 'Rest (niggle)', km: 0, pace: null, paceText: '', strength: d.strength && isLegFree(d.strength.type) ? d.strength : undefined, detail: `${n.area} at ${n.pain}/10. No running until it's 3/10 or less. If it's not improving in 3–4 days, see a physio.`, niggleAdjusted: true };
+  if (['quality', 'mp', 'long'].includes(d.kind)) {
+    const km = round1(Math.min(d.km || 6, d.kind === 'long' ? d.km * 0.6 : 8));
+    return { ...d, kind: 'easy', title: 'Easy run (niggle)', km, pace: 'easy', paceText: paceLabel(planPaces(), 'easy'), detail: `Downgraded: ${n.area} ${n.pain}/10${n.worse ? ' and getting worse' : ''}. Flat route, stop if it hurts more as you run.`, strength: d.strength && !isLegFree(d.strength.type) ? undefined : d.strength, niggleAdjusted: true };
+  }
+  if (d.strength && !isLegFree(d.strength.type)) return { ...d, strength: undefined, niggleNote: 'Leg strength skipped while the niggle settles.' };
+  return d;
+}
+function weekFor(date) { return S.plan?.weeks.find((w) => date >= w.mon && date <= addDays(w.mon, 6)) || null; }
+function weekDays(w) { return w.days.map((d) => dayFor(d.date)); }
+function plannedKm(w) { return round1(weekDays(w).reduce((s, d) => s + (d.km || 0), 0)); }
+function actualKm(w) { return round1(w.days.reduce((s, d) => s + kmOnDate(S.activities, d.date), 0)); }
+
+// ---------- Render: shared bits ----------
+function exRows(list, progress = false) {
+  return list.map((e) => {
+    let prog = '';
+    if (progress && e.load != null) {
+      const isKb = typeof e.load === 'number';
+      const pre = isKb ? '' : (String(e.load).match(/^DB (2×)?/) || ['DB '])[0];
+      const opts = isKb ? kbList().map((k) => [k, `${k}kg`]) : (() => { const u = equip()?.dbUnit === 'kg' ? 'kg' : 'lb'; return dbLadder(equip()).map((k) => [`${pre}${k}${u}`, `${pre}${k}${u}`]); })();
+      prog = `<div class="ldset"><label class="small muted" style="margin:0">Set weight</label><select data-setload="${e.id}">${opts.map(([v, l]) => `<option value="${v}" ${String(v) === String(e.load) ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+        <div class="ldrow"><button class="pb" data-ld="-1" data-id="${e.id}" data-cur="${esc(e.load)}">Too heavy ↓</button><button class="pb" data-ld="1" data-id="${e.id}" data-cur="${esc(e.load)}">Easy: all reps, 2+ left ↑</button></div>`;
+    }
+    const c = LIB[e.id];
+    const vid = `https://www.youtube.com/results?search_query=${encodeURIComponent((c?.name || e.name) + ' exercise form')}`;
+    const pics = c?.img ? `<div class="pics"><img loading="lazy" src="img/${c.img}_0.jpg" alt=""><img loading="lazy" src="img/${c.img}_1.jpg" alt=""></div>${c.similar ? '<div class="small muted">Shows the movement pattern; set up with your own kit as described.</div>' : ''}` : '';
+    const media = `${pics}<a class="vid" href="${vid}" data-ext="1">▶ Watch a video</a>`;
+    const cues = c ? `<div class="cues">${c.setup ? `<p>${esc(c.setup)}</p>` : ''}<ul>${c.cues.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>${c.mistakes?.length ? `<p class="muted">Avoid: ${esc(c.mistakes.join(' · '))}</p>` : ''}${e.note ? `<p class="warn">${esc(e.note)}</p>` : ''}${media}</div>` : `<div class="cues">${e.note ? `<p class="warn">${esc(e.note)}</p>` : ''}${media}</div>`;
+    const myNote = S.exNotes[e.id];
+    const noteEd = progress ? `<div class="ex-note"><label class="small muted" style="margin:6px 0 4px">${icon('pencil', 13)} My note</label><textarea data-exnote="${e.id}" placeholder="Anything to remember next time">${esc(myNote || '')}</textarea></div>` : '';
+    return `<details class="exd"><summary><span>${esc(e.name)}${myNote ? `<span class="exnote-s">${icon('pencil', 12)} ${esc(myNote)}</span>` : ''}</span><span class="s">${esc(applyTime(e.sets, S.times[e.id]))}</span><span class="w">${esc(e.kg)}</span></summary>${cues}${prog}${noteEd}</details>`;
+  }).join('');
+}
+function equip() { return S.settings.equip || null; }
+function kbList() { if (S.settings.equip && S.settings.equip.kb === false) return []; return String(S.settings.kb).split(/[,\s]+/).map(Number).filter(Boolean).sort((a, b) => a - b); }
+function warmupHtml(w) {
+  if (!w) return '';
+  return `<details class="wu"><summary><b>${esc(w.title)}</b><span class="muted small">tap to open</span></summary><div class="small muted" style="margin:4px 0">${esc(w.note)}</div>${exRows(w.ex)}</details>`;
+}
+const DISTS = [[5, '5 km'], [10, '10 km'], [21.0975, 'Half'], [42.195, 'Marathon']];
+// Distance chips + Other. kind: 'a' (main race) or 'b' (B race index)
+function distPicker(km, key, other) {
+  const k = +km || 0;
+  const known = DISTS.some(([v]) => Math.abs(k - v) < 0.05);
+  const isOther = other || (k > 0 && !known);
+  return `<div class="dist">${DISTS.map(([v, l]) => `<button class="pb ${!isOther && Math.abs(k - v) < 0.05 ? 'on' : ''}" data-dist="${key}" data-v="${v}">${l}</button>`).join('')}<button class="pb ${isOther ? 'on' : ''}" data-dist="${key}" data-v="other">Other</button></div>
+    ${isOther ? `<input class="dist-other" data-distin="${key}" inputmode="decimal" placeholder="Distance in km, e.g. 28" value="${k && !known ? k : ''}" style="margin-top:8px">` : ''}
+    ${k > 50 ? `<p class="inline-warn">${icon('triangle-alert', 15)} ${k} km is beyond what this app plans well. Training tops out at marathon level (long runs to 32 km, no back-to-back long days). Up to ~50 km that's workable; beyond it, use an ultra-specific plan.</p>` : k > 0 && k < 5 ? `<p class="inline-warn">${icon('triangle-alert', 15)} Under 5 km trains like a 10 km plan: plenty of endurance, less of the short, sharp speed work a ${k} km race rewards.</p>` : ''}`;
+}
+function whyHtml(type) {
+  const w0 = WHY[type]; if (!w0) return '';
+  const trail = (S.settings.bRaces || []).find((r) => r.date >= today() && (+r.gain > 300 || /trail/i.test(r.name || '')));
+  const swap = (x) => x.replace('{CLIMBS}', trail ? `the ${trail.name} climbs` : 'the hills').replace('{HILLS}', trail ? `the ${trail.name} hills` : 'hill running')
+    .replace('{FRAME}', S.settings.owner ? 'The 40-year-old who obviously lifts.' : 'Look like you train.')
+    .replace('{KIDS}', S.settings.owner ? 'on the rings and when you\'re throwing the kids around' : 'and under load');
+  const w = { h: w0.h, pts: w0.pts.map(([k, l]) => [k, swap(l)]) };
+  return `<div class="why"><div class="why-h">${esc(w.h)}</div>${w.pts.map(([k, l]) => `<div class="why-r"><span class="why-k">${esc(k)}</span><span>${esc(l)}</span></div>`).join('')}</div>`;
+}
+function strengthHtml(st0, prehab, niggleNote, date, hideTitle = false) {
+  let h = '';
+  const early = date && S.plan && date < addDays(S.plan.weeks[0].mon, 14);
+  // Rebuild from the session type so improvements apply without regenerating the plan
+  const st = st0 && st0.type ? { type: st0.type, ...(strengthSession(st0.type, kbList(), S.loads, equip(), { phaseWeek: st0.phaseWeek }) || st0) } : st0;
+  if (st) h += `<div class="strength">${warmupHtml(strengthWarmup(st))}</div>`;
+  if (st) h += `<div class="strength">${hideTitle ? '' : `<div class="st">${esc(st.title)}${st.mins ? ` <span class="muted small">· ~${st.mins} min</span>` : ''}</div>${whyHtml(st.type)}`}${early && !isLegFree(st.type) ? '<div class="note">First 2 weeks: do 2 sets of each leg exercise, not the full number. Soreness from new leg work wrecks the next run.</div>' : ''}${exRows(st.ex, true)}${date ? `<button class="btn ${S.sDone[date] ? '' : 'sec'}" data-sdone="${date}">${S.sDone[date] ? 'Strength done ✓' : 'Mark strength done'}</button>` : ''}</div>`;
+  if (prehab) h += `<div class="strength"><div class="st">${PREHAB.title}</div><div class="small muted">After the run or in the evening.</div>${exRows(PREHAB.ex)}</div>`;
+  if (niggleNote) h += `<div class="note">${esc(niggleNote)}</div>`;
+  return h;
+}
+function readinessChip(r) {
+  if (!r) return '';
+  const label = { green: 'Ready to train', amber: 'Go easier', red: 'Recovery day' }[r.level];
+  return `<span class="chip ${r.level}"><span class="dot"></span>${label}</span>`;
+}
+function countdownText() {
+  if (!S.settings.raceDate) return '';
+  const races = [...(S.settings.bRaces || []).map((r) => ({ ...r, b: true })), { date: S.settings.raceDate, name: raceName() }]
+    .filter((r) => r.date && r.date >= today()).sort((a, b) => a.date.localeCompare(b.date));
+  if (!races.length) return '';
+  const n = races[0]; const name = n.b ? (n.name || 'B race') : (S.settings.raceShort || raceName());
+  const days = daysBetween(today(), n.date);
+  return days === 0 ? `${name}. Today.` : days === 1 ? `${name} tomorrow` : `${days} days to ${name}`;
+}
+
+// ---------- Cadence + post-run review ----------
+function cadenceBaseline() {
+  const v = S.activities.filter((a) => a.type === 'run' && a.cad && a.cad > 120 && a.date < (S.plan?.weeks[0].mon || today())).map((a) => a.cad).sort((a, b) => a - b);
+  return v.length >= 3 ? v[Math.floor(v.length / 2)] : 153;
+}
+function cadenceTarget(date) {
+  // +1 step/min every ~10 days from your baseline, capped at 162: small changes stick and don't overload anything
+  const base = cadenceBaseline();
+  const start = S.plan?.weeks[0].mon || today();
+  return Math.min(162, Math.max(base, base + Math.floor(Math.max(0, daysBetween(start, date)) / 10)));
+}
+function runReview(a) {
+  const d = dayFor(a.date);
+  const kind = d?.kind || 'easy';
+  const out = [];
+  let good = 0, total = 0;
+  const cap = kind === 'long' ? hrCaps().long : ['easy', 'rest', 'strength'].includes(kind) ? hrCaps().easy : null;
+  if (cap && a.hr) {
+    total++;
+    if (a.hr <= cap) { good++; out.push(`✅ Heart rate ${a.hr} (cap ${cap}): that's genuinely easy. This is how fitness gets built without breaking you.`); }
+    else if (a.hr <= cap + 6) out.push(`🟡 Heart rate ${a.hr}, just over the ${cap} cap. Slow the first 2 km and walk the steeper bits.`);
+    else out.push(`🔴 Heart rate ${a.hr} vs ${cap} cap: this was a moderate run, not an easy one. Next time aim for about ${fmtPaceStr((a.sec / a.km) + 30)}/km or slower and walk the hills.`);
+  } else if (a.hr && kind === 'quality') out.push(`Hard session: average HR ${a.hr}. Effort is what counts here, not pace.`);
+  if (a.cad) {
+    total++;
+    const tgt = cadenceTarget(a.date);
+    if (a.cad >= tgt) { good++; out.push(`✅ Cadence ${a.cad} steps/min (target ${tgt}).`); }
+    else if (a.cad >= tgt - 3) out.push(`🟡 Cadence ${a.cad} (target ${tgt}). Close: think "quick, quiet feet".`);
+    else out.push(`🔴 Cadence ${a.cad} (target ${tgt}). On your next easy run, use your watch's metronome set to ${tgt} for 3×2 min and match it. Shorter steps, same effort; don't force it.`);
+  } else out.push('No cadence data on this run yet (sync again after the next run).');
+  if (d?.km && a.km < d.km * 0.8 && kind !== 'race') out.push(`Ran ${a.km} of ${d.km} km planned. Fine if life got in the way; just don't add it to the next run.`);
+  if (d?.km && a.km > d.km * 1.2) out.push(`Ran ${a.km} vs ${d.km} km planned. Extra kilometres add up; stick to the plan, it's built to keep you healthy.`);
+  return { d, out, score: total ? good / total : null };
+}
+function reviewHtml() {
+  const t = today();
+  const runs = S.activities.filter((a) => a.type === 'run' && daysBetween(a.date, t) <= 1).sort((a, b) => b.date.localeCompare(a.date));
+  if (!runs.length) return '';
+  const a = runs[0]; const r = runReview(a);
+  return `<h2>Last run</h2><div class="card"><div class="row between"><b>${esc(a.name || 'Run')}</b><span class="small muted">${fmtDate(a.date, { weekday: 'short' })}</span></div>
+    <div class="small muted">${fmtRun(a)}${r.d?.title ? ' · planned: ' + esc(r.d.title) : ''}</div>
+    <ul class="review">${r.out.map((x) => { const m = x.match(/^(✅|🟡|🔴)\s*/); const c = m ? { '✅': 'ok', '🟡': 'mid', '🔴': 'bad' }[m[1]] : ''; return `<li class="${c}">${esc(m ? x.slice(m[0].length) : x)}</li>`; }).join('')}</ul></div>`;
+}
+function cadenceChartHtml() {
+  const t = today(); const mon = mondayOf(t);
+  const weeks = Array.from({ length: 8 }, (_, i) => addDays(mon, -7 * (7 - i)));
+  const vals = weeks.map((m) => { const c = S.activities.filter((a) => a.type === 'run' && a.cad && a.date >= m && a.date <= addDays(m, 6)).map((a) => a.cad); return c.length ? Math.round(c.reduce((p, q) => p + q, 0) / c.length) : null; });
+  if (vals.filter(Boolean).length < 2) return `<h2>Cadence</h2><div class="card small muted">Sync Garmin to see your cadence trend.</div>`;
+  const tgt = cadenceTarget(t); const lo = Math.min(...vals.filter(Boolean), tgt) - 3, hi = Math.max(...vals.filter(Boolean), tgt) + 2;
+  return `<h2>Cadence · weekly average</h2><div class="card"><div class="small muted">Target now: <b>${tgt}</b> steps/min (rising ~1 every 10 days to ~160). Baseline ${cadenceBaseline()}.</div>
+    <div class="bars">${vals.map((v, i) => `<div style="height:${v ? ((v - lo) / (hi - lo)) * 100 : 2}%;background:${v && v >= tgt ? 'var(--green)' : 'var(--blue)'}"><span>${v || '–'}</span></div>`).join('')}</div></div>`;
+}
+
+// ---------- Coach note ----------
+function coachApi() {
+  let fu = store.get('firstUse'); if (!fu) { fu = today(); store.set('firstUse', fu); }
+  return { hr: hrCaps(), mpPace: S.plan ? fmtPaceStr(planPaces().mp) : '', raceKm: raceKm(), cadBase: S.activities.filter((a) => a.type === 'run' && a.cad > 120).length >= 3 ? cadenceBaseline() : null, detail: S.settings.coachDetail || 'more', seen: store.get('lessonSeen', {}), firstUse: fu, today: today(), addDays, daysBetween, dayFor, activities: S.activities, cadenceTarget, sDone: S.sDone, weights: S.weights, niggles: S.niggles, drinks: S.drinks, mobility: S.mobility, settings: S.settings };
+}
+function coachHtml() {
+  if (!S.plan) return '';
+  const n = coachNote(coachApi());
+  { const mon = mondayOf(today()); const now = S.predHist[mon], then = S.predHist[addDays(mon, -28)];
+    if (now && then && then - now >= 180) n.lines.splice(1, 0, `<b>Race prediction:</b> ${Math.round((then - now) / 60)} minutes quicker than a month ago (${fmtRace(now)} now). The training is landing.`); }
+  const m = vo2Moment({ hist: S.vo2Hist, today: today(), addDays, settings: S.settings, raceDate: S.settings.raceDate });
+  if (m) {
+    const seen = store.get('vo2Seen', {}); if (!seen[m.key]) { seen[m.key] = today(); store.set('vo2Seen', seen); }
+    if (daysBetween(seen[m.key], today()) <= 2) { if (m.big) { n.headline = m.head; n.lines.unshift(m.line); } else n.lines.splice(1, 0, m.line); n.lines = n.lines.slice(0, 4); }
+  }
+  if (n.lesson) { const seen = store.get('lessonSeen', {}); const day = store.get('lessonDay', {}); if (day[n.lesson.key] !== today()) { seen[n.lesson.key] = (seen[n.lesson.key] || 0) + 1; day[n.lesson.key] = today(); store.set('lessonSeen', seen); store.set('lessonDay', day); } }
+  return `<section class="coach ${n.tone}"><div class="coach-k">${icon('sparkles', 14)} Coach</div>
+    <div class="coach-h">${esc(n.headline)}</div>
+    ${n.lines.map((l) => `<p>${l}</p>`).join('')}
+    ${n.lesson ? `<details class="lesson"><summary>${icon('info', 15)} ${esc(n.lesson.title)}</summary><p>${esc(n.lesson.text)}</p></details>` : ''}</section>`;
+}
+
+// ---------- Weekly check-in export ----------
+function fmtRun(a) {
+  const pace = a.km && a.sec ? fmtPaceStr(a.sec / a.km) : '';
+  return `${a.km} km${pace ? ' @ ' + pace + '/km' : ''}${a.hr ? ', HR ' + a.hr : ''}${a.cad ? ', cadence ' + a.cad : ''}`;
+}
+function fmtPaceStr(s) { s = Math.round(s); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
+function checkinText(mon) {
+  const w = weekFor(mon); if (!w) return 'No plan week found.';
+  const sun = addDays(mon, 6);
+  const L = [];
+  L.push(`MARATHON COACH CHECK-IN · Week ${w.week}/${S.plan.weeks.length} (${w.phase}${w.cutback ? ', cutback' : ''}${S.busy[mon] ? ', BUSY WEEK' : ''}) · ${fmtDate(mon, { day: 'numeric', month: 'short' })}–${fmtDate(sun, { day: 'numeric', month: 'short' })}`);
+  L.push(`Goal: ${raceName()} ${S.settings.goal} on ${S.settings.raceDate}. Planned ${plannedKm(w)} km, done ${actualKm(w)} km.`);
+  L.push('');
+  weekDays(w).forEach((d, i) => {
+    const runs = S.activities.filter((a) => a.date === d.date && a.type === 'run');
+    const plan = d.km ? `${d.title} ${d.km} km` : d.title;
+    const did = runs.length ? runs.map(fmtRun).join(' + ') : (d.km && d.date <= today() ? 'MISSED' : '');
+    const st = d.strength ? ` | ${d.kind === 'strength' ? 'Done' : 'Strength: ' + d.strength.title} ${S.sDone[d.date] || strengthOnDate(S.activities, d.date) ? '✓' : (d.date <= today() ? '✗' : '')}` : '';
+    const nb = S.niggles[d.date]; const dr = S.drinks[d.date];
+    L.push(`${DAY_NAMES[i]}: ${plan}${did ? ' → ' + did : ''}${st}${nb && nb.pain ? ` | Pain ${nb.pain}/10 ${nb.area}` : ''}${dr != null ? ` | Drinks: ${dr === 0 ? 'none' : dr === 1 ? '1–2' : '3+'}` : ''}${S.mobility[d.date] ? ` | ${mobName()} ✓` : ''}`);
+  });
+  const extra = S.activities.filter((a) => a.date >= mon && a.date <= sun && a.type !== 'run');
+  if (extra.length) L.push(`Other activities: ${extra.map((a) => `${a.date.slice(5)} ${a.name || a.type}`).join(', ')}`);
+  L.push('');
+  const ws = Object.entries(S.weights).filter(([d]) => d >= mon && d <= sun).map(([, v]) => v);
+  const st = weightStats();
+  if (ws.length) L.push(`Weight: ${ws.length}/7 weigh-ins, week avg ${(ws.reduce((a, b) => a + b, 0) / ws.length).toFixed(1)} kg${st.delta != null ? `, ${st.delta > 0 ? '+' : ''}${st.delta.toFixed(1)} vs previous week` : ''}`);
+  const hrv = Object.entries(S.hrvHist).filter(([d]) => d >= mon && d <= sun).map(([, v]) => v);
+  if (hrv.length) L.push(`HRV (last night avg): ${Math.round(hrv.reduce((a, b) => a + b, 0) / hrv.length)} ms over ${hrv.length} nights`);
+  const sl = Object.entries(S.sleepHist).filter(([d]) => d >= mon && d <= sun).map(([, v]) => v);
+  if (sl.length) L.push(`Sleep score avg: ${Math.round(sl.reduce((a, b) => a + b, 0) / sl.length)}`);
+  const loads = S.loadLog.filter((x) => x.date >= mon && x.date <= sun);
+  if (loads.length) L.push(`Weight changes: ${loads.map((x) => `${x.id} → ${typeof x.load === 'number' ? x.load + 'kg' : x.load}`).join(', ')}`);
+  L.push('');
+  L.push('How the week felt (add a line): ');
+  return L.join('\n');
+}
+async function copyCheckin(mon) {
+  const txt = checkinText(mon);
+  try { await navigator.clipboard.writeText(txt); toast('Copied. Paste it into your chat with Claude and add how the week felt.', 5000); }
+  catch {
+    $('#sheet-card').innerHTML = `<b>Weekly check-in</b><div class="small muted">Copy all of this and paste it to Claude.</div><textarea style="min-height:320px;margin-top:8px">${esc(txt)}</textarea><button class="btn" id="close">Done</button>`;
+    $('#sheet').classList.remove('hidden'); $('#close').addEventListener('click', () => $('#sheet').classList.add('hidden'));
+  }
+}
+
+// ---------- Weigh-in ----------
+function weightStats() {
+  const t = today();
+  const avg = (from, to) => { const v = []; for (let i = from; i <= to; i++) { const x = S.weights[addDays(t, -i)]; if (x) v.push(x); } return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+  let streak = 0; for (let i = S.weights[t] ? 0 : 1; S.weights[addDays(t, -i)]; i++) streak++;
+  const a7 = avg(0, 6), p7 = avg(7, 13);
+  return { a7, delta: a7 != null && p7 != null ? a7 - p7 : null, streak, n7: Array.from({ length: 7 }, (_, i) => S.weights[addDays(t, -i)]).filter(Boolean).length };
+}
+function weighInHtml() {
+  const t = today(); const w = S.weights[t]; const st = weightStats();
+  const rate = st.delta == null ? '' : st.delta < -0.8 ? ' · faster than ideal while training (aim −0.25 to −0.5/wk)' : st.delta <= -0.2 ? ' · good rate' : '';
+  const trend = st.a7 != null ? `7-day avg <b>${st.a7.toFixed(1)} kg</b>${st.delta != null ? ` (${st.delta > 0 ? '+' : ''}${st.delta.toFixed(1)} vs last week${rate})` : ''}` : 'Your trend shows after a few days';
+  if (w) return `<div class="card row between weigh"><div><b>${w.toFixed(1)} kg</b> <span class="muted small">today</span><div class="small muted">${trend} · 🔥 ${st.streak}-day streak</div></div><button class="btn sec" id="wEdit" style="width:auto;margin:0">Edit</button></div>`;
+  return `<div class="card weigh due"><div class="row between"><b>Morning weigh-in</b><span class="small muted">${st.streak ? `🔥 ${st.streak}-day streak, keep it going` : 'Start your streak'}</span></div>
+    <div class="small muted" style="margin:4px 0 8px">After the toilet, before food or drink, same scale. Watch the 7-day average, not single days.</div>
+    <div class="row"><input id="wIn" inputmode="decimal" placeholder="kg" style="flex:1"><button class="btn" id="wSave" style="width:auto;margin:0">Save</button></div></div>`;
+}
+function bindWeighIn() {
+  const t = today();
+  $('#wSave')?.addEventListener('click', () => {
+    const v = parseFloat(String($('#wIn').value).replace(',', '.'));
+    if (!(v > 30 && v < 250)) return toast('Enter your weight in kg, e.g. 82.4');
+    S.weights[t] = Math.round(v * 10) / 10; save(); render();
+  });
+  $('#wEdit')?.addEventListener('click', () => { delete S.weights[t]; save(); render(); });
+}
+
+// ---------- Daily ring, race progress, milestones ----------
+function sessionDone(d, date) {
+  if (!d) return true;
+  const runOk = !d.km || kmOnDate(S.activities, date) >= d.km * 0.6;
+  const strOk = !d.strength || !!S.sDone[date] || strengthOnDate(S.activities, date);
+  return runOk && strOk;
+}
+function checkinDone(date) { return S.weights[date] != null && S.niggles[date] != null && S.drinks[date] != null; }
+function ringParts(date) {
+  const d = dayFor(date);
+  return [
+    { k: 'Session', ok: sessionDone(d, date), c: 'var(--done)' },
+    { k: 'Check-in', ok: checkinDone(date), c: 'var(--blue)' },
+    { k: mobName(), ok: !!S.mobility[date], c: 'var(--strength)' },
+  ];
+}
+function ringSvg(parts, size = 64) {
+  const r = 26, C = 2 * Math.PI * r, seg = C / parts.length, gap = 6;
+  const arcs = parts.map((p, i) => `<circle cx="32" cy="32" r="${r}" fill="none" stroke="${p.ok ? p.c : 'var(--line)'}" stroke-width="7" stroke-linecap="round" stroke-dasharray="${seg - gap} ${C - seg + gap}" stroke-dashoffset="${-i * seg}" transform="rotate(-90 32 32)"/>`).join('');
+  const n = parts.filter((p) => p.ok).length;
+  return `<svg viewBox="0 0 64 64" width="${size}" height="${size}" class="ring">${arcs}<text x="32" y="37" text-anchor="middle" font-size="15" font-weight="800" fill="var(--text)">${n}/${parts.length}</text></svg>`;
+}
+function streak(fn) { let n = 0; const t = today(); for (let i = fn(t) ? 0 : 1; i < 400 && fn(addDays(t, -i)); i++) n++; return n; }
+function raceProgressHtml() {
+  if (!S.plan) return '';
+  const t = today(); const W = S.plan.weeks; const start = W[0].mon; const end = S.settings.raceDate;
+  const span = Math.max(1, daysBetween(start, end)); const pos = Math.min(1, Math.max(0, daysBetween(start, t) / span));
+  const pastWeeks = W.filter((w) => addDays(w.mon, 6) < t);
+  const ran = Math.round(W.reduce((a, w) => a + (w.mon <= t ? actualKm(w) : 0), 0));
+  const planned = Math.round(W.reduce((a, w) => a + plannedKm(w), 0));
+  const marks = (S.settings.bRaces || []).filter((r) => r.date >= start && r.date <= end).map((r) => `<span class="rp-mark b" style="left:${(daysBetween(start, r.date) / span) * 100}%"><em>${esc(r.name || 'B race')}</em></span>`).join('');
+  return `<h2>Road to race day</h2><div class="card rp"><div class="row between"><b>${icon('flag', 16)} ${esc(raceName())}</b><span class="small muted">Week ${Math.min(W.length, pastWeeks.length + 1)} of ${W.length}</span></div>
+    <div class="rp-track"><i style="width:${pos * 100}%"></i>${marks}<span class="rp-mark a" style="left:100%"><em>Marathon</em></span><span class="rp-you" style="left:${pos * 100}%"></span></div>
+    <div class="rp-stats"><div><b>${ran}</b><span>km run</span></div><div><b>${planned}</b><span>km planned</span></div><div><b>${Object.keys(S.sDone).length}</b><span>strength sessions</span></div></div></div>`;
+}
+const MILESTONES = [
+  { id: 'long15', label: 'First 15 km run of the block', test: () => maxRun() >= 15 },
+  { id: 'long20', label: 'First 20 km run', test: () => maxRun() >= 20 },
+  { id: 'long25', label: '25 km long run', test: () => maxRun() >= 25 },
+  { id: 'long28', label: 'Longest run ever (28 km+)', test: () => maxRun() >= 28 },
+  { id: 'wk30', label: 'First 30 km week', test: () => maxWeek() >= 30 },
+  { id: 'wk40', label: 'First 40 km week', test: () => maxWeek() >= 40 },
+  { id: 'wk50', label: '50 km week', test: () => maxWeek() >= 50 },
+  { id: 'str10', label: '10 strength sessions', test: () => Object.keys(S.sDone).length >= 10 },
+  { id: 'str25', label: '25 strength sessions', test: () => Object.keys(S.sDone).length >= 25 },
+  { id: 'wi7', label: '7-day weigh-in streak', test: () => streak((d) => S.weights[d] != null) >= 7 },
+  { id: 'wi30', label: '30-day weigh-in streak', test: () => streak((d) => S.weights[d] != null) >= 30 },
+  { id: 'pli7', label: `${mobName()} every day for a week`, test: () => streak((d) => S.mobility[d]) >= 7 },
+  { id: 'kg3', label: '3 kg down (7-day average)', test: () => weightDrop() >= 3 },
+  { id: 'kg5', label: '5 kg down (7-day average)', test: () => weightDrop() >= 5 },
+];
+function planRuns() { const s = S.plan?.weeks[0].mon || '0000'; return S.activities.filter((a) => a.type === 'run' && a.date >= s); }
+function maxRun() { return Math.max(0, ...planRuns().map((a) => a.km)); }
+function maxWeek() { return Math.max(0, ...(S.plan?.weeks || []).filter((w) => w.mon <= today()).map(actualKm)); }
+function weightDrop() {
+  const ks = Object.keys(S.weights).sort(); if (ks.length < 10) return 0;
+  const avg = (arr) => arr.reduce((a, k) => a + S.weights[k], 0) / arr.length;
+  return round1(avg(ks.slice(0, 7)) - avg(ks.slice(-7)));
+}
+function newMilestones() {
+  const seen = S.milestones || (S.milestones = {});
+  return MILESTONES.filter((m) => !seen[m.id] && m.test());
+}
+
+// ---------- Sheets (bottom drawers) ----------
+function runCoach(d, date) {
+  if (!d?.km) return null;
+  const cat = (x) => !x ? 'easy' : /hill/i.test(x.title) ? 'hills' : x.kind === 'long' || x.kind === 'race' ? 'long' : ['quality', 'mp'].includes(x.kind) ? 'quality' : 'easy';
+  const mine = cat(d);
+  const label = { long: 'long run', hills: 'hill session', quality: 'hard session', easy: 'easy run' }[mine];
+  const runs = S.activities.filter((a) => a.type === 'run' && a.date < date && a.date <= today() && a.km >= 3).sort((a, b) => b.date.localeCompare(a.date));
+  const same = runs.filter((a) => { const p = dayFor(a.date); return p ? cat(p) === mine : (mine === 'long' ? a.km >= Math.max(12, d.km * 0.6) : mine === 'easy' && a.km < 12); });
+  const last = same[0];
+  const cap = mine === 'long' ? hrCaps().long : hrCaps().easy;
+  const P = planPaces();
+  const lines = [];
+  let head = { long: `${d.km} km. Slow is the point.`, hills: 'Push up, walk down.', quality: 'Controlled hard. Not a race.', easy: 'Easy means easy.' }[mine];
+  if (last) {
+    const when = fmtDate(last.date, { weekday: 'short', day: 'numeric', month: 'short' });
+    const pace = last.sec / last.km;
+    const bits = [];
+    if (mine !== 'quality' && mine !== 'hills' && last.hr) {
+      if (last.hr > cap + 2) { bits.push(`HR averaged ${last.hr}, ${last.hr - cap} over the ${cap} cap`); head = `Last ${label} was too hot. Fix it today.`; }
+      else bits.push(`HR ${last.hr}, right where it should be`);
+    }
+    if (['easy', 'long'].includes(mine)) {
+      const lo = mine === 'long' ? P.long[0] : P.easy[0];
+      if (pace < lo - 10) bits.push(`pace ${fmtPaceStr(pace)}/km, faster than it needed to be`);
+    }
+    const tgt = cadenceTarget(last.date);
+    if (last.cad && last.cad < tgt - 3) bits.push(`cadence ${last.cad} against a target of ${tgt}`);
+    lines.push(`<b>Last ${label}</b> (${esc(when)}, ${last.km} km): ${bits.length ? esc(bits.join('; ')) + '.' : 'solid.'}`);
+    // What to do differently
+    if (last.hr && last.hr > cap + 2 && ['easy', 'long'].includes(mine)) lines.push(`<b>Today:</b> start a full 20–30 s/km slower than feels right and walk any steep hill. The first 5 km decide your heart rate for the rest.`);
+    else if (last.cad && last.cad < tgt - 3) lines.push(`<b>Today:</b> quicker, shorter steps, especially in the second half when you tire and start to overstride. Aim for ${cadenceTarget(date)}.`);
+    else if (last.hr && last.hr <= cap) lines.push(`<b>Today:</b> repeat that. Boring and disciplined is exactly how races are built.`);
+    // Repeat offences across the last few
+    const hot = same.slice(0, 4).filter((a) => a.hr && a.hr > cap + 2).length;
+    if (['easy', 'long'].includes(mine) && hot >= 2) lines.push(`That's ${hot} of your last ${Math.min(4, same.length)} ${label}s over the cap. This is the habit I keep calling out.`);
+  } else if (mine === 'long') {
+    lines.push('No recent long run to compare against. Treat this one as the baseline.');
+  }
+  if (mine === 'long') {
+    const longest = Math.max(0, ...runs.map((a) => a.km));
+    if (longest && d.km > longest) lines.push(`<b>New ground:</b> ${d.km} km beats anything in your recent history (${longest} km). The last 3 km will feel long; that's the adaptation happening.`);
+    if (d.km >= 14) lines.push(`<b>Fuel:</b> gel at 45 min, then every 30–40 min. You're training your gut as much as your legs. By March this needs to be automatic.`);
+  }
+  if (mine === 'hills') lines.push('Hard effort going up, full recovery coming down. If your form falls apart, the session\'s done.');
+  return { head, lines, hasHistory: !!last };
+}
+function pliDone(t) {
+  S.mobility[t] = true; save(); render();
+  const st = streak((x) => S.mobility[x]);
+  toast({ t: `${mobName()} done`, s: st > 1 ? `${st} days in a row` : 'Ring segment closed', ic: 'flame', action: { label: 'Undo', fn: () => { delete S.mobility[t]; save(); render(); } } });
+}
+function allRaces() {
+  const s = S.settings; const out = [];
+  if (s.raceDate) out.push({ date: s.raceDate, name: raceName(), km: raceKm(), gain: +s.raceGain || 0, goalSec: goalSeconds(), start: s.raceStart || '07:00', isB: false });
+  (s.bRaces || []).forEach((r, i) => { if (r.date && r.km) out.push({ date: r.date, name: r.name || 'B race', km: +r.km, gain: +r.gain || 0, goalSec: parseHms(r.goal || '') || null, start: r.start || '07:00', isB: true, idx: i }); });
+  return out.sort((a, b) => a.date.localeCompare(b.date));
+}
+function raceWeekRace(t = today()) { return allRaces().find((r) => r.date >= t && daysBetween(t, r.date) <= 7) || null; }
+function racePlanSheet(race, tab = 'pace') {
+  const plan = racePlan(race, { weight: latestWeight(), fasted: !!S.settings.fasted, maxHr: maxHrEst() });
+  const kitDone = S.raceKit[race.date] || {};
+  const tabs = [['pace', 'Pacing'], ['fuel', 'Fuel'], ['morning', 'Morning'], ['kit', `Kit ${Object.values(kitDone).filter(Boolean).length}/${plan.kit.length}`]];
+  let body = '';
+  if (tab === 'pace') body = `<p class="rp-note">${esc(plan.pacing.note)}</p>
+    ${plan.pacing.segments.map(([k, v]) => `<div class="rp-seg"><b>${esc(k)}</b><span>${esc(v)}</span></div>`).join('')}
+    ${plan.pacing.rows.length ? `<div class="rp-table"><div class="rp-tr h"><span>Split</span><span>Pace</span><span>Clock</span></div>${plan.pacing.rows.map(([a, b, c]) => `<div class="rp-tr"><span>${a}</span><span>${b ? b + '/km' : ''}</span><b>${c}</b></div>`).join('')}</div>` : ''}
+    ${!race.goalSec ? `<button class="btn ghost" data-go="settings" id="rpGoal">Add a goal time</button>` : ''}`;
+  if (tab === 'fuel') body = `${plan.fuel.rows.length ? `<div class="rp-table">${plan.fuel.rows.map(([a, b, c]) => `<div class="rp-fu"><b>${a}</b><span class="muted">${b}</span><span>${c}</span></div>`).join('')}</div>` : ''}
+    <p class="rp-note">${esc(plan.fuel.note)}</p>
+    <div class="rp-seg"><b>Carb load · ${esc(plan.carbs.when)}</b><span>${esc(plan.carbs.text)}</span></div>`;
+  if (tab === 'morning') body = `<div class="small muted" style="margin-bottom:8px">Start time <input type="time" id="rpStart" value="${race.start}" style="width:120px;display:inline-block;margin-left:6px"></div>
+    ${plan.morning.map(([t, k, v]) => `<div class="rp-mo"><b>${t}</b><div><span class="rp-k">${esc(k)}</span><span>${esc(v)}</span></div></div>`).join('')}
+    <div class="rp-seg" style="margin-top:12px"><b>This week</b><span>${plan.week.map(esc).join('<br>')}</span></div>`;
+  if (tab === 'kit') body = plan.kit.map((k, i) => `<label class="rp-kit ${kitDone[k] ? 'on' : ''}"><input type="checkbox" data-kit="${esc(k)}" ${kitDone[k] ? 'checked' : ''}><span>${esc(k)}</span></label>`).join('');
+  const days = daysBetween(today(), race.date);
+  sheet(`<div class="small muted">${fmtDate(race.date, { weekday: 'long', day: 'numeric', month: 'long' })} · ${days === 0 ? 'today' : days === 1 ? 'tomorrow' : `in ${days} days`}</div>
+    <div class="sh-h">${esc(race.name)}</div><div class="small muted">${Math.round(race.km * 10) / 10} km${race.gain ? ` · ${race.gain} m gain` : ''}${race.goalSec ? ` · goal ${fmtClock(race.goalSec)}` : ''}</div>
+    <div class="seg4 rp-tabs">${tabs.map(([k, l]) => `<button class="pb ${tab === k ? 'on' : ''}" data-rpt="${k}">${l}</button>`).join('')}</div>
+    <div class="rp-body">${body}</div><button class="btn" id="close">Done</button>`, () => {
+    $('#close').addEventListener('click', () => { $('#sheet').classList.add('hidden'); render(); });
+    document.querySelectorAll('[data-rpt]').forEach((b) => b.addEventListener('click', () => racePlanSheet(race, b.dataset.rpt)));
+    document.querySelectorAll('[data-kit]').forEach((el) => el.addEventListener('change', () => { (S.raceKit[race.date] ||= {})[el.dataset.kit] = el.checked; save(); racePlanSheet(race, 'kit'); }));
+    $('#rpStart')?.addEventListener('change', (e) => { const v = e.target.value; if (!v) return; if (race.isB) S.settings.bRaces[race.idx].start = v; else S.settings.raceStart = v; save(); racePlanSheet({ ...race, start: v }, 'morning'); });
+    $('#rpGoal')?.addEventListener('click', () => { S.setPage = 'races'; $('#sheet').classList.add('hidden'); });
+  });
+}
+function pauseSheet(from) {
+  let reason = 'sick';
+  const draw = () => sheet(`<div class="sh-h">Pause the plan</div><div class="detail">Everything stops until you tap "I'm back". Then the plan eases you back in, more gradually the longer you were off.</div>
+    <label>Why</label><div class="seg3">${Object.entries(REASONS).map(([k, l]) => `<button class="pb ${reason === k ? 'on' : ''}" data-rsn="${k}">${l}</button>`).join('')}</div>
+    <label>From</label><input type="date" id="pzFrom" value="${from}">
+    <label>Back on (optional)</label><input type="date" id="pzTo" value="">
+    <div class="small muted" style="margin-top:6px">Leave it blank if you don't know yet.</div>
+    <button class="btn" id="pzGo" style="margin-top:14px">Pause</button><button class="btn ghost" id="close">Cancel</button>`, () => {
+    document.querySelectorAll('[data-rsn]').forEach((b) => b.addEventListener('click', () => { from = $('#pzFrom').value || from; reason = b.dataset.rsn; draw(); }));
+    $('#close').addEventListener('click', () => $('#sheet').classList.add('hidden'));
+    $('#pzGo').addEventListener('click', () => {
+      const f = $('#pzFrom').value || today(); const back = $('#pzTo').value;
+      S.pauses = S.pauses.filter((p) => p.to && p.to < f);
+      S.pauses.push({ from: f, to: back ? addDays(back, -1) : null, reason });
+      save(); $('#sheet').classList.add('hidden'); render(); if (store.get('intervalsKey')) doPush(false);
+      toast({ t: 'Plan paused', s: reason === 'sick' ? 'Rest up. Tap "I\'m back" when you\'re ready.' : 'Tap "I\'m back" when you return.', ic: 'pause' });
+    });
+  });
+  draw();
+}
+function endPause() {
+  const p = activePause(S.pauses, today()); if (!p) return;
+  if (p.from >= today()) S.pauses = S.pauses.filter((x) => x !== p);
+  else p.to = addDays(today(), -1);
+  save(); render(); if (store.get('intervalsKey')) doPush(false);
+  const r = returnInfo(S.pauses, today());
+  if (r?.rebuild) {
+    sheet(`<div class="sh-h">Welcome back</div><div class="detail">${r.off} days is long enough that the old plan doesn't fit any more. Rebuild it from where you are now? Your history stays.</div>
+      <button class="btn" id="rbGo">Rebuild my plan</button><button class="btn ghost" id="close">Not now</button>`, () => {
+      $('#close').addEventListener('click', () => $('#sheet').classList.add('hidden'));
+      $('#rbGo').addEventListener('click', () => { try { buildPlan({ keepHistory: true }); toast({ t: 'Plan rebuilt', s: 'Starting from your current fitness' }); } catch (e) { toast(e.message, 5000); } $('#sheet').classList.add('hidden'); render(); });
+    });
+  } else toast({ t: 'Welcome back', s: r ? `Easing you in until ${fmtDate(r.endsOn, { day: 'numeric', month: 'short' })}` : 'Straight back into the plan', ic: 'play' });
+}
+function ringSheet(t, d) {
+  const parts = ringParts(t); const n = parts.filter((x) => x.ok).length;
+  const ci = [S.weights[t] != null, S.niggles[t] != null, S.drinks[t] != null].filter(Boolean).length;
+  const sess = d ? (d.kind === 'rest' && !d.strength ? 'Rest day: counts as done' : d.title) : '';
+  const rows = [
+    { k: 'Session', sub: sess, ic: d?.km ? 'footprints' : 'dumbbell', act: 'session' },
+    { k: 'Check-in', sub: `${ci} of 3 logged`, ic: 'scale', act: 'checkin' },
+    { k: mobName(), sub: S.mobility[t] ? 'Done' : 'Any time today', ic: 'flame', act: 'pli' },
+  ];
+  const left = parts.filter((x) => !x.ok).map((x) => x.k);
+  const msg = n === 3 ? 'Ring closed.' : n === 2 ? 'One to go.' : n === 1 ? 'Two to go.' : 'Close the ring.';
+  const sub = n === 3 ? 'That\'s a day done properly.' : `${left.join(' and ')} left. Plenty of day.`;
+  sheet(`<div class="rs-top">${ringSvg(parts, 88)}<div><div class="sh-h" style="margin:0">${msg}</div><div class="muted">${esc(sub)}</div></div></div>
+    <div class="rs-list">${rows.map((r, i) => `<button class="rs-row ${parts[i].ok ? 'ok' : ''}" data-rs="${r.act}" style="--c:${parts[i].c}"><span class="rs-ic">${icon(parts[i].ok ? 'check' : r.ic, 18)}</span><span class="rs-t"><b>${r.k}</b><span>${esc(r.sub)}</span></span>${parts[i].ok ? '' : icon('chevron-right', 16)}</button>`).join('')}</div>`, () => {
+    document.querySelectorAll('[data-rs]').forEach((b) => b.addEventListener('click', () => {
+      const a = b.dataset.rs; $('#sheet').classList.add('hidden');
+      if (b.classList.contains('ok') && a !== 'pli') return;
+      if (a === 'session') { if (d?.strength && !S.sDone[t] && d.kind === 'strength') startWorkout(t); else openDay(t); }
+      if (a === 'checkin') { if (S.weights[t] == null) weightSheet(); else if (S.niggles[t] == null) bodySheet(); else drinksSheet(); }
+      if (a === 'pli') { if (S.mobility[t]) { delete S.mobility[t]; save(); render(); } else pliDone(t); }
+    }));
+  });
+}
+function sheet(html, after) {
+  $('#sheet-card').innerHTML = `<div class="grab"></div>${html}`;
+  $('#sheet').classList.remove('hidden');
+  after?.();
+}
+function closeSheet() { $('#sheet').classList.add('hidden'); render(); }
+function weightSheet() {
+  const t = today(); const st = weightStats();
+  sheet(`<div class="sh-h">Morning weigh-in</div><div class="muted small">After the toilet, before food or drink. The 7-day average is what counts.</div>
+    <div class="row" style="margin-top:12px"><input id="wIn" inputmode="decimal" placeholder="kg" value="${S.weights[t] ?? ''}" style="flex:1;font-size:22px;font-weight:800"><button class="btn" id="wSave" style="width:auto;margin:0">Save</button></div>
+    ${st.a7 != null ? `<div class="muted small" style="margin-top:10px">7-day avg ${st.a7.toFixed(1)} kg${st.delta != null ? ` · ${st.delta > 0 ? '+' : ''}${st.delta.toFixed(1)} vs last week` : ''} · ${st.streak}-day streak</div>` : ''}`, () => {
+    $('#wIn').focus();
+    $('#wSave').addEventListener('click', () => {
+      const v = parseFloat(String($('#wIn').value).replace(',', '.'));
+      if (!(v > 30 && v < 250)) return toast('Enter your weight in kg, e.g. 102.3');
+      S.weights[t] = Math.round(v * 10) / 10; save(); closeSheet();
+    });
+  });
+}
+function bodySheet() {
+  const t = today(); const n = S.niggles[t];
+  const yes = n && n.pain > 0;
+  sheet(`<div class="sh-h">Any niggles today?</div>
+    <div class="seg" style="margin-top:10px"><button class="pb ${n && !n.pain ? 'on' : ''}" id="bNo">No, all good</button><button class="pb ${yes ? 'on' : ''}" id="bYes">Yes</button></div>
+    <div id="bMore" class="${yes ? '' : 'hidden'}"><div class="muted small" style="margin-top:14px">Where?</div>
+      <div class="chips">${NIGGLE_AREAS.map((a) => `<button class="chip ${n?.area === a ? 'on' : ''}" data-area="${a}">${a}</button>`).join('')}</div>
+      <div class="muted small" style="margin-top:14px">How bad? <b id="pv">${yes ? n.pain : 3}</b>/10 <span class="muted">(4+ adjusts the next 3 days)</span></div>
+      <input type="range" min="1" max="10" value="${yes ? n.pain : 3}" id="pain" class="range">
+      <button class="btn" id="bSave">Save</button></div>`, () => {
+    let area = n?.area && n.area !== 'None' ? n.area : '';
+    $('#bNo').addEventListener('click', () => { S.niggles[t] = { pain: 0, area: 'None' }; save(); closeSheet(); });
+    $('#bYes').addEventListener('click', () => { $('#bMore').classList.remove('hidden'); $('#bYes').classList.add('on'); $('#bNo').classList.remove('on'); });
+    $('#sheet-card').querySelectorAll('[data-area]').forEach((c) => c.addEventListener('click', () => { area = c.dataset.area; $('#sheet-card').querySelectorAll('[data-area]').forEach((x) => x.classList.toggle('on', x === c)); }));
+    $('#pain').addEventListener('input', (e) => { $('#pv').textContent = e.target.value; });
+    $('#bSave').addEventListener('click', () => {
+      if (!area) return toast('Pick where it hurts');
+      const pain = +$('#pain').value; S.niggles[t] = { pain, area }; save(); closeSheet();
+      if (pain >= 4) toast('Logged. Hard sessions for the next 3 days are now easy.', 4000);
+    });
+  });
+}
+function drinksSheet() {
+  const t = today();
+  sheet(`<div class="sh-h">Drinks last night?</div>
+    <div class="seg3" style="margin-top:12px">${[[0, 'None'], [1, '1–2'], [3, '3+']].map(([v, l]) => `<button class="pb big ${S.drinks[t] === v ? 'on' : ''}" data-dr="${v}">${l}</button>`).join('')}</div>
+    <div class="muted small" style="margin-top:12px">${dryHtml()}</div>`, () => {
+    $('#sheet-card').querySelectorAll('[data-dr]').forEach((b) => b.addEventListener('click', () => { S.drinks[t] = +b.dataset.dr; save(); closeSheet(); }));
+  });
+}
+function warmupSheet(w) {
+  sheet(`<div class="sh-h">${esc(w.title)}</div><div class="muted small">${esc(w.note)}</div>${exRows(w.ex)}<button class="btn" id="close">Done</button>`, () => $('#close').addEventListener('click', () => $('#sheet').classList.add('hidden')));
+}
+
+// ---------- Workout mode ----------
+function startWorkout(date) {
+  const d = dayFor(date); if (!d?.strength) return;
+  const make = () => strengthSession(d.strength.type, kbList(), S.loads, equip(), { phaseWeek: d.strength.phaseWeek });
+  S.wo = S.wo || {}; const state = (S.wo[date] ||= { block: 0, ticks: {} });
+  openWorkout({
+    date, session: make(), refresh: make, refuel: (() => { const dd = dayFor(date); const f = dd && fuelPlan(dd, latestWeight()); return f ? f.short[1].replace(/^Now: /, '') : ''; })(), times: S.times, setTime: (id, secs) => { S.times[id] = secs; save(); }, notes: S.exNotes, setNote: (id, txt) => { if (txt) S.exNotes[id] = txt; else delete S.exNotes[id]; save(); }, warmup: strengthWarmup({ type: d.strength.type }), lib: LIB, state, kb: kbList(),
+    save: () => { store.set('wo', S.wo); },
+    setLoad: (id, cur, dir) => {
+      const c = /^\d+(\.\d+)?$/.test(cur) ? +cur : cur;
+      const { load, capped } = stepLoad(c, dir, kbList(), equip()?.dbUnit === 'kg' ? dbLadder(equip()) : null);
+      if (capped) { toast(dir > 0 ? 'Heaviest option: add a set, a pause, or slower lowering instead.' : 'Already the lightest option.', 3500); return false; }
+      S.loads[id] = load; S.loadLog.push({ date: today(), id, load }); save(); return true;
+    },
+    last: (id) => lastTime(S.exHist, id, date),
+    previewPBs: (session, ticks) => findPBs(S.exHist, sessionEntries(session, ticks, date, S.times)),
+    onFinish: (_st, session, ticks) => {
+      const entries = sessionEntries(session, ticks, date, S.times);
+      const pbs = findPBs(S.exHist, entries);
+      record(S.exHist, entries);
+      pbs.forEach((p) => { S.pbs = S.pbs.filter((x) => !(x.id === p.id && x.date === date)); S.pbs.push({ id: p.id, name: p.name, load: p.entry.load, date }); });
+      S.sDone[date] = true; save();
+      toast(pbs.length ? { t: `${pbs.length} new best${pbs.length > 1 ? 's' : ''}`, s: pbs.map((p) => `${p.name} ${p.entry.load}`).join(' · '), ic: 'trophy' } : 'Strength logged. Nice work.');
+    },
+    onClose: () => render(),
+  });
+}
+
+// ---------- Coach voice ----------
+const unfilteredOn = () => S.settings.unfilteredUnlocked && S.settings.tone === 'unfiltered' && hasPack();
+function headline(d) {
+  if (!unfilteredOn() || d.niggleAdjusted || d.paused || d.returning || d.kind === 'race') return { text: coachLine(d) };
+  const u = unfilteredLine(d, { mobName: mobName(), t: today(), addDays, dayFor, sDone: S.sDone, drinks: S.drinks, weights: S.weights, mobility: S.mobility, offences: repeatOffences(coachApi()), hour: new Date().getHours(), daysToRace: S.settings.raceDate ? daysBetween(today(), S.settings.raceDate) : 0 });
+  return u || { text: coachLine(d) };
+}
+function latestWeight() { const ks = Object.keys(S.weights).sort(); return ks.length ? S.weights[ks[ks.length - 1]] : null; }
+function openFuel(d) {
+  const f = fuelPlan(d, latestWeight()); if (!f) return;
+  sheet(`<div class="sh-h">${esc(f.title)}</div><div class="fuel">${f.rows.map(([k, when, what, why]) => `<div class="fuel-row open"><div class="fk">${esc(k)}</div><div class="fw"><b>${esc(when)}</b><span>${esc(what)}</span><p class="small muted">${esc(why)}</p></div></div>`).join('')}</div><button class="btn" id="close">Done</button>`, () => $('#close').addEventListener('click', () => $('#sheet').classList.add('hidden')));
+}
+function coachLine(d) {
+  const km = d.km ? Math.round(d.km) : 0;
+  if (d.paused) return /Sick/.test(d.title) ? 'Paused. Rest and get well.' : /Injured/.test(d.title) ? 'Paused. Let it heal.' : 'Paused. Enjoy the break.';
+  if (d.niggleAdjusted) return 'Easy today. Look after that niggle.';
+  if (d.busy && d.kind === 'easy') return 'Busy week. This one\'s optional.';
+  if (d.kind === 'race') return /^B RACE/.test(d.title) ? `${d.title.replace(/^B RACE: /, '')}. Run it as training.` : 'Race day. Start slow, finish proud.';
+  if (d.kind === 'rest') return 'Rest day. Recovery is training too.';
+  if (d.kind === 'strength') return isLegFree(d.strength?.type) ? 'Upper body day. Build the frame.' : 'Strength day. Strong legs run longer.';
+  if (/hill/i.test(d.title)) return 'Hill day. Push up, walk down.';
+  if (d.kind === 'long') return /MP|race-pace finish/.test(d.title) ? `Long ${km} with a race-pace finish.` : /Trail/.test(d.title) ? `Trail long run. ${km} km of hills.` : `Long ${km} today. Slow is the point.`;
+  if (d.kind === 'mp') return 'Practise race pace today.';
+  if (d.kind === 'quality') return /Threshold|Tempo/.test(d.title) ? 'Threshold day. Comfortably hard.' : /Interval/.test(d.title) ? 'Intervals. Quick and controlled.' : 'Quality session today.';
+  if (/shake/i.test(d.title)) return 'Shake-out. Short and loose.';
+  return `Easy ${km} today. Keep it chatty.`;
+}
+
+// ---------- Today ----------
+function renderToday() {
+  if (!S.plan) {
+    view.innerHTML = `<div class="card hero"><div class="t">Let's build your plan</div><div class="detail">Set your race, goal and schedule. The plan starts from your real training.</div><button class="btn" data-go="settings">Set up</button></div>`;
+    return;
+  }
+  const t = today(); const d = dayFor(t); const w = weekFor(t); const r = readiness(S.recovery);
+  const done = kmOnDate(S.activities, t);
+  const fresh = newMilestones();
+  let html = '';
+  if (fresh.length) html += `<div class="celebrate"><div class="burst">${icon('trophy', 28)}</div><div><b>${esc(fresh[0].label)}</b><div class="small muted">Milestone unlocked${fresh.length > 1 ? ` (+${fresh.length - 1} more)` : ''}</div></div><button class="icon" id="msOk">${icon('check', 18)}</button></div>`;
+  // Hero: full-bleed poster
+  const cd = countdownText();
+  const dateLine = `${esc(fmtDate(t, { weekday: 'long', day: 'numeric', month: 'short' }))}${d?.phase ? ` · ${d.phase} week ${w ? w.week : ''}` : ''}${cd ? `<span class="p-count">${esc(cd)}</span>` : ''}`;
+  const ring = `<button class="ringbtn" id="ringBtn" aria-label="Today's progress">${ringSvg(ringParts(t), 56)}</button>`;
+  if (!d) {
+    const first = S.plan.weeks[0].mon;
+    html += `<section class="poster k-rest-art"><div class="p-top"><span>${dateLine}</span>${ring}</div><h1>${t < first ? 'Plan starts ' + fmtDate(first, { day: 'numeric', month: 'short' }) : 'Plan complete. Well run.'}</h1><p class="p-sub">${t < first ? 'Easy running until then.' : 'Recover and enjoy it.'}</p>${t >= first ? '<button class="btn" data-go="settings" id="nextRace" style="margin-top:14px">Set your next race</button>' : ''}</section>`;
+  } else {
+    const isHard = ['quality', 'mp'].includes(d.kind) || (d.kind === 'long' && /MP|race-pace finish/.test(d.title));
+    const runDone = d.km && done >= d.km * 0.6;
+    const wu = d.km ? runWarmup(d) : null;
+    const strDone = d.strength && S.sDone[t];
+    html += `<section class="poster k-${d.kind}-art">
+      <div class="p-top"><span>${dateLine}</span>${ring}</div>
+      ${r && r.level !== 'green' ? `<div class="p-ready ${r.level}">${icon('heart-pulse', 14)} ${r.level === 'red' ? 'Recovery day' : 'Go easier today'}</div>` : ''}
+      ${(() => { const h = headline(d); return `<h1${h.callout ? ' class="callout"' : ''}>${esc(h.text)}</h1>${h.sub ? `<p class="p-hsub">${esc(h.sub)}</p>` : ''}`; })()}
+      <div class="p-meta"><span class="dot k-${d.kind}"></span><span>${esc(d.title)}</span>${d.km ? `<b>${d.km} km</b>` : ''}${d.paceText ? `<span class="muted">${esc(d.paceText)}</span>` : ''}</div>
+      ${d.detail && !['strength', 'rest'].includes(d.kind) ? `<details class="p-more"><summary>${icon('info', 15)} Details</summary><p>${esc(d.detail)}</p></details>` : ''}
+      ${d.niggleNote ? `<p class="p-warn">${icon('triangle-alert', 15)} ${esc(d.niggleNote)}</p>` : ''}
+      ${d.returning ? `<p class="p-sub2">${icon('play', 14)} Easing back in after ${d.returning.off} days off · until ${fmtDate(d.returning.endsOn, { day: 'numeric', month: 'short' })}</p>` : ''}
+      <div class="p-actions">${d.paused ? `<button class="btn" id="backBtn">${icon('play', 16)} I'm back</button>` : ''}
+        ${d.strength && !strDone ? `<button class="btn" id="startWo">${icon('play', 16)} ${S.wo?.[t] ? 'Resume' : 'Start'} ${d.kind === 'strength' ? 'session' : 'strength'} · ${d.strength.mins || 40} min</button>` : ''}
+        ${wu ? `<button class="btn ghost" id="wuBtn">${icon('timer', 16)} Warm-up</button>` : ''}
+        ${runDone ? `<span class="donepill">${icon('check', 15)} ${done} km run</span>` : ''}
+        ${strDone ? `<span class="donepill">${icon('check', 15)} Strength done</span>` : ''}
+      </div>
+      ${(() => { const f = fuelPlan(d, latestWeight()); if (!f) return ''; const after = runDone || strDone; if (after && S.fueled[t]) return ''; return `<div class="p-fuel">${icon('utensils', 15)}<button class="p-fuel-t" id="fuelBtn"><b>${after ? 'Refuel' : 'Fuel'}</b> ${esc(f.short[after ? 1 : 0])}</button>${after ? `<button class="p-fuel-ok" id="ateBtn">${icon('check', 15)} Eaten</button>` : icon('chevron-right', 15)}</div>`; })()}
+      ${d.strength && d.kind !== 'strength' ? `<p class="p-sub2">${icon('dumbbell', 14)} Plus ${esc(d.strength.title)}</p>` : ''}
+      ${d.prehab ? `<details class="p-more"><summary>${icon('plus', 15)} Runner prehab · 8 min</summary>${exRows(PREHAB.ex)}</details>` : ''}
+    </section>`;
+    if (r && r.level !== 'green' && isHard && !d.overridden) {
+      html += `<div class="line-item"><div><b>${r.level === 'red' ? 'Recovery is poor' : 'Recovery is down'}</b><div class="small muted">${esc(r.reasons.join(' · '))}</div></div><button class="btn ghost" id="swapEasy">Make it easy</button></div>`;
+    }
+  }
+  // Race week
+  { const rw = raceWeekRace(t); if (rw) { const dd = daysBetween(t, rw.date); const plan = racePlan(rw, {}); const kd = Object.values(S.raceKit[rw.date] || {}).filter(Boolean).length;
+    html += `<button class="rw-card" id="rwOpen"><div><div class="rw-k">${dd === 0 ? 'Race day' : 'Race week'}</div><b>${esc(rw.name)}${dd === 0 ? '' : dd === 1 ? ' tomorrow' : ` in ${dd} days`}</b><span>Pacing · fuel · race morning · kit ${kd}/${plan.kit.length}</span></div>${icon('chevron-right', 18)}</button>`; S._rw = rw; } }
+  // Unplanned break detected
+  if (d && !d.paused) {
+    const g = detectGap({ activities: S.activities, pauses: S.pauses, today: t, dayFor, firstUse: store.get('firstUse') });
+    if (g && store.get('gapDismissed') !== g.from) { S._gap = g; html += `<div class="line-item gap"><div><b>No runs for ${g.days} days</b><div class="small muted">Sick or away? I'll ease you back in instead of picking up where the plan left off.</div></div><div class="col-btns"><button class="btn" id="gapYes">Ease me back</button><button class="btn ghost" id="gapNo">I'm fine</button></div></div>`; }
+  }
+  // Backup nudge: after a week of use, then monthly
+  { const lb = store.get('lastBackup'); const fu = store.get('firstUse'); const snooze = store.get('bkSnooze');
+    const due = fu && daysBetween(fu, t) >= 7 && (!lb || daysBetween(lb.slice(0, 10), t) >= 30) && (!snooze || daysBetween(snooze, t) >= 7);
+    if (due) html += `<div class="line-item"><div><b>Back up your data</b><div class="small muted">${lb ? 'Last backup over a month ago.' : 'Your plan and history only live on this phone.'}</div></div><div class="col-btns"><button class="btn ghost" id="bkNudge">Back up</button><button class="pb" id="bkLater">Later</button></div></div>`; }
+  // Morning check-in
+  const tw = S.weights[t], tn = S.niggles[t], td = S.drinks[t];
+  const an = activeNiggle();
+  if (tw != null && tn != null && td != null) html += `<div class="ci-done"><span class="tst-ic">${icon('check', 15)}</span><span class="ci-done-t"><b>Checked in</b><span>
+      <button id="ciW">${tw.toFixed(1)} kg</button> · <button id="ciB">${tn.pain ? `${esc(tn.area.split(' ')[0])} ${tn.pain}/10` : 'Body good'}</button> · <button id="ciD">${td === 0 ? 'No drinks' : td === 1 ? '1–2 drinks' : '3+ drinks'}</button></span></span></div>`;
+  else html += `<h2>Morning check-in</h2><div class="checkin">
+    <button class="ci ${tw != null ? 'ok' : ''}" id="ciW">${icon('scale', 20)}<span class="ci-k">Weight</span><b>${tw != null ? tw.toFixed(1) : 'Log'}</b></button>
+    <button class="ci ${tn != null ? (tn.pain >= 4 ? 'bad' : 'ok') : ''}" id="ciB">${icon('heart-pulse', 20)}<span class="ci-k">Body</span><b>${tn == null ? 'Check' : tn.pain ? `${esc(tn.area.split(' ')[0])} ${tn.pain}` : 'Good'}</b></button>
+    <button class="ci ${td != null ? 'ok' : ''}" id="ciD">${icon('wine', 20)}<span class="ci-k">Drinks</span><b>${td == null ? 'Log' : td === 0 ? 'None' : td === 1 ? '1–2' : '3+'}</b></button>
+  </div>`;
+  if (an && !(tn && tn.pain >= 4)) html += `<p class="inline-warn">${icon('triangle-alert', 15)} ${esc(an.area)} ${an.pain}/10 logged recently. The next few days are adjusted.</p>`;
+  html += coachHtml();
+  // This week
+  // Pliability
+  if (!S.mobility[t]) {
+  const pStreak = streak((x) => S.mobility[x]);
+  html += `<div class="line-item"><div><b>${esc(mobName())}</b>${unfilteredOn() && !S.mobility[t] ? `<div class="pli-uf">${esc(pliLine(t))}</div>` : ''}<div class="small muted">Focus on ${esc(mobilityFocus(d))}${pStreak ? ` · ${icon('flame', 13, 'flame')} ${pStreak} days` : ''}</div></div><button class="btn ${S.mobility[t] ? 'done' : 'ghost'}" id="mobDone">${S.mobility[t] ? icon('check', 16) + ' Done' : 'Mark done'}</button></div>`;
+  }
+  // Weekly check-in
+  const dow = dayIndex(t);
+  if (dow === 6 || dow === 0) {
+    const ckMon = dow === 6 ? mondayOf(t) : addDays(mondayOf(t), -7);
+    html += `<div class="line-item"><div><b>Weekly check-in</b><div class="small muted">Copy your week and send it to Claude</div></div><button class="btn" data-checkin2="${ckMon}">Copy</button></div>`;
+  }
+  if (w) {
+    const pk = plannedKm(w), ak = actualKm(w);
+    html += `<h2>This week</h2><div class="week7">`;
+    weekDays(w).forEach((x, i) => {
+      const ok = x.date <= t && sessionDone(x, x.date) && x.kind !== 'rest';
+      const missed = x.date < t && !ok && x.kind !== 'rest';
+      html += `<button class="d7 ${x.date === t ? 'today' : ''} ${ok ? 'ok' : ''} ${missed ? 'miss' : ''}" data-day="${x.date}"><span class="n">${DAY_NAMES[i][0]}</span><span class="bub k-${x.kind}-soft">${ok ? icon('check', 16) : x.km ? Math.round(x.km) : x.strength ? icon('dumbbell', 15) : ''}</span></button>`;
+    });
+    html += `</div><div class="vol"><div class="prog"><i style="width:${Math.min(100, (ak / (pk || 1)) * 100)}%"></i></div><span><b>${ak}</b> / ${pk} km</span></div>`;
+    const lw = weekFor(addDays(w.mon, -1));
+    if (lw && S.activities.length) {
+      const ratio = actualKm(lw) / (plannedKm(lw) || 1);
+      if (ratio < 0.7) html += `<div class="line-item"><div><b>Last week: ${Math.round(ratio * 100)}% of plan</b><div class="small muted">If that's a pattern, rebuild from your real training.</div></div><button class="btn ghost" id="rebuild">Rebuild</button></div>`;
+      else if (ratio > 1.15) html += `<p class="inline-warn">${icon('triangle-alert', 15)} Last week: ${Math.round(ratio * 100)}% of plan. Extra km is how injuries start.</p>`;
+    }
+  }
+  html += raceProgressHtml();
+  view.innerHTML = html;
+  const p = planPaces();
+  { const n = ringParts(t).filter((x) => x.ok).length; if (S._ringPrev != null && n > S._ringPrev) $('#ringBtn svg')?.classList.add('bump'); S._ringPrev = n; }
+  $('#ringBtn')?.addEventListener('click', () => ringSheet(t, d));
+  $('#msOk')?.addEventListener('click', () => { fresh.forEach((m) => { S.milestones[m.id] = today(); }); store.set('milestones', S.milestones); render(); });
+  $('#swapEasy')?.addEventListener('click', () => {
+    S.overrides[t] = { kind: 'easy', title: 'Easy run (recovery swap)', km: round1((d.km || 8) * 0.7), pace: 'easy', paceText: paceLabel(p, 'easy'), detail: 'Swapped for recovery. Move the hard session later in the week if you feel good.', strength: d.strength };
+    save(); render(); toast('Today switched to easy');
+  });
+  $('#wuBtn')?.addEventListener('click', () => warmupSheet(runWarmup(d)));
+  $('#startWo')?.addEventListener('click', () => startWorkout(t));
+  $('#backBtn')?.addEventListener('click', endPause);
+  $('#rwOpen')?.addEventListener('click', () => racePlanSheet(S._rw));
+  $('#gapYes')?.addEventListener('click', () => { const g = S._gap; S.pauses.push({ from: g.from, to: g.to, reason: 'away' }); save(); render(); if (store.get('intervalsKey')) doPush(false); toast({ t: 'Got it', s: 'The next couple of weeks ease you back in', ic: 'play' }); });
+  $('#gapNo')?.addEventListener('click', () => { store.set('gapDismissed', S._gap.from); render(); });
+  $('#bkNudge')?.addEventListener('click', () => { S.setPage = 'app'; go('settings'); });
+  $('#bkLater')?.addEventListener('click', () => { store.set('bkSnooze', today()); render(); });
+  $('#fuelBtn')?.addEventListener('click', () => openFuel(d));
+  $('#ateBtn')?.addEventListener('click', () => { S.fueled[t] = true; save(); toast('Nice. Protein in, recovery on.'); render(); });
+  $('#ciW').addEventListener('click', weightSheet);
+  $('#ciB').addEventListener('click', bodySheet);
+  $('#ciD').addEventListener('click', drinksSheet);
+  view.querySelectorAll('[data-checkin2]').forEach((b) => b.addEventListener('click', () => copyCheckin(b.dataset.checkin2)));
+  $('#mobDone')?.addEventListener('click', () => pliDone(t));
+  $('#rebuild')?.addEventListener('click', () => { buildPlan({ keepHistory: true }); render(); toast('Plan rebuilt from current fitness'); });
+}
+
+// ---------- Plan ----------
+function predictHtml() {
+  const pr = prediction(); if (!pr) return '';
+  const mon = mondayOf(today()); if (S.predHist[mon] !== pr.sec) { S.predHist[mon] = pr.sec; store.set('predHist', S.predHist); }
+  const goal = S.plan.goalSec;
+  const status = goal < pr.lo ? { k: 'behind', t: `${Math.round((pr.sec - goal) / 60)} min off your goal today` } : goal > pr.hi ? { k: 'ahead', t: 'Ahead of your goal' } : { k: 'on', t: 'Your goal is within range' };
+  const hist = Array.from({ length: 8 }, (_, i) => addDays(mon, -7 * (7 - i))).map((m) => ({ m, v: S.predHist[m] ? Math.round(S.predHist[m] / 60) : null }));
+  const nPts = hist.filter((x) => x.v).length;
+  const basis = +S.settings.paceBasis || goal;
+  const strong = pr.sources.some((x) => x.kind !== 'vo2');
+  const diff = (pr.sec - basis) / basis;
+  const snooze = store.get('paceSnooze');
+  const suggest = Math.abs(diff) > (strong ? 0.05 : 0.08) && !(diff < 0 && !strong) && (!snooze || daysBetween(snooze, today()) >= 14);
+  const easyNow = paceLabel(planPaces(), 'easy'); const easyNew = (() => { const p = paces(pr.sec, S.plan.raceKm || 42.195); return paceLabel(p, 'easy'); })();
+  return `<div class="card pred"><div class="row between"><b>${icon('flag', 16)} If you raced today</b><span class="pred-tag ${status.k}">${status.k === 'on' ? 'On track' : status.k === 'ahead' ? 'Ahead' : 'Building'}</span></div>
+    <div class="pred-v">${fmtRace(pr.lo)}–${fmtRace(pr.hi)}</div>
+    <div class="small muted">Best guess ${fmtRace(pr.sec)} · goal ${esc(S.settings.goal)} · ${status.t}</div>
+    ${nPts >= 2 ? lineChart(hist, { color: 'var(--act)', unit: ' min' }) : ''}
+    <details class="lesson"><summary>${icon('info', 15)} How this is worked out</summary>
+      <p>Based on:</p><ul class="simple">${pr.sources.map((x) => `<li>${esc(x.label)}${x.date ? ` on ${fmtDate(x.date, { day: 'numeric', month: 'short' })}` : ''}${x.actual ? ` (${fmtRace(x.actual)})` : ''} → about <b>${fmtRace(x.sec)}</b></li>`).join('')}</ul>
+      ${pr.hillAdd ? `<p>The course climbs ${S.settings.raceGain} m, which adds about ${Math.round(pr.hillAdd / 60)} min.</p>` : ''}
+      ${pr.vf > 1.01 ? `<p>You're running about ${Math.round(fitnessFrom(S.activities).weeklyKm)} km a week and your longest recent run is ${Math.round(fitnessFrom(S.activities).longestKm)} km, which adds some time for now. As those grow, this number comes down.</p>` : ''}
+      <p class="muted">Races and hard runs come straight from Garmin. It's a guide, not a promise.</p></details>
+    ${suggest ? `<div class="pace-sug"><b>${diff > 0 ? 'Your paces may be too quick' : 'You may be ready for quicker paces'}</b><div class="small muted">Training paces are set from ${fmtRace(basis)}. Your running says about ${fmtRace(pr.sec)}. Easy pace would go from ${easyNow} to ${easyNew}. Race pace stays at your goal.</div>
+      <div class="btns"><button class="btn" id="paceYes">Update training paces</button><button class="btn ghost" id="paceNo">Keep</button></div></div>` : ''}
+  </div>`;
+}
+function pacesHtml() {
+  const p = planPaces();
+  const basis = +S.settings.paceBasis;
+  return `<details class="card info paces"><summary><b>Your paces</b><span class="small muted">${basis ? `training from ${fmtRace(basis)}` : `goal ${esc(S.settings.goal)}`}</span></summary>
+    ${basis ? `<div class="small muted" style="margin-bottom:8px">Easy, long, threshold and interval paces are set from your current fitness (${fmtRace(basis)}). Race pace stays at your ${esc(S.settings.goal)} goal. <button class="linkbtn" id="paceReset">Use goal paces instead</button></div>` : ''}
+    <div class="pace-grid"><span class="k-easy-text">Easy</span><b>${paceLabel(p, 'easy')}</b><span class="k-long-text">Long</span><b>${paceLabel(p, 'long')}</b>
+    <span class="k-mp-text">${raceKm() >= 30 ? 'Marathon' : 'Race'}</span><b>${paceLabel(p, 'mp')}</b><span class="k-quality-text">Threshold</span><b>${paceLabel(p, 'tempo')}</b><span class="k-quality-text">Interval</span><b>${paceLabel(p, 'interval')}</b></div>
+    <div class="small muted">Easy and long runs: heart rate first (under ~${hrCaps().easy}/${hrCaps().long}). Pace is a ceiling.</div></details>`;
+}
+function renderPlan() {
+  if (!S.plan) { view.innerHTML = '<div class="card">No plan yet. Generate one in Settings.</div>'; return; }
+  const t = today(); const cur = weekFor(t);
+  if (S.openWeek == null) S.openWeek = cur ? cur.week : 1;
+  const lp = store.get('intervalsLastPush');
+  let html = raceProgressHtml() + predictHtml() + pacesHtml();
+  if (store.get('intervalsKey')) html += `<div class="card row between slim"><div><b>Watch sync</b><div class="small muted">${lp ? 'Sent ' + new Date(lp.at).toLocaleString('en-AU', { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : 'Not sent yet'} · auto on changes</div></div><button class="btn ghost" id="pushNow" style="width:auto;margin:0">Send now</button></div>`;
+  S.plan.weeks.forEach((w) => {
+    const pk = plannedKm(w); const isPast = addDays(w.mon, 6) < t;
+    const ak = isPast || w === cur ? actualKm(w) : null;
+    const pct = ak != null ? Math.min(100, (ak / (pk || 1)) * 100) : 0;
+    html += `<div class="week ${w === cur ? 'current' : ''} ${isPast ? 'pastw' : ''}"><div class="week-h" data-week="${w.week}">
+      <div><span class="wn">Week ${w.week}</span><span class="phase ph-${w.phase}">${w.phase}${w.cutback ? ' · easier' : ''}</span>${w.bRace ? `<span class="phase ph-B">${esc(w.bRace)}</span>` : ''}${S.busy[w.mon] ? '<span class="phase ph-busy">busy</span>' : ''}<div class="small muted">${fmtDate(w.mon, { day: 'numeric', month: 'short' })}</div></div>
+      <div class="wk-r"><b>${pk} km</b>${ak != null ? `<div class="mini"><i style="width:${pct}%"></i></div>` : ''}</div></div>`;
+    if (S.openWeek === w.week) {
+      html += `<div class="weekbar"><button class="pb ${S.busy[w.mon] ? 'on' : ''}" data-busy="${w.mon}">${S.busy[w.mon] ? 'Busy week ✓' : 'Busy week?'}</button><button class="pb" data-checkin="${w.mon}">Copy check-in</button></div><div class="week-b">`;
+      weekDays(w).forEach((d, i) => {
+        const k = kmOnDate(S.activities, d.date); const past = d.date < t;
+        const ok = d.date <= t && sessionDone(d, d.date) && d.kind !== 'rest';
+        html += `<div class="day ${past ? 'past' : ''} ${d.date === t ? 'isToday' : ''}" data-day="${d.date}"><div class="dn"><b>${DAY_NAMES[i]}</b>${fmtDate(d.date, { day: 'numeric' })}</div><div class="stripe k-${d.kind}"></div>
+          <div><div class="ti">${esc(d.title)}${d.overridden ? ' ✎' : ''}</div><div class="sub">${d.kind === 'strength' ? `No run · ~${d.strength.mins || 40} min` : d.strength ? '+ ' + esc(d.strength.title.replace(/^Strength:? ?/, '')) : esc(d.paceText || '')}</div></div>
+          <div class="kmcol">${d.km ? `<div class="kmv">${d.km}</div>` : ''}${ok ? `<div class="act">✓${k ? ' ' + k : ''}</div>` : past && d.kind !== 'rest' ? '<div class="act miss">missed</div>' : ''}</div></div>`;
+      });
+      html += '</div>';
+    }
+    html += '</div>';
+  });
+  view.innerHTML = html;
+  view.querySelectorAll('[data-busy]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); const m = b.dataset.busy; if (S.busy[m]) delete S.busy[m]; else S.busy[m] = true; save(); renderPlan(); toast(S.busy[m] ? 'Busy week: long run, hills and one strength session kept.' : 'Back to the full week.', 4000); }));
+  view.querySelectorAll('[data-checkin]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); copyCheckin(b.dataset.checkin); }));
+  $('#paceYes')?.addEventListener('click', () => { const pr = prediction(); S.settings.paceBasis = pr.sec; save(); if (store.get('intervalsKey')) doPush(false); toast({ t: 'Training paces updated', s: `Easy now ${paceLabel(planPaces(), 'easy')}` }); renderPlan(); });
+  $('#paceNo')?.addEventListener('click', () => { store.set('paceSnooze', today()); renderPlan(); });
+  $('#paceReset')?.addEventListener('click', (e) => { e.preventDefault(); S.settings.paceBasis = ''; save(); if (store.get('intervalsKey')) doPush(false); toast('Back to goal paces'); renderPlan(); });
+  $('#pushNow')?.addEventListener('click', () => { toast('Sending…'); doPush(true).then(() => renderPlan()); });
+  view.querySelectorAll('.week-h').forEach((el) => el.addEventListener('click', () => { const n = +el.dataset.week; S.openWeek = S.openWeek === n ? -1 : n; renderPlan(); }));
+}
+
+function openDay(date) {
+  S._openDay = date;
+  const d = dayFor(date); if (!d) return;
+  const w = weekFor(date);
+  const acts = S.activities.filter((a) => a.date === date);
+  const others = weekDays(w).filter((x) => x.date !== date);
+  const p = planPaces();
+  sheet(`
+    <div class="small muted">${fmtDate(date, { weekday: 'long', day: 'numeric', month: 'long' })} · Week ${w.week} · ${w.phase}</div>
+    <div class="sh-h">${esc(d.title)}</div>
+    ${d.km ? `<div class="m small-m">${d.km}<small>km</small>${d.paceText ? `<span class="pace">${esc(d.paceText)}</span>` : ''}</div>` : ''}
+    ${d.kind === 'strength' ? whyHtml(d.strength?.type) : (() => { const rc = runCoach(d, date); return rc ? `<section class="coach sheet-coach"><div class="coach-k">${icon('sparkles', 14)} Coach</div><div class="coach-h">${esc(rc.head)}</div>${d.detail && !rc.hasHistory ? `<p>${esc(d.detail.replace(/ Take a gel every[^.]*\./, ''))}</p>` : ''}${rc.lines.map((l) => `<p>${l}</p>`).join('')}</section>` : `<div class="detail">${esc(d.detail || '')}</div>`; })()}
+    ${d.km ? `<div class="strength">${warmupHtml(runWarmup(d))}</div>` : ''}
+    ${d.strength ? `<div class="str-row" style="margin-top:12px"><div>${d.kind === 'strength' ? '' : `<b>${esc(d.strength.title)}</b>`}<div class="small muted">~${d.strength.mins || 40} min</div></div>${S.sDone[date] ? '<div class="donepill">✓ Done</div>' : `<button class="btn" id="sheetWo" style="width:auto;margin:0">Start</button>`}</div>` : ''}
+    ${strengthHtml(d.strength, d.prehab, d.niggleNote, d.date, d.kind === 'strength')}
+    ${acts.length ? `<h2>Logged</h2>${acts.map((a) => `<div class="act-row"><span class="muted">${a.type}</span><span>${esc(a.name || '')}</span><b>${a.km ? a.km + ' km' : fmtDuration(a.sec)}</b></div>`).join('')}` : ''}
+    ${(() => { const rr = allRaces().find((r) => r.date === date); return rr ? `<button class="btn" id="rpOpen" style="margin-top:12px">${icon('flag', 16)} Race plan</button>` : ''; })()}
+    <details class="adjust"><summary>${icon('sliders-horizontal', 16)} Adjust this day</summary>
+    <select id="swapSel"><option value="">Swap with another day…</option>${others.map((o) => `<option value="${o.date}">${fmtDate(o.date, { weekday: 'short' })}: ${esc(o.title)}${o.km ? ' (' + o.km + ' km)' : ''}</option>`).join('')}</select>
+    <div class="btns"><button class="btn ghost" id="mkEasy">Make easy</button><button class="btn ghost" id="mkRest">Make rest</button></div>
+    <div class="btns"><button class="btn ghost" id="rmStr">${d.strength ? 'Drop strength' : 'Add strength'}</button><button class="btn ghost" id="reset">Reset day</button></div>
+    <button class="btn ghost" id="pauseBtn">${icon('pause', 16)} Sick or away? Pause the plan</button></details>
+    <button class="btn" id="close">Done</button>`);
+  const close = () => { $('#sheet').classList.add('hidden'); render(); };
+  const strip = (x) => { const { date: _d, overridden: _o, phase: _p, busy: _b, ...rest } = x; if (rest.kind === 'strength') { rest.kind = 'rest'; rest.title = 'Rest'; rest.detail = 'Full rest or a gentle walk.'; } return rest; };
+  $('#sheetWo')?.addEventListener('click', () => { $('#sheet').classList.add('hidden'); startWorkout(date); });
+  $('#swapSel').addEventListener('change', (e) => {
+    const other = e.target.value; if (!other) return;
+    const a = strip(dayFor(date)), b = strip(dayFor(other));
+    S.overrides[date] = b; S.overrides[other] = a; save(); close(); toast('Days swapped');
+  });
+  $('#mkEasy').addEventListener('click', () => { S.overrides[date] = { ...strip(d), kind: 'easy', title: 'Easy run', km: d.km || 6, pace: 'easy', paceText: paceLabel(p, 'easy'), detail: 'Relaxed, conversational.' }; save(); close(); });
+  $('#mkRest').addEventListener('click', () => { S.overrides[date] = { ...strip(d), kind: 'rest', title: 'Rest', km: 0, pace: null, paceText: '', detail: 'Rest day.' }; save(); close(); });
+  $('#rpOpen')?.addEventListener('click', () => racePlanSheet(allRaces().find((r) => r.date === date)));
+  $('#pauseBtn')?.addEventListener('click', () => pauseSheet(date >= today() ? today() : date));
+  $('#rmStr').addEventListener('click', () => {
+    const base = strip(d);
+    if (d.strength) delete base.strength;
+    else { const src = S.plan.weeks.filter((x) => x.phase === w.phase).flatMap((x) => x.days).find((x) => x.strength); base.strength = src?.strength || null; }
+    S.overrides[date] = base; save(); close();
+  });
+  $('#reset').addEventListener('click', () => { delete S.overrides[date]; save(); close(); });
+  $('#close').addEventListener('click', close);
+}
+
+// ---------- Data ----------
+function easyHrTrend() {
+  const mon = mondayOf(today()); const p = S.plan ? planPaces() : null;
+  return Array.from({ length: 8 }, (_, i) => addDays(mon, -7 * (7 - i))).map((m) => {
+    const runs = S.activities.filter((a) => a.type === 'run' && a.hr && a.km >= 3 && a.date >= m && a.date <= addDays(m, 6))
+      .filter((a) => { const d = dayFor(a.date); if (d && ['easy', 'long'].includes(d.kind)) return true; return !d && p && a.sec / a.km > p.mp * 1.08; });
+    return { m, v: runs.length ? Math.round(runs.reduce((s, a) => s + a.hr, 0) / runs.length) : null };
+  });
+}
+function lineChart(points, { target, lo, hi, color = 'var(--blue)', unit = '' }) {
+  const vals = points.map((p) => p.v).filter((v) => v != null);
+  if (vals.length < 2) return '';
+  lo = lo ?? Math.min(...vals, target ?? Infinity) - 3; hi = hi ?? Math.max(...vals, target ?? -Infinity) + 3;
+  const W = 320, H = 132, n = points.length;
+  const x = (i) => 18 + (i / (n - 1)) * (W - 36), y = (v) => 18 + (1 - (v - lo) / (hi - lo)) * (H - 48);
+  const pts = points.map((p, i) => (p.v != null ? `${x(i)},${y(p.v)}` : null)).filter(Boolean).join(' ');
+  const step = n > 8 ? 2 : 1;
+  const lab = (m) => fmtDate(m, { day: 'numeric', month: 'short' });
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" class="chart">
+    ${target != null ? `<line x1="10" x2="${W - 10}" y1="${y(target)}" y2="${y(target)}" stroke="var(--done)" stroke-dasharray="4 4" stroke-width="1.5"/>` : ''}
+    <line x1="10" x2="${W - 10}" y1="${H - 24}" y2="${H - 24}" stroke="var(--line)" stroke-width="1"/>
+    <polyline fill="none" stroke="${color}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" points="${pts}"/>
+    ${points.map((p, i) => `${p.v != null ? `<circle cx="${x(i)}" cy="${y(p.v)}" r="3.5" fill="${color}"/><text x="${x(i)}" y="${y(p.v) - 8}" text-anchor="middle" font-size="9.5" fill="var(--soft)">${p.v}</text>` : ''}${p.m && i % step === (n - 1) % step ? `<text x="${x(i)}" y="${H - 8}" text-anchor="middle" font-size="9" fill="var(--muted)">${lab(p.m)}</text>` : ''}`).join('')}
+  </svg>${points.some((p) => p.m) ? `<div class="axis-cap">Week starting${target != null ? ` · <span style="color:var(--done)">dashed line = target ${target}${unit}</span>` : ''}</div>` : ''}`;
+}
+// ---------- Engine (VO2 max) ----------
+function vo2Now() { const ds = Object.keys(S.vo2Hist).sort(); return ds.length ? S.vo2Hist[ds[ds.length - 1]] : (S.recovery?.vo2max || null); }
+function engineHtml() {
+  const v = vo2Now(); const s = S.settings; const age = ageOn(today(), s);
+  if (!v) return `<h2>Engine</h2><div class="card"><div class="small muted">Your VO2 max shows here once Garmin syncs it. No Garmin? Enter the number from your watch or app.</div><input id="vo2In" inputmode="decimal" placeholder="e.g. 44.5" style="margin-top:8px"></div>`;
+  if (!s.sex || !age) return `<h2>Engine</h2><div class="card"><div class="eng-v">${v}<small> VO2 max</small></div><div class="small muted">Add your age and sex in Settings → Fitness to see how it rates.</div></div>`;
+  const b = band(v, age, s.sex); const th = b.th;
+  const lo = th.Fair - 6, hi = th.Superior + 4; const pos = (x) => Math.max(0, Math.min(100, ((x - lo) / (hi - lo)) * 100));
+  const t = vo2Trend(S.vo2Hist, today(), addDays);
+  const ws = weightStats(); const wNow = ws.a7 || latestWeight();
+  const perKg = wNow ? Math.round((v / wNow) * 100) / 100 : null;
+  // Weekly averages, last 12 weeks
+  const mon0 = mondayOf(today());
+  const hist = Array.from({ length: 12 }, (_, i) => addDays(mon0, -7 * (11 - i))).map((m) => { const v = Object.entries(S.vo2Hist).filter(([d]) => d >= m && d <= addDays(m, 6)).map(([, x]) => x); return { m, v: v.length ? Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 10) / 10 : null }; });
+  while (hist.length && hist[0].v == null) hist.shift();
+  const mon = (() => { const b2 = s.birthday ? (() => { for (let k = 1; k <= 120; k++) { const d = addDays(today(), k); if (ageOn(d, s) !== age && Math.floor(ageOn(d, s) / 10) !== Math.floor(age / 10)) return { d, a: ageOn(d, s) }; } return null; })() : null; return b2 ? band(v, b2.a, s.sex).name !== b.name ? `On ${fmtDate(b2.d, { day: 'numeric', month: 'short' })} you move to the ${bracketLabel(b2.a)} group: the same ${v} rates <b>${band(v, b2.a, s.sex).name}</b>.` : '' : ''; })();
+  return `<h2>Engine</h2><div class="card eng">
+    <div class="row between"><div class="eng-v">${v}<small> VO2 max</small></div><span class="eng-band b-${b.name.toLowerCase()}">${b.name}</span></div>
+    <div class="small muted">${TOP[b.name][0].toUpperCase() + TOP[b.name].slice(1)} for ${s.sex === 'f' ? 'women' : 'men'} ${bracketLabel(age)}${t ? ` · ${t.diff > 0 ? '+' : ''}${t.diff} vs a month ago` : ''}</div>
+    <div class="eng-scale">${['Fair', 'Good', 'Excellent', 'Superior'].map((k) => `<i style="left:${pos(th[k])}%"><em>${k}</em></i>`).join('')}<b style="left:${pos(v)}%"></b></div>
+    ${b.next ? `<p class="eng-next">Next: <b>${b.next.name}</b> at ${b.next.at} (+${b.next.gap})</p>` : '<p class="eng-next">Top band for your age. Now it\'s about holding it.</p>'}
+    ${mon ? `<p class="eng-next">${mon}</p>` : ''}
+    ${hist.filter((x) => x.v != null).length >= 3 ? `<div class="small muted" style="margin-top:10px">Weekly average</div>${lineChart(hist, { color: 'var(--long)', lo: Math.min(...hist.filter((x) => x.v).map((x) => x.v)) - 1, hi: Math.max(...hist.filter((x) => x.v).map((x) => x.v)) + 1 })}` : ''}
+    <details class="lesson"><summary>${icon('info', 15)} What moves it</summary>
+      <p><b>Body weight.</b> Garmin's VO2 max is per kilo. ${perKg ? `Right now every kilo lost is worth about +${perKg} with no fitness change at all.` : 'Lose weight and the number rises with no fitness change at all.'}</p>
+      <p><b>Consistent easy running.</b> Most of the gain comes from weeks of easy aerobic volume, which is what the plan gives you.</p>
+      <p><b>Intervals.</b> 3–5 minute hard repeats push it fastest, but they cost the most recovery. They're in your peak phase; more than that raises injury risk for little race benefit.</p>
+      <p class="muted">It's an estimate from heart rate vs pace. Heat, fatigue, poor sleep and alcohol drag it down for a few days. Watch the monthly trend, not the daily number.</p></details>
+  </div>`;
+}
+function strengthProgressHtml() {
+  const t = today(); const from = addDays(t, -27);
+  let planned = 0, done = 0; for (let k = 0; k < 28; k++) { const dt = addDays(from, k); if (dt > t) break; const d = dayFor(dt); if (d?.strength) { planned++; if (S.sDone[dt]) done++; } }
+  const ids = Object.keys(S.exHist).filter((id) => S.exHist[id].length);
+  if (!ids.length && !planned) return '';
+  const rows = ids.map((id) => { const h = S.exHist[id]; const last = h[h.length - 1]; const full = h.filter((x) => x.done >= x.n && loadKg(x.load) != null); const best = full.sort((a, b) => loadKg(b.load) - loadKg(a.load))[0]; return { id, name: last.name || id.replace(/-/g, ' '), last, best, n: h.length }; })
+    .filter((r) => r.best).sort((a, b) => b.n - a.n).slice(0, 8);
+  const recent = S.pbs.filter((p) => p.date >= addDays(t, -60)).slice(-5).reverse();
+  return `<h2>Strength</h2><div class="card">
+    <div class="row between"><div><div class="eng-v" style="font-size:34px">${done}<small> of ${planned} sessions</small></div><div class="small muted">Last 4 weeks</div></div>${recent.length ? `<span class="eng-band b-superior">${recent.length} new best${recent.length > 1 ? 's' : ''}</span>` : ''}</div>
+    ${recent.length ? `<div class="pb-list">${recent.map((p) => `<div class="pb-row">${icon('trophy', 14)}<span>${esc(p.name)}</span><b>${esc(p.load)}</b><em>${fmtDate(p.date, { day: 'numeric', month: 'short' })}</em></div>`).join('')}</div>` : ''}
+    ${rows.length ? `<div class="lift-h"><span>Exercise</span><span>Last</span><span>Best</span></div>${rows.map((r) => `<div class="lift-row"><span>${esc(r.name)}</span><span>${esc(r.last.load)}</span><b>${esc(r.best.load)}</b></div>`).join('')}` : '<div class="small muted" style="margin-top:8px">Finish a session in workout mode and your lifts start showing here.</div>'}
+  </div>`;
+}
+function renderData() {
+  const f = fitnessFrom(S.activities); const r = readiness(S.recovery);
+  const hasGarmin = !!store.get('garminKey'), hasStrava = !!store.get('stravaToken');
+  const w = weekFor(today()); const lw = w ? weekFor(addDays(w.mon, -1)) : null;
+  const thisKm = w ? actualKm(w) : 0, lastKm = lw ? actualKm(lw) : f.weeks[f.weeks.length - 1]?.km || 0;
+  const hr = easyHrTrend(); const hrNow = [...hr].reverse().find((x) => x.v)?.v;
+  const cad = (() => { const mon = mondayOf(today()); return Array.from({ length: 8 }, (_, i) => addDays(mon, -7 * (7 - i))).map((m) => { const c = S.activities.filter((a) => a.type === 'run' && a.cad && a.date >= m && a.date <= addDays(m, 6)).map((a) => a.cad); return { m, v: c.length ? Math.round(c.reduce((p, q) => p + q, 0) / c.length) : null }; }); })();
+  const cadNow = [...cad].reverse().find((x) => x.v)?.v;
+  const ws = weightStats();
+  const max = Math.max(10, ...f.weeks.map((x) => x.km));
+  const allActs = S.activities;
+  const earned = MILESTONES.filter((m) => S.milestones?.[m.id] || m.test());
+  view.innerHTML = `
+    <div class="syncbar"><span class="small muted">${S.lastSync ? 'Synced ' + new Date(S.lastSync).toLocaleString('en-AU', { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : 'Not synced yet'}</span>
+      <span id="syncLog" class="small muted"></span>${hasGarmin ? `<button class="btn ghost" id="syncG" style="width:auto;margin:0">${icon('refresh-cw', 15)} Sync</button>` : '<button class="btn ghost" data-go="settings" style="width:auto;margin:0">Connect Garmin</button>'}</div>
+    <div class="grid2 heads">
+      <div class="stat"><div class="l">This week</div><div class="v">${thisKm}<small> km</small></div><div class="d ${thisKm >= lastKm ? 'up' : ''}">${lastKm ? `last week ${lastKm}` : ''}</div></div>
+      <div class="stat"><div class="l">Easy-run HR</div><div class="v">${hrNow ?? '–'}</div><div class="d ${hrNow && hrNow <= hrCaps().easy ? 'up' : 'down'}">${hrNow ? (hrNow <= hrCaps().easy ? `under the ${hrCaps().easy} cap ✓` : `${hrNow - hrCaps().easy} over the cap`) : 'needs synced runs'}</div></div>
+      <div class="stat"><div class="l">Cadence</div><div class="v">${cadNow ?? '–'}</div><div class="d ${cadNow && cadNow >= cadenceTarget(today()) ? 'up' : ''}">target ${cadenceTarget(today())}</div></div>
+      <div class="stat"><div class="l">Weight (7-day)</div><div class="v">${ws.a7 != null ? ws.a7.toFixed(1) : '–'}<small> kg</small></div><div class="d ${ws.delta != null && ws.delta < 0 ? 'up' : ''}">${ws.delta != null ? `${ws.delta > 0 ? '+' : ''}${ws.delta.toFixed(1)} vs last week` : 'log daily'}</div></div>
+    </div>
+    ${engineHtml()}
+    ${strengthProgressHtml()}
+    <h2>Easy-run heart rate</h2><div class="card">${lineChart(hr, { target: hrCaps().easy, color: 'var(--easy)' }) || '<div class="small muted">Shows once you have a few weeks of synced easy runs.</div>'}<div class="small muted">Weekly average on easy and long days. Falling over time = fitter. Your aim: under 150.</div></div>
+    <h2>Weekly distance</h2><div class="card"><div class="bars2">${f.weeks.map((x, i, arr) => `<div class="b2"><span class="b2v">${Math.round(x.km)}</span><div class="b2bar" style="height:${Math.max(2, Math.round((x.km / max) * 88))}px"></div><span class="b2d">${(arr.length > 8 ? i % 2 === (arr.length - 1) % 2 : true) && x.mon ? fmtDate(x.mon, { day: 'numeric', month: 'short' }) : ''}</span></div>`).join('')}</div><div class="axis-cap">km per week · week starting</div></div>
+    <h2>Cadence</h2><div class="card">${lineChart(cad, { target: cadenceTarget(today()), color: 'var(--strength)' }) || '<div class="small muted">Sync Garmin to see cadence.</div>'}<div class="small muted">Cadence is steps per minute. Slightly quicker, shorter steps reduce the load on your knees and hips. Your target rises about 1 step every 10 days, towards ~160.</div></div>
+    ${weightChartHtml()}
+    ${(() => { const o = S.plan ? repeatOffences(coachApi()) : []; return o.length ? `<h2>What I keep telling you</h2>${o.map((x) => `<div class="line-item"><div><b>${esc(x.label)}</b><div class="small muted">${esc(x.fix)}</div></div><span class="rep">${x.n}/${x.of}</span></div>`).join('')}` : ''; })()}
+    ${earned.length ? `<h2>Milestones</h2><div class="chips">${earned.map((m) => `<span class="chip on">${icon('trophy', 14)} ${esc(m.label)}</span>`).join('')}</div>` : ''}
+    ${drinkImpactHtml()}
+    ${r ? `<h2>Recovery</h2><div class="card">${readinessChip(r)}<div class="small muted" style="margin-top:8px">${r.hrv ? `HRV ${r.hrv.lastNight ?? '–'} ms (7-day ${r.hrv.weekly ?? '–'}) · ${esc(r.hrv.status ?? '')}` : ''}${r.sleep ? `<br>Sleep ${r.sleep.hours ?? '–'} h · score ${r.sleep.score ?? '–'}` : ''}${S.recovery?.vo2max ? `<br>VO2 max ${S.recovery.vo2max}` : ''}</div></div>` : ''}
+    <h2>Activities</h2>
+    <div class="card" id="actList">${allActs.slice(0, 5).map(actRow).join('') || '<span class="muted">No activities yet.</span>'}${allActs.length > 5 ? `<button class="btn ghost" id="showAll">Show all ${allActs.length}</button>` : ''}</div>
+    <details class="card info"><summary><b>Advanced</b><span>ⓘ</span></summary>
+      <div class="small muted">Import a CSV from Garmin Connect (Activities → Export CSV) or Strava's bulk export.</div>
+      <input type="file" id="csv" accept=".csv,text/csv" style="margin-top:10px">
+      ${hasStrava ? '<button class="btn ghost" id="syncS">Sync Strava</button>' : ''}
+      <details style="margin-top:10px"><summary class="small muted">Raw Garmin response</summary><pre>${esc(JSON.stringify(store.get('garminDebug'), null, 2) || 'none')}</pre></details>
+    </details>`;
+  const log = (m) => { const el = $('#syncLog'); if (el) el.textContent = m; };
+  $('#vo2In')?.addEventListener('change', (e) => { const v = parseFloat(e.target.value.replace(',', '.')); if (v > 15 && v < 90) { S.vo2Hist[today()] = Math.round(v * 10) / 10; save(); renderData(); } });
+  $('#syncG')?.addEventListener('click', () => doSync('garmin', log));
+  $('#syncS')?.addEventListener('click', () => doSync('strava', log));
+  $('#showAll')?.addEventListener('click', () => { $('#actList').innerHTML = allActs.map(actRow).join(''); });
+  $('#csv').addEventListener('change', async (e) => {
+    const file = e.target.files[0]; if (!file) return;
+    try { const acts = parseCsv(await file.text()); S.activities = mergeActivities(S.activities, acts); save(); toast(`Imported ${acts.length} activities`); render(); }
+    catch (err) { toast(err.message, 5000); }
+  });
+}
+function actRow(a) {
+  return `<div class="act-row"><span class="muted">${fmtDate(a.date, { day: 'numeric', month: 'short' })}</span><span>${esc(a.name || a.type)}${a.hr ? ` <span class="muted small">· HR ${a.hr}</span>` : ''}</span><b>${a.km ? a.km + ' km' : fmtDuration(a.sec)}</b></div>`;
+}
+function dryHtml() {
+  const mon = mondayOf(today()); const tgt = +S.settings.dryTarget || 5;
+  let dry = 0;
+  for (let i = 0; i < 7; i++) { const dt = addDays(mon, i); if (dt > today()) break; if (S.drinks[dt] === 0) dry++; }
+  return `Alcohol-free nights this week: <b>${dry}</b> / ${tgt}`;
+}
+function drinkImpactHtml() {
+  const rows = (hist) => {
+    const dry = [], wet = [];
+    Object.entries(S.drinks).forEach(([dt, v]) => { const x = hist[dt]; if (x == null) return; (v === 0 ? dry : wet).push(x); });
+    const avg = (a) => (a.length ? a.reduce((p, q) => p + q, 0) / a.length : null);
+    return { dry: avg(dry), wet: avg(wet), nd: dry.length, nw: wet.length };
+  };
+  const h = rows(S.hrvHist), sl = rows(S.sleepHist);
+  if (h.nd < 3 || h.nw < 3) return '';
+  const pct = h.dry ? Math.round(((h.wet - h.dry) / h.dry) * 100) : 0;
+  return `<h2>Alcohol vs recovery</h2><div class="card"><div class="grid2">
+    <div class="stat"><div class="l">HRV after dry nights</div><div class="v">${h.dry.toFixed(0)}</div></div>
+    <div class="stat"><div class="l">HRV after drinking</div><div class="v">${h.wet.toFixed(0)}</div></div>
+    ${sl.dry != null && sl.wet != null ? `<div class="stat"><div class="l">Sleep score, dry</div><div class="v">${sl.dry.toFixed(0)}</div></div><div class="stat"><div class="l">Sleep score, drinking</div><div class="v">${sl.wet.toFixed(0)}</div></div>` : ''}
+    </div><div class="small muted" style="margin-top:8px">${pct < 0 ? `Your HRV runs ${Math.abs(pct)}% lower after drinking.` : 'No clear HRV drop yet.'} (${h.nd} dry, ${h.nw} drinking nights)</div></div>`;
+}
+function weightChartHtml() {
+  const t = today(); const days = 30;
+  const pts = Array.from({ length: days }, (_, i) => { const dt = addDays(t, -(days - 1 - i)); return { i, v: S.weights[dt] ?? null }; });
+  const vals = pts.filter((p) => p.v != null).map((p) => p.v);
+  if (vals.length < 2) return '';
+  const lo = Math.floor(Math.min(...vals) - 0.5), hi = Math.ceil(Math.max(...vals) + 0.5);
+  const W = 320, H = 110, x = (i) => 10 + (i / (days - 1)) * (W - 20), y = (v) => 8 + (1 - (v - lo) / (hi - lo)) * (H - 20);
+  const avgPts = pts.map((p, k) => { const win = pts.slice(Math.max(0, k - 6), k + 1).filter((q) => q.v != null); return win.length ? { i: p.i, v: win.reduce((a, q) => a + q.v, 0) / win.length } : null; }).filter(Boolean);
+  return `<h2>Weight · 30 days</h2><div class="card">
+    <svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" class="chart">
+      <text x="${W - 4}" y="12" text-anchor="end" fill="var(--muted)" font-size="10">${hi}</text><text x="${W - 4}" y="${H - 2}" text-anchor="end" fill="var(--muted)" font-size="10">${lo}</text>
+      <text x="10" y="${H - 2}" fill="var(--muted)" font-size="9">${fmtDate(addDays(t, -(days - 1)), { day: 'numeric', month: 'short' })}</text><text x="${W / 2}" y="${H - 2}" text-anchor="middle" fill="var(--muted)" font-size="9">${fmtDate(addDays(t, -15), { day: 'numeric', month: 'short' })}</text>
+      ${pts.filter((p) => p.v != null).map((p) => `<circle cx="${x(p.i)}" cy="${y(p.v)}" r="2.5" fill="var(--muted)" opacity=".7"/>`).join('')}
+      <polyline fill="none" stroke="var(--blue)" stroke-width="3" stroke-linecap="round" points="${avgPts.map((p) => `${x(p.i)},${y(p.v)}`).join(' ')}"/>
+    </svg><div class="small muted">Dots daily · line = 7-day average · aim −0.25 to −0.5 kg/week</div></div>`;
+}
+async function doSync(src, log = () => {}, quiet = false) {
+  try {
+    log('Syncing…');
+    const res = src === 'garmin' ? await syncGarmin(log) : await syncStrava(log);
+    const before = new Set(S.activities.map((a) => `${a.date}|${a.km}|${a.type}`));
+    S.activities = mergeActivities(S.activities, res.activities);
+    const fresh = S.activities.filter((a) => a.type === 'run' && a.date >= addDays(today(), -1) && !before.has(`${a.date}|${a.km}|${a.type}`));
+    if (res.recovery) {
+      S.recovery = { ...(S.recovery || {}), ...res.recovery };
+      (res.recovery.vo2hist || []).forEach((x) => { S.vo2Hist[x.date] = x.v; });
+      if (res.recovery.vo2max && !(res.recovery.vo2hist || []).length) S.vo2Hist[today()] = res.recovery.vo2max;
+      (res.recovery.hrv || []).forEach((h) => { if (h.date && h.lastNight) S.hrvHist[h.date] = h.lastNight; });
+      (res.recovery.sleep || []).forEach((x) => { if (x.date && x.score != null) S.sleepHist[x.date] = x.score; });
+    }
+    S.lastSync = Date.now(); save();
+    if (fresh.length) toast({ t: `Run logged: ${fresh[0].km} km`, s: 'Ticked off from Garmin' });
+    else if (!quiet) toast(`Synced ${res.activities.length} activities`);
+    render();
+  } catch (e) { log(''); if (!quiet) toast(e.message, 6000); console.error(e); }
+}
+
+// ---------- Settings (short pages) ----------
+const SET_PAGES = [
+  ['races', 'Races', 'Marathon and B races'],
+  ['schedule', 'Schedule', 'Run days, club runs, strength days'],
+  ['equipment', 'Equipment', 'Kettlebells'],
+  ['fitness', 'Starting fitness', 'Baseline for the plan'],
+  ['connections', 'Connections', 'Garmin, Intervals.icu, Strava'],
+  ['coach', 'Coach', 'How much the coach explains'],
+  ['reminders', 'Reminders', 'Phone notifications'],
+  ['habits', 'Habits', 'Alcohol-free target'],
+  ['app', 'App', 'Version, updates, reset'],
+];
+function renderSettings() {
+  const s = S.settings; const pg = S.setPage;
+  const f = fitnessFrom(S.activities);
+  const opt = (v, cur, label) => `<option value="${v}" ${String(v) === String(cur) ? 'selected' : ''}>${label}</option>`;
+  let body = '';
+  if (!pg) {
+    body = `<div class="list">${SET_PAGES.map(([k, t, sub]) => `<button class="lrow" data-page="${k}"><div><b>${t}</b><div class="small muted">${sub}</div></div><span>›</span></button>`).join('')}</div>
+      <button class="btn" id="gen">${S.plan ? 'Regenerate plan' : 'Generate plan'}</button>
+      ${S.plan ? '<div class="small muted center">Keeps completed weeks; clears manual edits from this week on.</div>' : ''}
+      <div class="small muted center" style="margin-top:18px">Rules-based coaching, not medical advice.</div>`;
+  } else {
+    const title = SET_PAGES.find((x) => x[0] === pg)[1];
+    body = `<button class="back" data-page="">‹ Settings</button><div class="pg-h">${title}</div>`;
+    if (pg === 'races') {
+      const vo2Goal = marathonFromVo2(S.recovery?.vo2max);
+      const rk = raceKm();
+      const vo2For = vo2Goal ? Math.round(vo2Goal / Math.pow(42.195 / rk, 1.06)) : null;
+      body += `<div class="card"><b>Main race</b><div class="small muted">The whole plan builds to this one. When it's done, put your next race here and rebuild.</div>
+        <label>Name</label><input id="raceName" value="${esc(s.raceName || '')}" placeholder="e.g. Melbourne Half">
+        <label>Distance</label>${distPicker(rk, 'a', S._distOther?.a)}
+        <label>Date</label><input type="date" id="raceDate" value="${esc(s.raceDate)}">
+        <label>Goal time (${rk < 15 ? 'mm:ss' : 'h:mm'})</label><input id="goal" value="${esc(s.goal)}" placeholder="${rk < 15 ? '52:00' : rk < 30 ? '1:55' : '4:20'}">
+        <div class="grid2"><div><label>Start time</label><input type="time" id="raceStart" value="${esc(s.raceStart || '07:00')}"></div><div><label>Elevation gain (m)</label><input id="raceGain" inputmode="numeric" value="${esc(s.raceGain || '')}" placeholder="optional"></div></div>
+        <div class="small muted" style="margin-top:6px">Hilly courses get hilly long runs; trail courses get trail long runs in the last 5 weeks. Rebuild the plan after changing it.</div>
+        ${vo2For ? `<div class="small muted" style="margin-top:6px">VO2 max ${S.recovery.vo2max} suggests ~${fmtDuration(vo2For).replace(/:\d\d$/, '')} if fully trained (upper bound).</div>` : ''}</div>
+        <div class="card"><b>B races</b><div class="small muted">Tapered for, used as that week's long run, recovery built in.</div>
+        ${(s.bRaces || []).map((r, i) => `<div class="subcard"><div class="grid2"><div><label>Name</label><input data-b="${i}" data-f="name" value="${esc(r.name)}"></div><div><label>Date</label><input type="date" data-b="${i}" data-f="date" value="${esc(r.date)}"></div>
+          </div>
+          <label>Distance</label>${distPicker(r.km, i, S._distOther?.[i])}
+          <label>Elevation gain (m)</label><input data-b="${i}" data-f="gain" inputmode="numeric" value="${esc(r.gain)}" placeholder="optional · trail races get hill prep">
+          <div class="grid2"><div><label>Goal time (optional)</label><input data-b="${i}" data-f="goal" value="${esc(r.goal || '')}" placeholder="3:15:00"></div><div><label>Start time</label><input type="time" data-b="${i}" data-f="start" value="${esc(r.start || '07:00')}"></div></div>
+          <button class="btn danger" data-brm="${i}">Remove</button></div>`).join('')}
+        <button class="btn ghost" id="bAdd">+ Add B race</button></div>`;
+    }
+    if (pg === 'schedule') {
+      body += `<div class="card"><label style="margin-top:0">Run days per week (incl. club + long run)</label><select id="runDays">${[3, 4, 5, 6].map((n) => opt(n, s.runDays, n + ' runs')).join('')}</select>
+        <label>Long run day</label><select id="longDay">${DAY_NAMES.map((dn, i) => opt(i, s.longDay, dn)).join('')}</select>
+        <label>Strength days</label><div class="dowrow">${DAY_NAMES.map((dn, i) => `<button class="pb ${(s.strengthDow || []).includes(i) ? 'on' : ''}" data-sdow="${i}">${dn}</button>`).join('')}</div>
+        <div class="small muted" style="margin-top:6px">Days next to your long run get an upper-body session.</div></div>
+        <div class="card"><b>Club runs</b><label>Club name</label><input id="clubName" value="${esc(s.club?.name || '')}">
+        ${DAY_NAMES.map((dn, i) => { const c = s.club?.days?.[i] || { type: 'none' }; return `<div class="grid2" style="align-items:end"><div><label>${dn}</label><select data-cd="${i}" data-cf="type"><option value="none" ${c.type === 'none' ? 'selected' : ''}>None</option><option value="easy" ${c.type === 'easy' ? 'selected' : ''}>Flat run (km)</option><option value="hills" ${c.type === 'hills' ? 'selected' : ''}>Hills (min)</option></select></div><div>${c.type === 'easy' ? `<input data-cd="${i}" data-cf="km" inputmode="decimal" value="${esc(c.km ?? 7)}">` : c.type === 'hills' ? `<input data-cd="${i}" data-cf="min" inputmode="numeric" value="${esc(c.min ?? 45)}">` : ''}</div></div>`; }).join('')}</div>`;
+    }
+    if (pg === 'equipment') body += `<div class="card">${equipForm(s)}</div><div class="small muted" style="padding:0 4px">Missing kit gets swapped for the closest alternative automatically.</div>`;
+    if (pg === 'fitness') body += `<div class="card"><b>Heart rate</b><div class="small muted">Easy runs stay under your cap: ${hrCaps().easy} (long runs ${hrCaps().long}).</div>
+        <label>Sex (for VO2 max ratings)</label><div class="seg3 seg2">${[['m', 'Male'], ['f', 'Female']].map(([v, l]) => `<button class="pb ${s.sex === v ? 'on' : ''}" data-sex="${v}">${l}</button>`).join('')}</div>
+        <label>Birthday (optional)</label><input type="date" id="fBday" value="${esc(s.birthday || '')}">
+        <div class="grid2"><div><label>Age</label><input id="fAge" inputmode="numeric" value="${esc(s.birthday ? ageOn(today(), s) : (s.age || ''))}" ${s.birthday ? 'disabled' : ''}></div><div><label>Max HR</label><input id="fMax" inputmode="numeric" value="${esc(s.maxHr || '')}" placeholder="optional"></div></div>
+        <label>Easy cap override</label><input id="fCap" inputmode="numeric" value="${esc(s.hrEasy || '')}" placeholder="auto from age / max"></div>
+      <div class="card"><b>Before early sessions</b><div class="seg3 seg2" style="margin-top:8px">${[['1', 'Coffee or nothing'], ['0', 'Eat something']].map(([v, l]) => `<button class="pb ${(s.fasted ? '1' : '0') === v ? 'on' : ''}" data-fast="${v}">${l}</button>`).join('')}</div></div>
+      <div class="card"><div class="small muted">From your data: ${f.weeklyKm} km/week, longest ${f.longestKm} km. Override only if that's wrong.</div>
+      <div class="grid2"><div><label>Weekly km</label><input id="weeklyOverride" inputmode="decimal" value="${esc(s.weeklyOverride)}" placeholder="${f.weeklyKm || 25}"></div><div><label>Longest recent run</label><input id="longOverride" inputmode="decimal" value="${esc(s.longOverride)}" placeholder="${f.longestKm || 12}"></div></div></div>`;
+    if (pg === 'connections') {
+      const sv = store.get('strava') || {};
+      body += `<div class="card"><div class="row between"><b>Garmin</b><span class="tag ${store.get('garminKey') ? 'ok' : ''}">${store.get('garminKey') ? 'Connected' : 'Not connected'}</span></div>
+        <details class="info"><summary>How to get the key<span>ⓘ</span></summary>${stepsHtml(GARMIN_STEPS)}</details>
+        <input id="gkey" type="password" placeholder="${store.get('garminKey') ? '•••••• saved' : 'Personal API key'}"><div class="btns"><button class="btn" id="saveG">Save & sync</button><button class="btn ghost" id="clrG">Remove</button></div></div>
+      <div class="card"><div class="row between"><b>Intervals.icu → watch</b><span class="tag ${store.get('intervalsKey') ? 'ok' : ''}">${store.get('intervalsKey') ? 'Connected' : 'Not connected'}</span></div>
+        <details class="info"><summary>Setup<span>ⓘ</span></summary>${stepsHtml(INTERVALS_STEPS(S.plan ? thresholdPaceLabel(planPaces()) : null))}</details>
+        <input id="ikey" type="password" placeholder="${store.get('intervalsKey') ? '•••••• saved' : 'API key'}"><div class="btns"><button class="btn" id="saveI">Save & send</button><button class="btn ghost" id="clrI">Remove</button></div></div>
+      <details class="card info"><summary><b>Strava (optional)</b><span>ⓘ</span></summary>
+        <p class="small muted">Reportedly subscriber-only since Oct 2026. Create an app at strava.com/settings/api (callback domain: localhost), authorise, then paste the URL you land on.</p>
+        <div class="grid2"><div><label>Client ID</label><input id="sid" value="${esc(sv.clientId || '')}"></div><div><label>Secret</label><input id="ssec" type="password" value="${esc(sv.clientSecret || '')}"></div></div>
+        <button class="btn ghost" id="sauth">Authorise in browser</button><input id="scode" placeholder="${STRAVA_REDIRECT}?...code=..." style="margin-top:8px"><button class="btn" id="sx">Connect</button></details>`;
+    }
+    if (pg === 'coach') body += `<div class="card"><label style="margin-top:0">Coach detail</label>
+      <div class="seg3">${[['more', 'Teach me'], ['balanced', 'Balanced'], ['less', 'Essentials']].map(([v, l]) => `<button class="pb ${(s.coachDetail || 'more') === v ? 'on' : ''}" data-cdet="${v}">${l}</button>`).join('')}</div>
+      <div class="small muted" style="margin-top:10px">${{ more: 'Explains the why behind every note, plus a short lesson each day. Best while you\'re learning.', balanced: 'Explains new ideas the first couple of times, then trusts you to know.', less: 'Just the headline, one insight and your challenge.' }[s.coachDetail || 'more']}</div></div>${s.unfilteredUnlocked ? `<div class="card"><label style="margin-top:0">Coach tone</label>
+      <div class="seg3 seg2">${[['standard', 'Standard'], ['unfiltered', 'Unfiltered']].map(([v, l]) => `<button class="pb ${(s.tone || 'standard') === v ? 'on' : ''}" data-tone="${v}">${l}</button>`).join('')}</div>
+      <div class="small muted" style="margin-top:10px">${(s.tone || 'standard') === 'unfiltered' ? 'No filter. Calls out real misses: skipped sessions, drinks, no weigh-in.' : 'Encouraging and direct.'}</div>
+      ${!hasPack() ? `<div class="small muted" style="margin-top:10px">Enter your PIN once more to load the lines on this phone.</div><input id="pinRe" type="password" inputmode="numeric" placeholder="PIN" style="margin-top:6px"><button class="btn" id="pinReGo" style="margin-top:8px">Load</button>` : ''}
+      <button class="btn ghost" id="relock" style="margin-top:12px">Hide and lock on this phone</button></div>` : ''}`;
+    if (pg === 'reminders') { const n = { ...DEFAULT_NOTIFY, ...(s.notify || {}) };
+      body += `<div class="card"><div class="row between"><div><b>Reminders</b><div class="small muted">${notifyAvailable() ? 'Notifications on this phone' : 'Only works in the Android app'}</div></div><button class="toggle ${n.on ? 'on' : ''}" id="ntOn" aria-label="Reminders on"><i></i></button></div></div>
+      ${n.on ? `<div class="card">${NOTIFY_TYPES.map(([k, l, sub]) => `<div class="nt-row"><button class="toggle sm ${n[k].on ? 'on' : ''}" data-nt="${k}"><i></i></button><div class="nt-t"><b>${l}</b><span>${sub}</span></div><input type="time" data-ntt="${k}" value="${n[k].t}"></div>`).join('')}</div>
+      <button class="btn ghost" id="ntTest">Send a test notification</button>` : ''}`; }
+    if (pg === 'habits') body += `<div class="card"><label style="margin-top:0">Alcohol-free nights per week</label><select id="dryTarget">${[3, 4, 5, 6, 7].map((n) => `<option ${+s.dryTarget === n ? 'selected' : ''}>${n}</option>`).join('')}</select></div>`;
+    if (pg === 'app') body += `<div class="card"><b>Backup</b><div class="small muted">Your plan, weights, notes and history live only on this phone. Back up to Google Drive, email or your files so a new phone or a reinstall doesn't wipe them.</div>
+      <div class="small muted" style="margin-top:6px">Last backup: ${store.get('lastBackup') ? fmtDate(store.get('lastBackup').slice(0, 10), { day: 'numeric', month: 'short', year: 'numeric' }) : 'never'}</div>
+      <label class="chk"><input type="checkbox" id="bkKeys"> Include Garmin and Intervals keys (keep the file private)</label>
+      <div class="btns"><button class="btn" id="bkNow">${icon('upload', 16)} Back up now</button><button class="btn ghost" id="bkRestore">${icon('download', 16)} Restore</button></div>
+      <input type="file" id="bkFile" accept="application/json,.json" hidden></div>
+      <div class="card"><div class="row between" id="verRow"><b>Version</b><span>build ${BUILD || 'dev'}</span></div><div id="pinBox"></div><button class="btn ghost" id="chkUpd">Check for updates</button></div>
+      <button class="btn danger" id="wipe">Erase all app data</button>`;
+  }
+  view.innerHTML = body;
+  const val = (id) => $('#' + id)?.value.trim();
+  const setDist = (key, km) => {
+    if (key === 'a') { const before = raceKm(); S.settings.raceKm = km; save(); if (Math.abs(before - km) > 0.05) toast({ t: 'Distance changed', s: 'Rebuild the plan to apply it' }); }
+    else { S.settings.bRaces[+key].km = km; save(); }
+  };
+  view.querySelectorAll('[data-dist]').forEach((b) => b.addEventListener('click', () => {
+    saveSettings(); const key = b.dataset.dist; S._distOther ||= {};
+    if (b.dataset.v === 'other') { S._distOther[key] = true; renderSettings(); setTimeout(() => view.querySelector(`[data-distin="${key}"]`)?.focus(), 30); return; }
+    S._distOther[key] = false; setDist(key, +b.dataset.v); renderSettings();
+  }));
+  view.querySelectorAll('[data-distin]').forEach((el) => el.addEventListener('change', () => { const v = parseFloat(el.value.replace(',', '.')); if (v > 0 && v < 400) setDist(el.dataset.distin, v); }));
+  const saveSettings = () => { ['raceName', 'raceDate', 'raceStart', 'raceGain', 'goal', 'runDays', 'longDay', 'kb', 'weeklyOverride', 'longOverride'].forEach((k) => { const v = val(k); if (v !== undefined) S.settings[k] = v; }); save(); };
+  view.querySelectorAll('#raceName,#raceDate,#raceStart,#raceGain,#goal,#runDays,#longDay,#kb,#weeklyOverride,#longOverride').forEach((el) => el.addEventListener('change', saveSettings));
+  view.querySelectorAll('[data-page]').forEach((b) => b.addEventListener('click', () => { S.setPage = b.dataset.page || null; renderSettings(); window.scrollTo(0, 0); }));
+  view.querySelectorAll('[data-sdow]').forEach((b) => b.addEventListener('click', () => {
+    const i = +b.dataset.sdow; const set = new Set(S.settings.strengthDow || []);
+    set.has(i) ? set.delete(i) : set.add(i);
+    S.settings.strengthDow = [...set].sort((a, c) => a - c); S.settings.strengthDays = S.settings.strengthDow.length; save(); renderSettings();
+  }));
+  view.querySelectorAll('[data-cdet]').forEach((b) => b.addEventListener('click', () => { S.settings.coachDetail = b.dataset.cdet; save(); renderSettings(); }));
+  $('#dryTarget')?.addEventListener('change', (e) => { S.settings.dryTarget = +e.target.value; save(); });
+  $('#clubName')?.addEventListener('change', (e) => { (S.settings.club ||= { days: {} }).name = e.target.value.trim(); save(); });
+  view.querySelectorAll('[data-cd]').forEach((el) => el.addEventListener('change', () => {
+    const club = (S.settings.club ||= { name: '', days: {} }); club.days ||= {};
+    const i = el.dataset.cd; const c = (club.days[i] ||= { type: 'none' });
+    c[el.dataset.cf] = el.dataset.cf === 'type' ? el.value : +el.value; save();
+    if (el.dataset.cf === 'type') renderSettings();
+  }));
+  view.querySelectorAll('[data-b]').forEach((el) => el.addEventListener('change', () => { S.settings.bRaces[+el.dataset.b][el.dataset.f] = el.value.trim(); save(); }));
+  view.querySelectorAll('[data-brm]').forEach((el) => el.addEventListener('click', () => { S.settings.bRaces.splice(+el.dataset.brm, 1); save(); renderSettings(); }));
+  $('#bAdd')?.addEventListener('click', () => { saveSettings(); (S.settings.bRaces ||= []).push({ name: '', date: '', km: '', gain: '' }); save(); renderSettings(); });
+  $('#gen')?.addEventListener('click', () => {
+    if (!S.settings.raceDate) { S.setPage = 'races'; renderSettings(); return toast('Set your race date first'); }
+    if (!/^\d+:\d{2}(:\d{2})?$/.test(S.settings.goal)) return toast('Goal time should look like 4:20');
+    try { buildPlan({ keepHistory: !!S.plan }); S.openWeek = null; toast('Plan ready'); go('plan'); } catch (e) { toast(e.message, 5000); }
+  });
+  $('#saveG')?.addEventListener('click', async () => {
+    const k = val('gkey'); if (k) { store.set('garminKey', k); store.del('garminToken'); }
+    if (!store.get('garminKey')) return toast('Paste your key first');
+    toast('Syncing Garmin…'); await doSync('garmin');
+  });
+  $('#clrG')?.addEventListener('click', () => { store.del('garminKey'); store.del('garminToken'); toast('Garmin key removed'); render(); });
+  $('#sauth')?.addEventListener('click', () => {
+    store.set('strava', { clientId: val('sid'), clientSecret: val('ssec') });
+    if (!val('sid')) return toast('Add the Client ID first');
+    window.location.href = stravaAuthUrl(val('sid'));
+  });
+  $('#sx')?.addEventListener('click', async () => {
+    store.set('strava', { clientId: val('sid'), clientSecret: val('ssec') });
+    try { await stravaExchange(val('scode')); toast('Strava connected'); await doSync('strava'); } catch (e) { toast(e.message, 6000); }
+  });
+  $('#saveI')?.addEventListener('click', async () => {
+    const k = val('ikey'); if (k) store.set('intervalsKey', k);
+    if (!store.get('intervalsKey')) return toast('Paste your key first');
+    if (!S.plan) return toast('Key saved. Generate your plan, then runs will be sent.');
+    toast('Sending to Intervals.icu…'); await doPush(true);
+  });
+  $('#clrI')?.addEventListener('click', () => { store.del('intervalsKey'); store.del('intervalsPushed'); toast('Intervals.icu key removed'); render(); });
+  $('#chkUpd')?.addEventListener('click', () => checkUpdate(true));
+  $('#bkNow')?.addEventListener('click', async () => { try { const r = await exportBackup($('#bkKeys').checked); store.set('lastBackup', new Date().toISOString()); toast({ t: r === 'shared' ? 'Backup ready' : 'Backup downloaded', s: r === 'shared' ? 'Pick Drive, email or Files to keep it' : '' }); renderSettings(); } catch (e) { if (!/cancel/i.test(e.message || '')) toast({ t: 'Backup failed', s: e.message, tone: 'bad' }); } });
+  $('#bkRestore')?.addEventListener('click', () => $('#bkFile').click());
+  $('#bkFile')?.addEventListener('change', async (e) => {
+    const f = e.target.files?.[0]; if (!f) return;
+    try {
+      const b = await readBackupFile(f); const sm = summarise(b);
+      sheet(`<div class="sh-h">Restore this backup?</div><div class="detail">From ${fmtDate(sm.at.slice(0, 10), { day: 'numeric', month: 'long', year: 'numeric' })}: ${esc(sm.race)}, ${sm.weeks} plan weeks, ${sm.runs} runs.${sm.keys ? ' Includes connection keys.' : ''}</div>
+        <p class="inline-warn">${icon('triangle-alert', 15)} This replaces everything currently in the app on this phone.</p>
+        <button class="btn" id="rsGo">Restore</button><button class="btn ghost" id="close">Cancel</button>`, () => {
+        $('#close').addEventListener('click', () => $('#sheet').classList.add('hidden'));
+        $('#rsGo').addEventListener('click', () => { restore(b); location.reload(); });
+      });
+    } catch (err) { toast({ t: 'Couldn\'t restore', s: err.message, tone: 'bad' }); }
+    e.target.value = '';
+  });
+  if (S.setPage === 'equipment') bindEquip(view, S.settings, save, renderSettings);
+  [['fAge', 'age'], ['fMax', 'maxHr'], ['fCap', 'hrEasy']].forEach(([id, k]) => $('#' + id)?.addEventListener('change', (e) => { S.settings[k] = +e.target.value || ''; if (k === 'hrEasy') S.settings.hrLong = S.settings.hrEasy ? S.settings.hrEasy + 5 : ''; save(); renderSettings(); }));
+  const ncfg = () => (S.settings.notify = { ...DEFAULT_NOTIFY, ...(S.settings.notify || {}) });
+  $('#ntOn')?.addEventListener('click', async () => { const n = ncfg(); if (!n.on && notifyAvailable() && !(await ensurePermission())) return toast({ t: 'Notifications are blocked', s: 'Allow them for Marathon Coach in Android settings', tone: 'bad' }); n.on = !n.on; save(); renderSettings(); toast(n.on ? { t: 'Reminders on', s: 'Scheduled for the next 7 days' } : 'Reminders off'); });
+  view.querySelectorAll('[data-nt]').forEach((b) => b.addEventListener('click', () => { const n = ncfg(); n[b.dataset.nt] = { ...n[b.dataset.nt], on: !n[b.dataset.nt].on }; save(); renderSettings(); }));
+  view.querySelectorAll('[data-ntt]').forEach((el) => el.addEventListener('change', () => { const n = ncfg(); n[el.dataset.ntt] = { ...n[el.dataset.ntt], t: el.value || n[el.dataset.ntt].t }; save(); scheduleReminders(); }));
+  $('#ntTest')?.addEventListener('click', async () => { const ok = await sendTest(); toast(ok ? { t: 'Test on its way', s: 'Arrives in a few seconds' } : { t: 'Couldn\'t send', s: notifyAvailable() ? 'Notifications are blocked in Android settings' : 'Only works in the Android app', tone: 'bad' }); });
+  view.querySelectorAll('[data-sex]').forEach((b) => b.addEventListener('click', () => { S.settings.sex = b.dataset.sex; save(); renderSettings(); }));
+  $('#fBday')?.addEventListener('change', (e) => { S.settings.birthday = e.target.value; if (e.target.value) S.settings.age = ageOn(today(), S.settings); save(); renderSettings(); });
+  view.querySelectorAll('[data-fast]').forEach((b) => b.addEventListener('click', () => { S.settings.fasted = b.dataset.fast === '1'; save(); renderSettings(); }));
+  view.querySelectorAll('[data-tone]').forEach((b) => b.addEventListener('click', () => { S.settings.tone = b.dataset.tone; save(); renderSettings(); }));
+  $('#pinReGo')?.addEventListener('click', async () => { if (await unlockPack($('#pinRe').value)) { toast('Loaded'); renderSettings(); } else toast({ t: 'Wrong PIN', tone: 'bad' }); });
+  $('#relock')?.addEventListener('click', () => { S.settings.unfilteredUnlocked = false; S.settings.tone = 'standard'; store.del('ufPack'); save(); toast('Locked'); renderSettings(); });
+  let vt = 0;
+  $('#verRow')?.addEventListener('click', () => {
+    if (++vt < 7 || $('#pinIn')) return;
+    $('#pinBox').innerHTML = `<input id="pinIn" type="password" inputmode="numeric" placeholder="PIN" style="margin-top:10px"><button class="btn" id="pinGo" style="margin-top:8px">Unlock</button>`;
+    $('#pinIn').focus();
+    $('#pinGo').addEventListener('click', async () => {
+      if (await unlockPack($('#pinIn').value)) { S.settings.unfilteredUnlocked = true; S.settings.tone = 'unfiltered'; save(); toast('Unfiltered unlocked'); S.setPage = 'coach'; renderSettings(); }
+      else { $('#pinBox').innerHTML = ''; vt = 0; toast('Nope'); }
+    });
+  });
+  $('#wipe')?.addEventListener('click', () => { if (confirmWipe()) { localStorage.clear(); location.reload(); } });
+}
+function confirmWipe() {
+  const b = $('#wipe');
+  if (b.dataset.armed) return true;
+  b.dataset.armed = '1'; b.textContent = 'Tap again to erase everything'; setTimeout(() => { b.dataset.armed = ''; b.textContent = 'Erase all app data'; }, 4000);
+  return false;
+}
+
+// ---------- Router ----------
+function go(tab) { S.tab = tab; if (tab !== 'settings') S.setPage = null; $('#toast').classList.add('hidden'); render(); window.scrollTo(0, 0); }
+let _nt = null;
+function scheduleReminders() {
+  clearTimeout(_nt);
+  _nt = setTimeout(() => { if (!S.plan) return; reschedule({ cfg: S.settings.notify, today: today(), addDays, dayFor, weights: S.weights, mobility: S.mobility, sDone: S.sDone, kmOn: (d) => kmOnDate(S.activities, d), mobName: mobName(), sessionLine: (d) => headline(d).text }); }, 1200);
+}
+function render() {
+  scheduleReminders();
+  document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === S.tab));
+  ({ today: renderToday, plan: renderPlan, data: renderData, settings: renderSettings })[S.tab]();
+}
+document.querySelectorAll('.ti-ic').forEach((el) => { el.innerHTML = icon(el.dataset.ic, 22); });
+document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => go(b.dataset.tab)));
+view.addEventListener('click', (e) => {
+  const dayEl = e.target.closest('[data-day]'); if (dayEl) return openDay(dayEl.dataset.day);
+  const goEl = e.target.closest('[data-go]'); if (goEl) { if (goEl.id === 'nextRace') S.setPage = 'races'; return go(goEl.dataset.go); }
+});
+document.addEventListener('change', (ev) => {
+  const ta = ev.target.closest('[data-exnote]');
+  if (ta) { const v = ta.value.trim(); if (v) S.exNotes[ta.dataset.exnote] = v; else delete S.exNotes[ta.dataset.exnote]; save(); toast('Note saved'); return; }
+  const sel = ev.target.closest('[data-setload]'); if (!sel) return;
+  const v = /^\d+$/.test(sel.value) ? +sel.value : sel.value;
+  S.loads[sel.dataset.setload] = v; S.loadLog.push({ date: today(), id: sel.dataset.setload, load: v }); save();
+  toast(`Set to ${typeof v === 'number' ? v + 'kg' : v}`);
+  const open = !$('#sheet').classList.contains('hidden'); if (open && S._openDay) openDay(S._openDay); else render();
+});
+document.addEventListener('click', (ev) => {
+  const ext = ev.target.closest('a[data-ext]');
+  if (ext) { ev.preventDefault(); window.location.href = ext.href; return; }
+  const sd = ev.target.closest('[data-sdone]');
+  if (sd) { const dt = sd.dataset.sdone; if (S.sDone[dt]) delete S.sDone[dt]; else S.sDone[dt] = true; save(); const open = !$('#sheet').classList.contains('hidden'); if (open && S._openDay) openDay(S._openDay); else render(); return; }
+  const b = ev.target.closest('[data-ld]'); if (!b) return;
+  ev.preventDefault();
+  const id = b.dataset.id; const dir = +b.dataset.ld;
+  const cur = /^\d+(\.\d+)?$/.test(b.dataset.cur) ? +b.dataset.cur : b.dataset.cur;
+  const { load, capped } = stepLoad(cur, dir, kbList(), equip()?.dbUnit === 'kg' ? dbLadder(equip()) : null);
+  if (capped && dir > 0) { toast('That\'s your heaviest option. Progress with an extra set, a 3 s pause at the bottom, or slower lowering.', 5000); return; }
+  if (capped) { toast('Already at the lightest option.'); return; }
+  S.loads[id] = load; S.loadLog.push({ date: today(), id, load }); save();
+  toast(`${dir > 0 ? 'Up' : 'Down'} to ${typeof load === 'number' ? load + 'kg' : load} from next session`);
+  const sheetOpen = !$('#sheet').classList.contains('hidden');
+  if (sheetOpen && S._openDay) openDay(S._openDay); else render();
+});
+$('#sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') { $('#sheet').classList.add('hidden'); render(); } });
+
+if (!S.plan) S.tab = S.settings.raceDate ? 'today' : 'settings';
+if (!S.settings.profileV) openOnboarding({ S, save, store, toast, finish: async ({ garmin }) => {
+  if (garmin) { toast('Syncing Garmin…'); try { await doSync('garmin'); } catch {} }
+  try { buildPlan(); toast({ t: 'Plan ready', s: `${S.plan.weeks.length} weeks to ${raceName()}` }); } catch (e) { toast(e.message, 5000); }
+  go('today');
+} });
+render();
+// ---------- Live updates ----------
+function updateStatus(kind, info, manual) {
+  if (kind === 'ready') showBar(`Update ready (build ${info.build})`, 'Restart now', info.apply);
+  else if (kind === 'native') showBar('A full app update is needed (one-off)', 'Download', () => { location.href = info.apk; });
+  else if (manual && kind === 'none') toast(`You're on the latest version (build ${BUILD})`);
+  else if (manual && kind === 'error') toast("Couldn't check for updates: " + (info?.message || info), 5000);
+}
+function showBar(text, label, fn) {
+  let bar = $('#updateBar');
+  if (!bar) { bar = document.createElement('div'); bar.id = 'updateBar'; document.body.insertBefore(bar, $('#view')); }
+  bar.className = 'update';
+  bar.innerHTML = `<span>${esc(text)}</span><button class="btn">${esc(label)}</button>`;
+  bar.querySelector('button').addEventListener('click', fn);
+}
+const checkUpdate = (manual = false) => { if (manual) toast('Checking for updates…'); return checkForUpdate((k, i) => updateStatus(k, i, manual), manual, () => manual && toast('Downloading update…', 6000)); };
+appReady();
+setTimeout(() => checkUpdate(false), 2000);
+
+// Auto-sync Garmin on open if it's been > 3 h
+// Sync on open and whenever the app comes back to the front (at most every 15 min), so finished runs tick themselves off
+const autoSync = () => { if (store.get('garminKey') && (!S.lastSync || Date.now() - S.lastSync > 15 * 60 * 1000)) doSync('garmin', () => {}, true); };
+autoSync();
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') autoSync(); });
+
+export { dayIndex, mondayOf };

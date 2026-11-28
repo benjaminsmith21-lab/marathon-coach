@@ -1,0 +1,20 @@
+{
+  "appId": "com.benjaminsmith.marathoncoach",
+  "appName": "Marathon Coach",
+  "webDir": "www",
+  "backgroundColor": "#0e1116",
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    },
+    "CapacitorUpdater": {
+      "autoUpdate": false,
+      "statsUrl": "",
+      "resetWhenUpdate": true,
+      "appReadyTimeout": 10000
+    }
+  },
+  "android": {
+    "allowMixedContent": false
+  }
+}

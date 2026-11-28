@@ -1,0 +1,106 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Accept Android SDK licences (SDK is preinstalled on the runner)
+        run: |
+          SDKM=$(ls -d $ANDROID_HOME/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)
+          yes | "$SDKM" --licenses > /dev/null || true
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Stamp build number
+        run: |
+          echo "export const BUILD = ${{ github.run_number }};" > www/js/version.js
+          echo "export const NATIVE = $(cat native-version.txt);" >> www/js/version.js
+
+      - name: Add Android platform
+        run: npx cap add android
+
+      - name: App icon
+        run: |
+          cp -r resources/android/res/* android/app/src/main/res/
+          rm -rf android/app/src/main/res/mipmap-anydpi-v26
+
+      - name: Sync web assets
+        run: npx cap sync android
+
+      - name: Notification permission (Android 13+)
+        run: |
+          M=android/app/src/main/AndroidManifest.xml
+          grep -q POST_NOTIFICATIONS $M || sed -i 's#<application#<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <application#' $M
+          grep -n "uses-permission" $M
+
+      - name: Fixed signing key + native version (so APK updates install over the top)
+        run: |
+          NV=$(cat native-version.txt)
+          cat >> android/app/build.gradle <<EOF
+          android {
+              signingConfigs {
+                  debug {
+                      storeFile file("../../signing/debug.keystore")
+                      storePassword "android"
+                      keyAlias "androiddebugkey"
+                      keyPassword "android"
+                  }
+              }
+              defaultConfig {
+                  versionCode $NV
+                  versionName "native-$NV"
+              }
+          }
+          EOF
+
+      - name: Build
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Collect APK, web bundle and update manifest
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk marathon-coach.apk
+          (cd www && zip -qr ../web.zip .)
+          B=${{ github.run_number }}
+          R=https://github.com/${{ github.repository }}/releases/download/build-$B
+          SUM=$(sha256sum web.zip | cut -d' ' -f1)
+          echo "{\"build\": $B, \"native\": $(cat native-version.txt), \"web\": \"$R/web.zip\", \"checksum\": \"$SUM\", \"apk\": \"$R/marathon-coach.apk\"}" > meta.json
+          cat meta.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: marathon-coach-apk
+          path: marathon-coach.apk
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Marathon Coach build ${{ github.run_number }}
+          files: |
+            marathon-coach.apk
+            web.zip
+            meta.json
+          make_latest: true

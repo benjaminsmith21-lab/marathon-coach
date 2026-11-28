@@ -1,0 +1,21 @@
+{
+  "name": "marathon-coach",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Personal marathon training planner: Garmin/Strava data, running + kettlebell strength",
+  "scripts": {
+    "android:add": "cap add android",
+    "sync": "cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^8.0.0",
+    "@capacitor/core": "^8.0.0",
+    "@capacitor/filesystem": "^8.1.6",
+    "@capacitor/local-notifications": "^8.3.1",
+    "@capacitor/share": "^8.0.3",
+    "@capgo/capacitor-updater": "^8.54.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.0.0"
+  }
+}

@@ -1,0 +1,271 @@
+// Data sources: Garmin Personal API, Strava API (optional), CSV import.
+// In the Android app, CapacitorHttp patches fetch() so these calls go native (no CORS).
+import { ymd, today, addDays, mondayOf, parseHms, round1, store } from './util.js';
+
+const GARMIN_BASE = 'https://personal.connectapi.garmin.com';
+const GARMIN_TOKEN_PATH = '/personalapitoken-service/personal-api/personal-api-key/token';
+
+// ---------- Normalisation ----------
+const RUN_HINTS = ['run', 'jog', 'treadmill'];
+const STRENGTH_HINTS = ['strength', 'weight', 'kettlebell', 'hiit', 'crossfit'];
+function classify(typeStr) {
+  const t = String(typeStr || '').toLowerCase();
+  if (RUN_HINTS.some((h) => t.includes(h))) return 'run';
+  if (STRENGTH_HINTS.some((h) => t.includes(h))) return 'strength';
+  return 'other';
+}
+function firstArray(json) {
+  if (Array.isArray(json)) return json;
+  if (json && typeof json === 'object') {
+    for (const v of Object.values(json)) if (Array.isArray(v)) return v;
+  }
+  return [];
+}
+
+export function normGarminActivity(a) {
+  const typeStr = a.activityType?.typeKey ?? a.activityType ?? a.activityTypeDTO?.typeKey ?? a.sportType ?? '';
+  let date = null;
+  if (a.startTimeLocal) date = String(a.startTimeLocal).slice(0, 10);
+  else if (a.startTimeInSeconds) date = ymd(new Date((a.startTimeInSeconds + (a.startTimeOffsetInSeconds || 0)) * 1000 + new Date().getTimezoneOffset() * 60000));
+  else if (a.startTimeGMT) date = ymd(new Date(a.startTimeGMT + 'Z'));
+  const meters = a.distance ?? a.distanceInMeters ?? a.summaryDTO?.distance ?? 0;
+  const sec = a.duration ?? a.durationInSeconds ?? a.movingDuration ?? a.summaryDTO?.duration ?? 0;
+  return {
+    id: 'g' + (a.activityId ?? a.summaryId ?? `${date}-${meters}`),
+    src: 'garmin', date, name: a.activityName ?? typeStr,
+    type: classify(typeStr), km: round1(meters / 1000), sec: Math.round(sec),
+    hr: Math.round(a.averageHR ?? a.averageHeartRateInBeatsPerMinute ?? 0) || null,
+    cad: Math.round(a.averageRunningCadenceInStepsPerMinute ?? a.averageRunCadenceInStepsPerMinute ?? a.averageRunCadence ?? a.avgRunCadence ?? 0) || null,
+    gain: Math.round(a.elevationGain ?? a.totalElevationGainInMeters ?? 0) || null,
+    maxHr: Math.round(a.maxHR ?? a.maxHeartRateInBeatsPerMinute ?? 0) || null,
+    race: (a.eventType?.typeKey ?? a.eventTypeDTO?.typeKey) === 'race' || undefined,
+  };
+}
+export function normStravaActivity(a) {
+  const typeStr = a.sport_type || a.type;
+  return {
+    id: 's' + a.id, src: 'strava', date: String(a.start_date_local).slice(0, 10), name: a.name,
+    type: classify(typeStr === 'WeightTraining' ? 'strength' : typeStr), km: round1((a.distance || 0) / 1000),
+    sec: a.moving_time || a.elapsed_time || 0, hr: a.average_heartrate ? Math.round(a.average_heartrate) : null, cad: a.average_cadence ? Math.round(a.average_cadence * 2) : null,
+  };
+}
+
+// ---------- Garmin ----------
+function jwtExp(token) {
+  try {
+    const part = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    return JSON.parse(atob(part + '='.repeat((4 - (part.length % 4)) % 4))).exp * 1000;
+  } catch { return Date.now() + 20 * 3600 * 1000; }
+}
+async function garminToken(force = false) {
+  const key = store.get('garminKey');
+  if (!key) throw new Error('Add your Garmin Personal API key in Settings first.');
+  const cached = store.get('garminToken');
+  if (!force && cached && cached.key === key.slice(-6) && cached.exp - Date.now() > 3600 * 1000) return cached.token;
+  const res = await fetch(GARMIN_BASE + GARMIN_TOKEN_PATH, { method: 'POST', headers: { Accept: '*/*', Authorization: `ApiKey ${key}` } });
+  const text = (await res.text()).trim();
+  if (!res.ok) throw new Error(`Garmin token request failed (${res.status}). Check the API key hasn't expired. ${text.slice(0, 160)}`);
+  let token = text;
+  if (text.startsWith('{')) { try { const j = JSON.parse(text); token = j.access_token || j.token || text; } catch {} }
+  store.set('garminToken', { token, exp: jwtExp(token), key: key.slice(-6) });
+  return token;
+}
+async function gget(path, params) {
+  const url = new URL(GARMIN_BASE + path);
+  if (params) Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
+  let token = await garminToken();
+  let res = await fetch(url.toString(), { headers: { Accept: 'application/json', Authorization: `Bearer ${token}` } });
+  if (res.status === 401) {
+    token = await garminToken(true);
+    res = await fetch(url.toString(), { headers: { Accept: 'application/json', Authorization: `Bearer ${token}` } });
+  }
+  if (res.status === 204) return null;
+  const text = await res.text();
+  if (!res.ok) throw new Error(`Garmin ${path} → ${res.status}: ${text.slice(0, 160)}`);
+  return text ? JSON.parse(text) : null;
+}
+
+export async function syncGarmin(log = () => {}) {
+  const end = today();
+  const start = addDays(end, -270); // 9 months: enough history to find recent races
+  const raw = [];
+  for (let page = 0; page < 10; page++) {
+    const json = await gget('/activitylist-service/activities/search/activities', { start: page * 100, limit: 100, startDate: start, endDate: end });
+    const arr = firstArray(json);
+    raw.push(...arr);
+    log(`Garmin: ${raw.length} activities…`);
+    if (arr.length < 100) break;
+  }
+  const debug = { sampleActivity: raw[0] ?? null };
+  const activities = raw.map(normGarminActivity).filter((a) => a.date);
+
+  // Recovery signals: optional, never fatal
+  const recovery = {};
+  try {
+    const hrv = await gget(`/hrv-service/hrv/daily/${addDays(end, -13)}/${end}`);
+    debug.hrv = hrv;
+    const list = firstArray(hrv).map((h) => ({ date: h.calendarDate, lastNight: h.lastNightAvg ?? h.lastNight ?? null, weekly: h.weeklyAvg ?? null, status: h.status ?? null })).filter((h) => h.date);
+    list.sort((a, b) => a.date.localeCompare(b.date));
+    recovery.hrv = list;
+  } catch (e) { log('HRV unavailable: ' + e.message); }
+  try {
+    const sleep = await gget('/sleep-service/sleep/dailySleepSummariesByDate', { startDate: addDays(end, -6), endDate: end });
+    debug.sleep = Array.isArray(sleep) ? sleep.slice(-1) : sleep;
+    recovery.sleep = firstArray(sleep).map((s) => {
+      const d = s.dailySleepDTO ?? s;
+      const score = d.sleepScores?.overall?.value ?? d.overallSleepScore?.value ?? d.sleepScore ?? null;
+      const secs = d.sleepTimeSeconds ?? d.durationInSeconds ?? null;
+      return { date: d.calendarDate, score, hours: secs ? round1(secs / 3600) : null };
+    }).filter((s) => s.date);
+  } catch (e) { log('Sleep unavailable: ' + e.message); }
+  try {
+    const vo2 = await gget(`/metrics-service/metrics/maxmet/daily/${addDays(end, -60)}/${end}`, { sport: 'RUNNING' });
+    debug.vo2 = Array.isArray(vo2) ? vo2.slice(-1) : vo2;
+    const vals = firstArray(vo2).map((v) => v.generic?.vo2MaxPreciseValue ?? v.generic?.vo2MaxValue ?? v.vo2MaxPreciseValue ?? v.vo2MaxValue).filter(Boolean);
+    if (vals.length) recovery.vo2max = round1(vals[vals.length - 1]);
+    recovery.vo2hist = firstArray(vo2).map((v) => ({ date: v.generic?.calendarDate ?? v.calendarDate ?? v.date, v: v.generic?.vo2MaxPreciseValue ?? v.generic?.vo2MaxValue ?? v.vo2MaxPreciseValue ?? v.vo2MaxValue })).filter((x) => x.date && x.v).map((x) => ({ date: String(x.date).slice(0, 10), v: round1(x.v) }));
+  } catch (e) { log('VO2 max unavailable: ' + e.message); }
+
+  store.set('garminDebug', debug);
+  return { activities, recovery };
+}
+
+// ---------- Strava (optional) ----------
+export const STRAVA_REDIRECT = 'http://localhost/exchange_token';
+export function stravaAuthUrl(clientId) {
+  const u = new URL('https://www.strava.com/oauth/authorize');
+  u.search = new URLSearchParams({ client_id: clientId, response_type: 'code', redirect_uri: STRAVA_REDIRECT, approval_prompt: 'auto', scope: 'activity:read_all' }).toString();
+  return u.toString();
+}
+async function stravaTokenRequest(params) {
+  const u = new URL('https://www.strava.com/oauth/token');
+  u.search = new URLSearchParams(params).toString();
+  const res = await fetch(u.toString(), { method: 'POST', headers: { Accept: 'application/json' } });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(`Strava auth failed (${res.status}): ${j.message || JSON.stringify(j).slice(0, 160)}`);
+  store.set('stravaToken', { access: j.access_token, refresh: j.refresh_token, exp: j.expires_at * 1000 });
+  return j.access_token;
+}
+export async function stravaExchange(pasted) {
+  const cfg = store.get('strava') || {};
+  const m = String(pasted).match(/[?&]code=([^&\s]+)/);
+  const code = m ? m[1] : String(pasted).trim();
+  return stravaTokenRequest({ client_id: cfg.clientId, client_secret: cfg.clientSecret, code, grant_type: 'authorization_code' });
+}
+async function stravaAccess() {
+  const t = store.get('stravaToken');
+  const cfg = store.get('strava') || {};
+  if (!t) throw new Error('Connect Strava in Settings first.');
+  if (t.exp - Date.now() > 5 * 60 * 1000) return t.access;
+  return stravaTokenRequest({ client_id: cfg.clientId, client_secret: cfg.clientSecret, refresh_token: t.refresh, grant_type: 'refresh_token' });
+}
+export async function syncStrava(log = () => {}) {
+  const token = await stravaAccess();
+  const after = Math.floor(Date.now() / 1000) - 120 * 86400;
+  const all = [];
+  for (let page = 1; page <= 5; page++) {
+    const res = await fetch(`https://www.strava.com/api/v3/athlete/activities?after=${after}&per_page=100&page=${page}`, { headers: { Authorization: `Bearer ${token}` } });
+    const j = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(`Strava ${res.status}: ${j?.message || ''} ${res.status === 403 ? '(Strava may now require a subscription for API access)' : ''}`);
+    all.push(...j);
+    log(`Strava: ${all.length} activities…`);
+    if (j.length < 100) break;
+  }
+  return { activities: all.map(normStravaActivity) };
+}
+
+// ---------- CSV import (Garmin Connect or Strava export) ----------
+function splitCsvLine(line) {
+  const out = []; let cur = ''; let q = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (q) { if (c === '"' && line[i + 1] === '"') { cur += '"'; i++; } else if (c === '"') q = false; else cur += c; }
+    else if (c === '"') q = true; else if (c === ',') { out.push(cur); cur = ''; } else cur += c;
+  }
+  out.push(cur); return out;
+}
+function toYmd(s) {
+  s = String(s || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+  const d = new Date(s);
+  return isNaN(d) ? null : ymd(d);
+}
+export function parseCsv(text) {
+  const lines = text.replace(/\r/g, '').split('\n').filter((l) => l.trim());
+  if (lines.length < 2) return [];
+  const head = splitCsvLine(lines[0]).map((h) => h.trim().toLowerCase());
+  const col = (...names) => head.findIndex((h) => names.some((n) => h === n));
+  const iType = col('activity type', 'type', 'sport');
+  const iDate = col('date', 'activity date', 'start time');
+  const iDist = col('distance', 'distance (km)');
+  const iTime = col('time', 'moving time', 'elapsed time', 'duration');
+  const iHr = col('avg hr', 'average heart rate', 'avg heart rate');
+  const iName = col('title', 'activity name', 'name');
+  const iCad = col('avg run cadence', 'average cadence');
+  if (iDate < 0 || iDist < 0) throw new Error('CSV needs at least Date and Distance columns.');
+  return lines.slice(1).map((l, k) => {
+    const c = splitCsvLine(l);
+    const date = toYmd(c[iDate]);
+    let km = parseFloat(String(c[iDist]).replace(/,/g, ''));
+    if (km > 300) km = km / 1000; // metres
+    const t = iTime >= 0 ? c[iTime] : null;
+    const sec = t && t.includes(':') ? parseHms(t) : parseFloat(t) || 0;
+    return { id: `c${date}-${k}`, src: 'csv', date, name: iName >= 0 ? c[iName] : '', type: classify(iType >= 0 ? c[iType] : 'run'), km: round1(km || 0), sec: Math.round(sec), hr: iHr >= 0 ? parseInt(c[iHr]) || null : null, cad: iCad >= 0 ? parseInt(c[iCad]) || null : null };
+  }).filter((a) => a.date);
+}
+
+// ---------- Merge & derived fitness ----------
+export function mergeActivities(existing, incoming) {
+  const map = new Map(existing.map((a) => [a.id, a]));
+  incoming.forEach((a) => map.set(a.id, a));
+  // De-dupe the same run arriving from two sources (same day, ~same distance)
+  const list = [...map.values()].sort((a, b) => (b.date + b.src).localeCompare(a.date + a.src));
+  const seen = new Set(); const out = [];
+  const pri = { garmin: 0, strava: 1, csv: 2 };
+  list.sort((a, b) => b.date.localeCompare(a.date) || pri[a.src] - pri[b.src]);
+  for (const a of list) {
+    const k = `${a.date}|${a.type}|${Math.round(a.km)}`;
+    if (a.km > 0 && seen.has(k)) continue;
+    seen.add(k); out.push(a);
+  }
+  return out;
+}
+export function fitnessFrom(activities, asOf = today()) {
+  const runs = activities.filter((a) => a.type === 'run');
+  const thisMon = mondayOf(asOf);
+  const weeks = [];
+  for (let i = 1; i <= 8; i++) {
+    const mon = addDays(thisMon, -7 * i);
+    const sun = addDays(mon, 6);
+    weeks.push({ mon, km: round1(runs.filter((r) => r.date >= mon && r.date <= sun).reduce((s, r) => s + r.km, 0)) });
+  }
+  const last4 = weeks.slice(0, 4);
+  const weeklyKm = round1(last4.reduce((s, w) => s + w.km, 0) / 4);
+  const since = addDays(asOf, -42);
+  const longestKm = round1(Math.max(0, ...runs.filter((r) => r.date >= since).map((r) => r.km)));
+  const runsPerWeek = round1(runs.filter((r) => r.date >= addDays(thisMon, -28) && r.date < thisMon).length / 4);
+  return { weeklyKm, longestKm, runsPerWeek, weeks: weeks.reverse() };
+}
+export function kmOnDate(activities, date) {
+  return round1(activities.filter((a) => a.type === 'run' && a.date === date).reduce((s, a) => s + a.km, 0));
+}
+export function strengthOnDate(activities, date) {
+  return activities.some((a) => a.type === 'strength' && a.date === date);
+}
+
+// Readiness from HRV + sleep: green / amber / red
+export function readiness(recovery) {
+  if (!recovery) return null;
+  const reasons = []; let level = 'green';
+  const h = recovery.hrv?.[recovery.hrv.length - 1];
+  if (h) {
+    const st = String(h.status || '').toUpperCase();
+    if (st === 'LOW' || st === 'POOR') { level = 'red'; reasons.push(`HRV status ${st.toLowerCase()}`); }
+    else if (st === 'UNBALANCED') { level = 'amber'; reasons.push('HRV unbalanced'); }
+    if (h.lastNight && h.weekly && h.lastNight < h.weekly * 0.88) { level = level === 'red' ? 'red' : 'amber'; reasons.push(`HRV last night ${h.lastNight} vs 7-day ${h.weekly}`); }
+  }
+  const s = recovery.sleep?.[recovery.sleep.length - 1];
+  if (s?.score != null && s.score < 60) { level = level === 'red' ? 'red' : 'amber'; reasons.push(`Sleep score ${s.score}`); }
+  if (!h && !s) return null;
+  return { level, reasons, hrv: h, sleep: s };
+}
