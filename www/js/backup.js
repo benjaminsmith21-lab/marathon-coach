@@ -21,7 +21,7 @@ export async function exportBackup(includeKeys = false) {
   const { Filesystem, Share } = P();
   if (Filesystem && Share) {
     const w = await Filesystem.writeFile({ path: name, data: json, directory: 'CACHE', encoding: 'utf8' });
-    await Share.share({ title: 'Marathon Coach backup', text: 'Marathon Coach backup', url: w.uri, dialogTitle: 'Save your backup' });
+    await Share.share({ title: 'Hard Yards backup', text: 'Hard Yards backup', url: w.uri, dialogTitle: 'Save your backup' });
     return 'shared';
   }
   // Browser fallback
@@ -37,7 +37,7 @@ export function readBackupFile(file) {
     r.onload = () => {
       try {
         const b = JSON.parse(r.result);
-        if (b.app !== 'marathon-coach' || !b.data) throw new Error('That file isn\'t a Marathon Coach backup.');
+        if (b.app !== 'marathon-coach' || !b.data) throw new Error('That file isn\'t a Hard Yards backup.');
         res(b);
       } catch (e) { rej(e.message ? e : new Error('Couldn\'t read that file.')); }
     };

@@ -1,8 +1,8 @@
 {
   "appId": "com.benjaminsmith.marathoncoach",
-  "appName": "Marathon Coach",
+  "appName": "Hard Yards",
   "webDir": "www",
-  "backgroundColor": "#0e1116",
+  "backgroundColor": "#0b0e13",
   "plugins": {
     "CapacitorHttp": {
       "enabled": true

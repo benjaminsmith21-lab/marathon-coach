@@ -1,4 +1,4 @@
-# Marathon Coach
+# Hard Yards
 
 An Android app that builds a running plan (10 km, half or marathon) with strength training, from your Garmin data.
 

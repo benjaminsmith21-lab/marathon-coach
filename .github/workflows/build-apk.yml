@@ -42,7 +42,6 @@ jobs:
       - name: App icon
         run: |
           cp -r resources/android/res/* android/app/src/main/res/
-          rm -rf android/app/src/main/res/mipmap-anydpi-v26
 
       - name: Sync web assets
         run: npx cap sync android
