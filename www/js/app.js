@@ -406,22 +406,29 @@ function splitsChart(db) {
   const line = elev.some((e) => e !== 0) ? `<polyline fill="none" stroke="var(--soft)" stroke-width="1.5" stroke-dasharray="3 3" points="${elev.map((e, i) => `${(i * (bw + gap) + bw / 2).toFixed(1)},${(H - 24 - 96 * (e - eLo) / (eHi - eLo)).toFixed(1)}`).join(' ')}"/>` : '';
   const step = sp.length > 14 ? 5 : sp.length > 8 ? 2 : 1;
   const labels = sp.map((x, i) => ((i + 1) % step === 0 || i === 0 ? `<text x="${(i * (bw + gap) + bw / 2).toFixed(1)}" y="${H - 4}" text-anchor="middle" font-size="10" fill="var(--muted)">${i + 1}</text>` : '')).join('');
-  return `<div class="db-chart"><div class="db-ck"><span>Pace per km</span><span class="small muted">taller = faster${line ? ' · dashed = elevation' : ''}${easy ? ' · colour = HR vs cap' : ''}</span></div>
+  return `<div class="db-chart"><div class="db-ck"><span>Pace per km</span><span class="small muted">Taller is faster${easy ? '. Amber and red: over your HR cap' : ''}${line ? '. Dotted line: elevation' : ''}.</span></div>
     <svg viewBox="0 0 ${W} ${H}" width="100%" preserveAspectRatio="none">${bars}${line}${labels}</svg></div>
     <details class="p-more db-tbl"><summary>${icon('list', 15)} Km splits</summary><table><tr><th>Km</th><th>Pace</th><th>HR</th><th>Elev</th></tr>${sp.map((x, i) => `<tr><td>${i + 1}${x.d < 0.9 ? ` <span class="muted">(${x.d})</span>` : ''}</td><td>${fmtPaceStr(x.sec / x.d)}</td><td>${x.hr || '–'}</td><td>${x.gain || x.loss ? `+${x.gain || 0}/−${x.loss || 0}` : '–'}</td></tr>`).join('')}</table></details>`;
 }
 function debriefSheet(runId) {
   const run = S.activities.find((a) => a.id === runId); const db = debriefFor(run); if (!db) return;
-  const secs = []; db.all.forEach((x) => { if (x.ctx || !x.long) return; let g = secs.find((s) => s.t === x.sec); if (!g) secs.push(g = { t: x.sec, items: [] }); g.items.push(x); });
+  const moving = run.moving || run.sec; const st = Object.fromEntries(db.stats);
+  const minor = [['Climbing', st.Climbing], ['Cadence', st.Cadence && st.Cadence.replace(' spm', '')], ['Max HR', run.maxHr], ['HR drift', st['HR drift']], ['Hill-adj. pace', st['Hill-adjusted'] && st['Hill-adjusted'].replace('/km', '')], ['Aerobic TE', st['Aerobic TE']], ['Temp', st.Temp]].filter(([, v]) => v).slice(0, 6);
+  const items = db.all.filter((x) => !x.ctx && x.long && x.k !== 'fuel-ask');
+  const groups = [['good', 'What went well', 'check'], ['warn', 'To work on', 'triangle-alert'], ['info', 'Worth knowing', 'info']]
+    .map(([tag, title, ic]) => ({ title, ic, tag, list: items.filter((x) => x.tag === tag) })).filter((g) => g.list.length);
+  const f = S.runFuel[run.date]; const showFuel = db.askFuel || f;
   const noSplits = !db.splits.length && run.src === 'garmin';
-  sheet(`<div class="small muted">${esc(run.name || 'Run')} · ${fmtDate(run.date, { weekday: 'long', day: 'numeric', month: 'short' })}${run.start ? ' · ' + run.start : ''}</div>
+  sheet(`<div class="db-kick">${icon('chart-line', 14)} Run debrief · ${fmtDate(run.date, { weekday: 'short', day: 'numeric', month: 'short' })}${run.start ? ' · ' + run.start : ''}</div>
     <div class="db-v">${esc(db.verdict)}</div>
-    <div class="db-stats">${db.stats.map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('')}</div>
+    <div class="db-hero"><div class="db-big">${run.km}<span>km</span></div>
+      <div class="db-sub"><span>${Math.floor(moving / 3600) ? `${Math.floor(moving / 3600)}:${String(Math.floor(moving % 3600 / 60)).padStart(2, '0')} h` : `${Math.round(moving / 60)} min`}</span><span>${fmtPaceStr(moving / run.km)}/km</span>${run.hr ? `<span>${icon('heart-pulse', 14)} ${run.hr}</span>` : ''}</div></div>
+    ${minor.length ? `<div class="db-grid">${minor.map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join('')}</div>` : ''}
     ${splitsChart(db)}
-    ${db.askFuel || S.runFuel[run.date] ? fuelChips(run.date) : ''}
-    ${db.fix ? `<div class="rp-seg db-fix"><b>${icon('flag', 14)} Next time</b><span>${esc(db.fix)}</span></div>` : ''}
-    ${secs.map((g) => `<div class="db-sec"><div class="db-sk">${esc(g.t)}</div>${g.items.map((x) => `<p class="db-i ${x.tag}">${esc(x.long)}</p>`).join('')}</div>`).join('')}
-    ${noSplits ? `<p class="small muted">${S.runDetail[run.id]?.fail ? 'Garmin didn\'t share the per-km detail for this run, so this debrief uses the summary only.' : 'Per-km detail arrives with the next sync.'}</p>` : ''}`);
+    ${db.fix ? `<div class="db-next"><div class="db-next-k">${icon('flag', 14)} Next run</div><p>${esc(db.fix)}</p></div>` : ''}
+    ${groups.map((g) => `<div class="db-group ${g.tag}"><h4>${g.title}</h4>${g.list.map((x) => `<div class="db-item"><span class="db-ic">${icon(g.ic, 14)}</span><div><b>${esc(x.h || x.sec)}</b><p>${esc(x.long)}</p></div></div>`).join('')}</div>`).join('')}
+    ${showFuel ? `<div class="db-fuelrow"><div><b>Fuel on this run</b><span>${f ? 'Tap to change' : 'Tell the coach and it reads the run properly'}</span></div><div class="db-seg">${[['all', 'All'], ['some', 'Some'], ['none', 'None']].map(([k, l]) => `<button class="${f === k ? 'on' : ''}" data-rfuel="${k}" data-rdate="${run.date}">${l}</button>`).join('')}</div></div>` : ''}
+    ${noSplits ? `<p class="db-foot">${S.runDetail[run.id]?.fail ? 'Garmin didn\'t share per-km detail for this run, so this read uses the summary only.' : 'Per-km splits, pacing and heart-rate drift appear after the next Garmin sync.'}</p>` : ''}`);
   bindFuelChips(() => debriefSheet(runId));
 }
 function bindFuelChips(after) {
