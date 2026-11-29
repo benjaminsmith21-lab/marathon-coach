@@ -66,7 +66,7 @@ export function buildDebrief(ctx) {
       long: `First half ${fmtP(h1[use])}/km, second half ${fmtP(h2[use])}/km${adj}. Speeding up at the end means you started at the right effort and still had fuel and legs left. It's the single best habit for race day.` });
     else if (diff >= 12) add({ k: 'fade', h: `Faded ${diff} s/km after halfway`, sec: 'Pacing', tag: 'warn', score: 60 + Math.min(25, diff - 12),
       short: variant('fade', [`Faded ${diff} s/km in the second half${adj}.`, `Second half ${diff} s/km slower${adj}. Started too keen or ran low on fuel.`, `You paid for the first half: ${diff} s/km slower after halfway${adj}.`], ctx),
-      long: `First half ${fmtP(h1[use])}/km, second half ${fmtP(h2[use])}/km${adj}. A fade over 10 s/km usually means the start was too quick, fuel ran short, or heat caught up with you. ${slow ? `Slowest was km ${si} at ${fmtP(slow.sec / slow.d)}${slow.gain >= 15 ? `, with ${slow.gain} m of climbing` : ''}.` : ''}` , fix: 'Start 10–15 s/km slower than feels right for the first 3 km.' });
+      long: `First half ${fmtP(h1[use])}/km, second half ${fmtP(h2[use])}/km${adj}. Slowing by more than 10 seconds per km usually means the start was too quick, fuel ran short, or heat caught up with you. ${slow ? `Slowest was km ${si} at ${fmtP(slow.sec / slow.d)}${slow.gain >= 15 ? `, with ${slow.gain} m of climbing` : ''}.` : ''}` , fix: 'Start 10–15 s/km slower than feels right for the first 3 km.' });
     else if (full.length >= 5 && spread <= (hilly ? 40 : 25)) add({ k: 'even', h: 'Even pacing', sec: 'Pacing', tag: 'good', score: 40,
       short: variant('even', [`Even all the way: every km within ${spread} s.`, `Metronome pacing: ${spread} s between your fastest and slowest km.`, `${full.length} km, ${spread} s of spread. Very controlled.`], ctx),
       long: `Your km splits ranged ${fmtP(Math.min(...paces))} to ${fmtP(Math.max(...paces))}. Even pacing wastes the least energy, which matters most in the last 10 km of a marathon.` });
@@ -84,15 +84,17 @@ export function buildDebrief(ctx) {
       st.drift = Math.round(dec * 10) / 10;
       const hrUp = Math.round(h2.hr - h1.hr);
       const heat = (r.tmin ?? 0) >= 20;
-      if (dec < 3.5) add({ k: 'drift-ok', h: `Heart rate held (${st.drift}% drift)`, sec: 'Heart rate', tag: 'good', score: kind === 'long' ? 65 : 35,
-        short: variant('drift-ok', [`HR drift ${st.drift}%: your engine held the whole way.`, `Only ${st.drift}% HR drift. The aerobic base can take more distance.`, `Heart rate stayed flat (${st.drift}% drift). That's real endurance.`], ctx),
-        long: `Aerobic decoupling compares heart rate to pace in each half. Yours was ${st.drift}% (HR ${Math.round(h1.hr)} → ${Math.round(h2.hr)}). Under 5% means your aerobic system coped with this distance comfortably: you're ready for longer runs.` });
-      else if (dec >= 5) add({ k: 'drift-hi', h: `Heart rate crept up (${st.drift}% drift)`, sec: 'Heart rate', tag: 'warn', score: 55 + Math.min(25, dec * 2),
-        short: variant('drift-hi', [`HR crept ${hrUp} bpm in the second half (${st.drift}% drift).`, `${st.drift}% HR drift: the second half cost more than it looked.`, `Heart rate rose ${hrUp} bpm while pace held. ${heat ? 'Heat' : kind === 'long' ? 'That\'s your current endurance edge' : 'Fatigue'} showing.`], ctx),
-        long: `HR ${Math.round(h1.hr)} in the first half, ${Math.round(h2.hr)} in the second, for ${st.drift}% decoupling. Over 5% means you were running out of easy aerobic capacity. ${heat ? 'It was warm, which explains a lot of it. ' : ''}${kind === 'long' ? 'On long runs this is normal at a new distance, and it\'s exactly what the long run is meant to stretch. ' : ''}Fuel early, start slower, and it will come down as the base grows.`, fix: heat ? 'On warm days, slow down to keep HR on target, not pace.' : ctx.fuel === 'all' ? 'Hold back for the first 3 km: start slower than feels right.' : 'Take the first gel at 40 min and hold back for the first 3 km.' });
-      else add({ k: 'drift-mid', h: `${st.drift}% heart-rate drift`, sec: 'Heart rate', tag: 'info', score: 20,
-        short: `HR drift ${st.drift}%: fine, but on the edge.`,
-        long: `Decoupling of ${st.drift}% (HR ${Math.round(h1.hr)} → ${Math.round(h2.hr)}). Between 3.5 and 5% is acceptable; under 3.5% is the sign the base has fully absorbed this distance.` });
+      const veryHilly = (r.gain || 0) / r.km >= 15;
+      const nums = `${Math.round(h1.hr)} in the first half, ${Math.round(h2.hr)} in the second`;
+      if (dec < 3.5) add({ k: 'drift-ok', h: 'Heart rate stayed steady', sec: 'Heart rate', tag: 'good', score: kind === 'long' ? 65 : 35,
+        short: variant('drift-ok', [`Heart rate stayed steady all the way. Your endurance covers this distance.`, `Steady heart rate to the end: you're ready for longer runs.`, `No heart-rate creep in the second half. That's real endurance.`], ctx),
+        long: `Your heart rate averaged ${nums}, for the same effort (pace, adjusted for hills). When it stays this steady, your endurance comfortably covers the distance. You're ready to go longer.` });
+      else if (dec >= 5) add({ k: 'drift-hi', h: 'Heart rate rose in the second half', sec: 'Heart rate', tag: veryHilly ? 'info' : 'warn', score: (veryHilly ? 35 : 55) + Math.min(25, dec * 2),
+        short: variant('drift-hi', [`Heart rate rose ${hrUp} beats in the second half for the same effort.`, `The second half cost you more: heart rate up ${hrUp} beats at the same effort.`, `Heart rate crept up ${hrUp} beats late in the run. ${heat ? 'Heat' : kind === 'long' ? 'That\'s the edge of your endurance right now' : 'Tired legs'} showing.`], ctx),
+        long: `Your heart rate averaged ${nums}, while your effort (pace, adjusted for hills) stayed about the same. A rise like this means your endurance was running short near the end. ${heat ? 'It was warm, which explains a lot of it. ' : ''}${veryHilly ? 'On a run this hilly it\'s a rough guide only: where the big climbs fall changes the numbers. ' : ''}${kind === 'long' ? 'It\'s normal when a long run is near the longest you\'ve done. Stretching that edge is exactly what long runs are for. ' : ''}Fuel from early on and start slower, and it will shrink as your fitness grows.`, fix: heat ? 'On warm days, slow down to keep your heart rate on target, not your pace.' : ctx.fuel === 'all' ? 'Start slower than feels right for the first 3 km.' : 'Take your first gel at 40 minutes and start slower for the first 3 km.' });
+      else add({ k: 'drift-mid', h: 'Heart rate rose a little', sec: 'Heart rate', tag: 'info', score: 20,
+        short: `Heart rate rose a little in the second half. Fine, but close to the line.`,
+        long: `Your heart rate averaged ${nums}, for about the same effort. A small rise is normal. When it stays almost flat, your body has fully adapted to this distance.` });
     }
   }
 
@@ -117,8 +119,8 @@ export function buildDebrief(ctx) {
     const climbs = sp.filter((x) => x.gain >= 15 && x.hr), flats = sp.filter((x) => x.gain < 8 && x.hr);
     const hrClimb = climbs.length && flats.length ? Math.round(seg(climbs).hr - seg(flats).hr) : null;
     add({ k: 'hills', h: trail ? `${Math.round(r.gain / trail.gain * 100)}% of the ${trail.name || 'trail race'} climb` : `${r.gain} m of climbing`, sec: 'Hills & effort', tag: 'info', score: trail ? 50 : 35,
-      short: gapAll ? `${r.gain} m of climbing: your ${fmtP(pace)} was ${fmtP(gapAll)}/km effort on the flat.` : `${r.gain} m of climbing (${Math.round(r.gain / r.km)} m per km).`,
-      long: `${r.gain} m up${r.loss ? `, ${r.loss} m down` : ''}, about ${Math.round(r.gain / r.km)} m per km. ${gapAll ? `Adjusted for the hills, your ${fmtP(pace)}/km was worth ${fmtP(gapAll)}/km on flat ground. ` : ''}${hrClimb != null ? `HR ran ${hrClimb} bpm higher on the climbing km than the flat ones${hrClimb > 12 ? ': ease off more on the ups' : ': well controlled'}. ` : ''}${trail ? `${trail.name || 'Your trail race'} has ${trail.gain} m in total.` : ''}` });
+      short: gapAll ? `${r.gain} m of climbing. On flat ground, that effort would have been ${fmtP(gapAll)}/km.` : `${r.gain} m of climbing (${Math.round(r.gain / r.km)} m per km).`,
+      long: `${r.gain} m up${r.loss ? `, ${r.loss} m down` : ''}, about ${Math.round(r.gain / r.km)} m per km. ${gapAll ? `Adjusted for the hills, your ${fmtP(pace)}/km was worth ${fmtP(gapAll)}/km on flat ground. ` : ''}${hrClimb != null ? `On the climbing kilometres your heart rate was ${hrClimb} beats higher than on the flat ones${hrClimb > 12 ? ': ease off more on the way up' : ': well controlled'}. ` : ''}${trail ? `${trail.name || 'Your trail race'} has ${trail.gain} m in total.` : ''}` });
   }
 
   // ---------- Vs past runs ----------
@@ -145,7 +147,7 @@ export function buildDebrief(ctx) {
 
   // ---------- Conditions ----------
   if (r.tmin != null && r.tmin >= 20) add({ k: 'heat', h: 'Warm conditions', sec: 'Conditions', tag: 'info', score: (st.drift ?? 0) >= 5 || (r.hr && r.hr > cap) ? 55 : 30,
-    short: `Warm one: about ${Math.round(r.tmin)}°C+. Heat adds roughly 1 bpm per degree over 20.`,
+    short: `Warm one: about ${Math.round(r.tmin)}°C+. Heat pushes your heart rate up.`,
     long: `Your watch logged ${Math.round(r.tmin)}–${Math.round(r.tmax || r.tmin)}°C (wrist sensors read a few degrees warm). Heat diverts blood to your skin, so HR rises at the same pace. On warm days, go by heart rate and let the pace drop.` });
   else if (r.tmax != null && r.tmax <= 8) add({ k: 'cold', h: 'Cold start', sec: 'Conditions', tag: 'info', score: 15, short: `Cold start (${Math.round(r.tmax)}°C). Give the first 2 km to warm up.`, long: 'Cold muscles and tendons are stiffer. A slower first 2 km lowers the injury risk.' });
 
@@ -164,17 +166,17 @@ export function buildDebrief(ctx) {
     const tgt = ctx.cadTarget;
     let late = null;
     if (full.length >= 6 && full.filter((x) => x.cad).length >= 6) { const n = Math.max(2, Math.floor(full.length / 3)); late = Math.round(seg(full.slice(-n)).cad - seg(full.slice(0, n)).cad); }
-    if (late != null && late <= -4) add({ k: 'cad-drop', h: 'Form tired late', sec: 'Form', tag: 'warn', score: 45, short: `Cadence dropped ${-late} spm in the last third. Form tiring.`, long: `Your steps per minute fell by ${-late} late in the run. When legs tire, stride lengthens and you land harder, which is where shin and knee niggles start.`, fix: 'When you feel the slump, think "quick light feet" for 1 minute.' });
-    else if (r.cad >= tgt) add({ k: 'cad-ok', h: 'Cadence on target', sec: 'Form', tag: 'good', score: 20, short: variant('cad-ok', [`Cadence ${r.cad}: on target.`, `${r.cad} steps a minute. The quicker stride is sticking.`], ctx), long: `Target ${tgt}, you averaged ${r.cad}. Shorter, quicker steps land under your hips and reduce the load on knees and shins.` });
-    else add({ k: 'cad-low', h: `Cadence ${r.cad}, target ${tgt}`, sec: 'Form', tag: 'info', score: 25 + Math.min(15, tgt - r.cad), short: variant('cad-low', [`Cadence ${r.cad}, target ${tgt}. Shorter, quicker steps.`, `Stride still a bit long (${r.cad} spm). Aim for ${tgt}.`], ctx), long: `Target ${tgt}, you averaged ${r.cad}. Build it gradually: about one step per minute every ten days.` });
-    if (r.gct && r.gct >= 290) add({ k: 'gct', h: 'Long ground contact', sec: 'Form', tag: 'info', score: 15, short: `Ground contact ${r.gct} ms: feet staying down a bit long.`, long: `Average ground contact ${r.gct} ms${r.stride ? `, stride ${(r.stride / 100).toFixed(2)} m` : ''}. Calf and hip strength work (your prehab) shortens it over time.` });
+    if (late != null && late <= -4) add({ k: 'cad-drop', h: 'Your steps slowed near the end', sec: 'Form', tag: 'warn', score: 45, short: `Near the end you took ${-late} fewer steps a minute. A sign of tired legs.`, long: `In the last third of the run you took ${-late} fewer steps per minute than at the start. Tired legs take longer, heavier strides. Each landing then hits harder, and that extra load on shins and knees is where niggles start.`, fix: 'When your legs start to feel heavy, think "quick, light feet" for a minute.' });
+    else if (r.cad >= tgt) add({ k: 'cad-ok', h: 'Step rate on target', sec: 'Form', tag: 'good', score: 20, short: variant('cad-ok', [`${r.cad} steps a minute: on target.`, `${r.cad} steps a minute. The quicker, shorter stride is sticking.`], ctx), long: `You averaged ${r.cad} steps a minute against a target of ${tgt}. Shorter, quicker steps land under your body, which is easier on knees and shins.` });
+    else add({ k: 'cad-low', h: 'Steps still a little long', sec: 'Form', tag: 'info', score: 25 + Math.min(15, tgt - r.cad), short: variant('cad-low', [`${r.cad} steps a minute; the target is ${tgt}. Shorter, quicker steps.`, `Your stride is still a bit long: ${r.cad} steps a minute, target ${tgt}.`], ctx), long: `You took ${r.cad} steps a minute; the target is ${tgt}. Shorter, quicker steps land under your body instead of out in front, which is easier on knees and shins. The target rises by about 1 step every 10 days, so it never feels forced.` });
+    if (r.gct && r.gct >= 290) add({ k: 'gct', h: 'Feet stay down a little long', sec: 'Form', tag: 'info', score: 15, short: `Each foot stays on the ground a little long (${(r.gct / 1000).toFixed(2)} s).`, long: `Each foot stayed on the ground for ${(r.gct / 1000).toFixed(2)} seconds on average${r.stride ? `, with a ${(r.stride / 100).toFixed(2)} m stride` : ''}. Stronger calves and hips push you off the ground faster. The 8-minute prehab after easy runs builds exactly that.` });
   }
 
   // ---------- Training effect ----------
   if (r.te) {
     const lab = String(r.teLabel || '').toLowerCase().replace(/_/g, ' ');
-    if (easyDay && kind !== 'long' && r.te >= 3.8) add({ k: 'te-hi', h: 'Too hard for an easy day', sec: 'Training effect', tag: 'warn', score: 45, short: `Aerobic effect ${r.te} on an easy day. That's a workout, not recovery.`, long: `Garmin scored this ${r.te} aerobic${lab ? ` (${lab})` : ''}. Easy days should sit around 2–3. Too many high-effect days stack up fatigue.` });
-    else add({ k: 'te', h: `Aerobic effect ${r.te}`, sec: 'Training effect', tag: 'info', score: 15, short: `Aerobic effect ${r.te}${lab ? ` (${lab})` : ''}.`, long: `Garmin scored this run ${r.te} aerobic${r.tean ? ` and ${r.tean} anaerobic` : ''}${lab ? `: ${lab}` : ''}. ${r.te >= 3 ? 'That run moved your fitness forward.' : 'Maintaining fitness while you recover, which is the job of easy days.'}` });
+    if (easyDay && kind !== 'long' && r.te >= 3.8) add({ k: 'te-hi', h: 'Too hard for an easy day', sec: 'Training effect', tag: 'warn', score: 45, short: `Garmin rated this ${r.te} out of 5 for effort. Too much for an easy day.`, long: `Garmin's Training Effect score was ${r.te} out of 5. Easy days should sit around 2 to 3, so you recover for the sessions that matter. Too many hard "easy" days pile up tiredness.` });
+    else add({ k: 'te', h: r.te >= 3 ? 'This run built fitness' : 'This run kept fitness ticking over', sec: 'Training effect', tag: 'info', score: 15, short: `Garmin rated this run ${r.te} out of 5 for building fitness.`, long: `Garmin's Training Effect score was ${r.te} out of 5 for endurance${lab ? ` (it calls it "${lab}")` : ''}. ${r.te >= 3 ? 'Between 3 and 4 means the run improved your endurance.' : 'Under 3 keeps your fitness ticking over while you recover, which is the job of an easy day.'}` });
   }
 
   // ---------- Context: countdowns, birthday, weekend ----------
@@ -204,6 +206,7 @@ export function buildDebrief(ctx) {
   else if (ins.some((x) => x.k === 'pb-dist')) verdict = variant('v-pb', ['New territory. Furthest you\'ve ever gone.', 'Longest run of your life. Let that sink in.'], ctx);
   else if (!warns.length && goods.length >= 2) verdict = variant('v-a', kind === 'long' ? ['Textbook long run.', 'That\'s how a long run should look.', 'Controlled start to finish. Nailed it.'] : ['Easy running done right.', 'Exactly what I asked for.', 'Disciplined and controlled. Good.'], ctx);
   else if (warns.length === 1 || (!warns.length)) verdict = warns[0]?.k === 'plan-hot' ? variant('v-hot', ['Good run, wrong effort.', 'Strong legs, too much heart rate.'], ctx) : warns[0] ? variant('v-b', ['Solid, with one thing to fix.', 'Good work. One leak to plug.', 'Mostly right. Here\'s the bit that wasn\'t.'], ctx) : variant('v-ok', ['Banked. Consistency is the whole game.', 'Another brick in the wall.', 'Done and dusted.'], ctx);
+  else if (!warns.some((x) => ['plan-hot', 'fade', 'fuel-miss', 'long', 'te-hi'].includes(x.k))) verdict = variant('v-b2', ['Good run. A couple of things to tidy.', 'Solid work, with two small fixes.', 'Job done. Two things to sharpen.'], ctx);
   else verdict = variant('v-c', ['That one got away from you a bit.', 'Tough day out there. Learn from it.', 'Not your best, and that\'s fine. Here\'s why.'], ctx);
 
   const fix = warns.find((x) => x.fix)?.fix || null;

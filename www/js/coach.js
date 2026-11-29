@@ -124,6 +124,7 @@ export function coachNote(A) {
 
   // Challenge for the next session
   const next = d && d.km && !recent ? d : tomorrow;
+  if (next === d && d && ['easy', 'long'].includes(d.kind)) concepts.unshift('hr'); // explain heart-rate running before the run
   if (next) {
     const k = next.kind; const nextWhen = next === d ? 'Today' : 'Tomorrow';
     let c = '';

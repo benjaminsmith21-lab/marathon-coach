@@ -413,7 +413,7 @@ function splitsChart(db) {
 function debriefSheet(runId) {
   const run = S.activities.find((a) => a.id === runId); const db = debriefFor(run); if (!db) return;
   const moving = run.moving || run.sec; const st = Object.fromEntries(db.stats);
-  const minor = [['Climbing', st.Climbing], ['Cadence', st.Cadence && st.Cadence.replace(' spm', '')], ['Max HR', run.maxHr], ['HR drift', st['HR drift']], ['Hill-adj. pace', st['Hill-adjusted'] && st['Hill-adjusted'].replace('/km', '')], ['Aerobic TE', st['Aerobic TE']], ['Temp', st.Temp]].filter(([, v]) => v).slice(0, 6);
+  const minor = [['Climbing', st.Climbing], ['Steps / min', st.Cadence && st.Cadence.replace(' spm', '')], ['Max HR', run.maxHr], ['HR rise, 2nd half', st['HR drift']], ['Flat-ground pace', st['Hill-adjusted'] && st['Hill-adjusted'].replace('/km', '')], ['Training effect', st['Aerobic TE'] && st['Aerobic TE'] + ' / 5'], ['Temp', st.Temp]].filter(([, v]) => v).slice(0, 6);
   const items = db.all.filter((x) => !x.ctx && x.long && x.k !== 'fuel-ask');
   const groups = [['good', 'What went well', 'check'], ['warn', 'To work on', 'triangle-alert'], ['info', 'Worth knowing', 'info']]
     .map(([tag, title, ic]) => ({ title, ic, tag, list: items.filter((x) => x.tag === tag) })).filter((g) => g.list.length);
@@ -454,7 +454,7 @@ function coachHtml() {
   if (db) {
     n.headline = db.verdict;
     n.lines = [...db.short.map((x) => esc(x.short)), ...n.lines.filter((l) => /^On repeat|^<b>(Tomorrow|Today)/.test(l))];
-    n.debrief = lastRun;
+    n.debrief = lastRun; n.lesson = null; // explainers belong before the run, not after
   }
   { const mon = mondayOf(today()); const now = S.predHist[mon], then = S.predHist[addDays(mon, -28)];
     if (now && then && then - now >= 180) n.lines.splice(1, 0, `<b>Race prediction:</b> ${Math.round((then - now) / 60)} minutes quicker than a month ago (${fmtRace(now)} now). The training is landing.`); }
