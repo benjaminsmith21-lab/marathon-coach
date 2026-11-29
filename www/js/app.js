@@ -19,6 +19,7 @@ import { pushToIntervals, thresholdPaceLabel } from './intervals.js';
 import { store, today, addDays, mondayOf, fmtDate, daysBetween, fmtDuration, parseHms, round1, esc, DAY_NAMES, dayIndex } from './util.js';
 import { generatePlan, marathonFromVo2, paces, paceLabel, raceProfile, marathonEquivalent } from './plan.js';
 import { buildDebrief } from './debrief.js';
+import { scienceHtml } from './science.js';
 import { fetchRunDetail, syncGarmin, syncStrava, parseCsv, mergeActivities, fitnessFrom, kmOnDate, strengthOnDate, readiness, stravaAuthUrl, stravaExchange, STRAVA_REDIRECT } from './data.js';
 
 // Defaults for a new install (setup fills in the rest)
@@ -1443,6 +1444,7 @@ async function doSync(src, log = () => {}, quiet = false) {
 
 // ---------- Settings (short pages) ----------
 const SET_PAGES = [
+  ['science', 'How this app works', 'The science behind your plan'],
   ['races', 'Races', 'Main race and B races'],
   ['schedule', 'Schedule', 'Run days, club runs, strength days'],
   ['equipment', 'Equipment', 'Kettlebells'],
@@ -1460,12 +1462,11 @@ function renderSettings() {
   let body = '';
   if (!pg) {
     body = `<div class="list">${SET_PAGES.map(([k, t, sub]) => `<button class="lrow" data-page="${k}"><div><b>${t}</b><div class="small muted">${sub}</div></div><span>›</span></button>`).join('')}</div>
-      <button class="btn" id="gen">${S.plan ? 'Regenerate plan' : 'Generate plan'}</button>
-      ${S.plan ? '<div class="small muted center">Keeps completed weeks; clears manual edits from this week on.</div>' : ''}
-      <div class="small muted center" style="margin-top:18px">Rules-based coaching, not medical advice.</div>`;
+      <button class="btn" id="gen">${S.plan ? 'Regenerate plan' : 'Generate plan'}</button>`;
   } else {
     const title = SET_PAGES.find((x) => x[0] === pg)[1];
     body = `<button class="back" data-page="">‹ Settings</button><div class="pg-h">${title}</div>`;
+    if (pg === 'science') body += scienceHtml(esc);
     if (pg === 'races') {
       const vo2Goal = marathonFromVo2(S.recovery?.vo2max);
       const rk = raceKm();
@@ -1583,7 +1584,16 @@ function renderSettings() {
   $('#gen')?.addEventListener('click', () => {
     if (!S.settings.raceDate) { S.setPage = 'races'; renderSettings(); return toast('Set your race date first'); }
     if (!/^\d+:\d{2}(:\d{2})?$/.test(S.settings.goal)) return toast('Goal time should look like 4:20');
-    try { buildPlan({ keepHistory: !!S.plan }); S.openWeek = null; toast('Plan ready'); go('plan'); } catch (e) { toast(e.message, 5000); }
+    const run = () => { try { $('#sheet').classList.add('hidden'); buildPlan({ keepHistory: !!S.plan }); S.openWeek = null; toast('Plan ready'); go('plan'); } catch (e) { toast(e.message, 5000); } };
+    if (!S.plan) return run();
+    const moved = Object.keys(S.overrides).filter((d) => d >= mondayOf(today())).length;
+    sheet(`<div class="sh-h">Rebuild your plan?</div>
+      <div class="rd-list"><p>The app builds your plan again from your current settings and your latest Garmin fitness. Use this after you change a race, your run days or your strength days.</p>
+      <p><b>What stays:</b> every week before this one, and every run you have logged.</p>
+      <p><b>What changes:</b> this week and every week after it.${moved ? ` You moved or changed ${moved} day${moved > 1 ? 's' : ''} from this week on. Those go back to the plan's normal days, so move them again after the rebuild.` : ''}</p></div>
+      <button class="btn" id="genGo">Rebuild plan</button><button class="btn ghost" id="genNo">Cancel</button>`);
+    $('#genGo').addEventListener('click', run);
+    $('#genNo').addEventListener('click', () => $('#sheet').classList.add('hidden'));
   });
   $('#saveG')?.addEventListener('click', async () => {
     const k = val('gkey'); if (k) { store.set('garminKey', k); store.del('garminToken'); }

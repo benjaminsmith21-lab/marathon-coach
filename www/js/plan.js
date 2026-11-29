@@ -143,6 +143,7 @@ export function generatePlan(settings, fitness, startDate) {
   let vol = startKm;
   let peakVolReached = startKm;
   let peakLong = longBase;
+  const longHist = [];
   const counters = { Base: 0, Build: 0, Peak: 0, Taper: 0 };
 
   for (let w = 0; w < weeks; w++) {
@@ -173,6 +174,10 @@ export function generatePlan(settings, fitness, startDate) {
       if (!cutback && w > 0) longBase = Math.min(maxLong, longBase + 1.6);
       // With fixed club runs, the long run follows its own progression (capped at ~3 h) rather than a share of the week
       longKm = settings.club && Object.values(settings.club.days || {}).some((c) => c?.type && c.type !== 'none') ? longBase : Math.min(longBase, weekKm * Math.max(longPct, R.kind === 'marathon' ? 0.45 : 0.5));
+      // Single-run spike guard (Frandsen et al., BJSM 2025): never more than 10% over the longest run of the last ~30 days
+      const recent = longHist.slice(-4); if (w < 4 && fitness.longestKm) recent.push(fitness.longestKm);
+      const spikeCap = recent.length ? Math.max(...recent) * 1.1 : Infinity;
+      if (longKm > spikeCap) { longKm = spikeCap; if (!cutback) longBase = Math.min(longBase, spikeCap); }
       if (cutback) longKm *= 0.75;
       peakLong = Math.max(peakLong, longKm);
     }
@@ -330,6 +335,7 @@ export function generatePlan(settings, fitness, startDate) {
     if (!isRaceWeek) days.filter((d) => d.kind === 'easy' && !d.strength).slice(0, 2).forEach((d) => { d.prehab = true; });
 
     days.forEach((d) => { delete d.slot; d.paceText = paceLabel(p, d.pace); });
+    longHist.push(Math.max(0, ...days.filter((d) => d.kind === 'long' || d.kind === 'race').map((d) => d.km || 0)));
     const plannedKm = round1(days.reduce((a, d) => a + (d.km || 0), 0));
     out.push({ week: w + 1, mon, phase, cutback, plannedKm, days, hold: cutback || hasB || postB });
   }
