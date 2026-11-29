@@ -419,7 +419,7 @@ async function copyCheckin(mon) {
   const txt = checkinText(mon);
   try { await navigator.clipboard.writeText(txt); toast('Copied. Paste it into your chat with Claude and add how the week felt.', 5000); }
   catch {
-    $('#sheet-card').innerHTML = `<b>Weekly check-in</b><div class="small muted">Copy all of this and paste it to Claude.</div><textarea style="min-height:320px;margin-top:8px">${esc(txt)}</textarea><button class="btn" id="close">Done</button>`;
+    $('#sheet-card').innerHTML = `<b>Weekly check-in</b><div class="small muted">Copy all of this and share it with your coach for review.</div><textarea style="min-height:320px;margin-top:8px">${esc(txt)}</textarea><button class="btn" id="close">Done</button>`;
     $('#sheet').classList.remove('hidden'); $('#close').addEventListener('click', () => $('#sheet').classList.add('hidden'));
   }
 }
@@ -851,7 +851,7 @@ function renderToday() {
       ${d.returning ? `<p class="p-sub2">${icon('play', 14)} Easing back in after ${d.returning.off} days off · until ${fmtDate(d.returning.endsOn, { day: 'numeric', month: 'short' })}</p>` : ''}
       <div class="p-actions">${d.paused ? `<button class="btn" id="backBtn">${icon('play', 16)} I'm back</button>` : ''}
         ${d.strength && !strDone ? `<button class="btn" id="startWo">${icon('play', 16)} ${S.wo?.[t] ? 'Resume' : 'Start'} ${d.kind === 'strength' ? 'session' : 'strength'} · ${d.strength.mins || 40} min</button>` : ''}
-        ${wu ? `<button class="btn ghost" id="wuBtn">${icon('timer', 16)} Warm-up</button>` : ''}
+        ${wu && !runDone ? `<button class="btn ghost" id="wuBtn">${icon('timer', 16)} Warm-up</button>` : ''}
         ${runDone ? `<span class="donepill">${icon('check', 15)} ${done} km run</span>` : ''}
         ${strDone ? `<span class="donepill">${icon('check', 15)} Strength done</span>` : ''}
       </div>
@@ -1144,7 +1144,7 @@ function renderData() {
   const earned = MILESTONES.filter((m) => S.milestones?.[m.id] || m.test());
   view.innerHTML = `
     ${(() => { const td = today(); const dw = dayIndex(td); if (dw !== 6 && dw !== 0) return ''; const ckMon = dw === 6 ? mondayOf(td) : addDays(mondayOf(td), -7);
-      return `<div class="rw-card ck"><div><div class="rw-k">Weekly check-in</div><b>How did the week go?</b><span>Copy your week and paste it to Claude for a review</span></div><button class="btn" data-checkin2="${ckMon}" style="width:auto;margin:0">Copy</button></div>`; })()}
+      return `<div class="rw-card ck"><div><div class="rw-k">Weekly check-in</div><b>How did the week go?</b><span>Copy your week and share it with your coach for review</span></div><button class="btn" data-checkin2="${ckMon}" style="width:auto;margin:0">Copy</button></div>`; })()}
     <div class="grid2 heads">
       <div class="stat"><div class="l">This week</div><div class="v">${thisKm}<small> km</small></div><div class="d ${thisKm >= lastKm ? 'up' : ''}">${lastKm ? `last week ${lastKm}` : ''}</div></div>
       <div class="stat"><div class="l">Easy-run HR</div><div class="v">${hrNow ?? '–'}</div><div class="d ${hrNow && hrNow <= hrCaps().easy ? 'up' : 'down'}">${hrNow ? (hrNow <= hrCaps().easy ? `under the ${hrCaps().easy} cap ✓` : `${hrNow - hrCaps().easy} over the cap`) : 'needs synced runs'}</div></div>
