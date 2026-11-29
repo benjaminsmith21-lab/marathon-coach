@@ -662,9 +662,9 @@ function watchTipsHtml(d) {
   const tips = [];
   if (easyish) {
     tips.push(['Target', hrMode && mx ? `Heart rate ${Math.round(Math.floor(cap / mx * 100 - 10) * mx / 100)}–${cap} bpm. Your watch beeps if you drift above it; slow down or walk until it settles.` : `Heart rate under ${cap}. Pace is only a ceiling.`]);
-    tips.push(['Data screen', 'Heart rate (big), heart-rate zone gauge, distance, time. Leave pace off this screen so it can\'t tempt you.']);
+    tips.push(['Data screen (set once on your watch)', 'Heart rate (big), heart-rate zone gauge, distance, time. Leave pace off this screen so it can\'t tempt you. Garmin Connect app → your watch → Activities & Apps → Run → Data Screens.']);
   } else if (['quality', 'mp', 'race'].includes(d.kind)) {
-    tips.push(['Data screen', 'Lap pace (big), lap distance, heart rate, time. The workout handles the reps and recoveries.']);
+    tips.push(['Data screen (set once on your watch)', 'A second screen with lap pace (big), lap distance, heart rate, time. During a workout the watch also adds its own step screen with the target.']);
   } else tips.push(['Data screen', 'Heart rate, distance, time.']);
   if (est >= 90 * 60) tips.push(['Fuel', fuelStyle() === 'diy' ? `Sip the drink bottle every 15 min (set a recurring time alert: Run settings → Alerts → Time → every 15:00).${hrMode ? ' The workout also beeps every 35 min: use those as your "top up" check.' : ''}` : hrMode ? 'Built into the workout: each new step (every 35 min) is your cue for a gel and a few mouthfuls of water.' : 'Set a recurring time alert (Run settings → Alerts → Time → every 35:00) as your gel reminder.']);
   if (d.km >= 14) tips.push(['Drink', 'Carry 500 ml if it\'s over about 20°C or longer than 90 minutes. Sip to thirst.']);
