@@ -480,7 +480,9 @@ function coachHtml() {
   const db = lastRun ? debriefFor(lastRun, true) : null;
   if (db) {
     n.headline = db.verdict;
-    n.lines = [...db.short.map((x) => esc(x.short)), ...n.lines.filter((l) => /^On repeat|^<b>(Tomorrow|Today)/.test(l))];
+    // Only flag tomorrow when it needs something from you tonight (a long run, race or hard session)
+    const tmr = dayFor(addDays(today(), 1)); const prep = tmr && (['long', 'race', 'quality'].includes(tmr.kind) || rehearsalDates().has(tmr.date));
+    n.lines = [...db.short.map((x) => esc(x.short)), ...n.lines.filter((l) => /^On repeat/.test(l) || (prep && /^<b>Tomorrow/.test(l)))];
     n.debrief = lastRun; n.lesson = null; // explainers belong before the run, not after
   }
   { const mon = mondayOf(today()); const now = S.predHist[mon], then = S.predHist[addDays(mon, -28)];
