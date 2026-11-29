@@ -36,8 +36,9 @@ function callout(c, P) {
   const str = off('str');
   if (str && str.n >= 2) return pk('str', 'str', { n: str.n });
   if (yd?.strength && !c.sDone[y]) return pk('sy', 'sy');
-  if (c.drinks[y] >= 2) return pk('dr', 'dr');
-  if (c.drinks[y] === 1) return pk('dr1', 'dr1');
+  // Drinks are logged the next morning: today's entry is last night
+  if (c.drinks[c.t] >= 2) return pk('dr', 'dr');
+  if (c.drinks[c.t] === 1) return pk('dr1', 'dr1');
   if (c.hour >= 10 && c.weights[c.t] == null) return pk('wt', 'wt');
   const pli = off('pli');
   if (pli) return pk('pli', 'pli', { n: pli.n, of: pli.of, mob: c.mobName || 'Mobility' });

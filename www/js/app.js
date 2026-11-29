@@ -390,14 +390,15 @@ function checkinText(mon) {
   const L = [];
   L.push(`MARATHON COACH CHECK-IN · Week ${w.week}/${S.plan.weeks.length} (${w.phase}${w.cutback ? ', cutback' : ''}${S.busy[mon] ? ', BUSY WEEK' : ''}) · ${fmtDate(mon, { day: 'numeric', month: 'short' })}–${fmtDate(sun, { day: 'numeric', month: 'short' })}`);
   L.push(`Goal: ${raceName()} ${S.settings.goal} on ${S.settings.raceDate}. Planned ${plannedKm(w)} km, done ${actualKm(w)} km.`);
+  L.push('(Drinks are logged the morning after; they are shown against the night they were drunk.)');
   L.push('');
   weekDays(w).forEach((d, i) => {
     const runs = S.activities.filter((a) => a.date === d.date && a.type === 'run');
     const plan = d.km ? `${d.title} ${d.km} km` : d.title;
     const did = runs.length ? runs.map(fmtRun).join(' + ') : (d.km && d.date <= today() ? 'MISSED' : '');
     const st = d.strength ? ` | ${d.kind === 'strength' ? 'Done' : 'Strength: ' + d.strength.title} ${S.sDone[d.date] || strengthOnDate(S.activities, d.date) ? '✓' : (d.date <= today() ? '✗' : '')}` : '';
-    const nb = S.niggles[d.date]; const dr = S.drinks[d.date];
-    L.push(`${DAY_NAMES[i]}: ${plan}${did ? ' → ' + did : ''}${st}${nb && nb.pain ? ` | Pain ${nb.pain}/10 ${nb.area}` : ''}${dr != null ? ` | Drinks: ${dr === 0 ? 'none' : dr === 1 ? '1–2' : '3+'}` : ''}${S.mobility[d.date] ? ` | ${mobName()} ✓` : ''}`);
+    const nb = S.niggles[d.date]; const dr = S.drinks[addDays(d.date, 1)]; // logged the next morning
+    L.push(`${DAY_NAMES[i]}: ${plan}${did ? ' → ' + did : ''}${st}${nb && nb.pain ? ` | Pain ${nb.pain}/10 ${nb.area}` : ''}${dr != null ? ` | Drinks that night: ${dr === 0 ? 'none' : dr === 1 ? '1–2' : '3+'}` : ''}${S.mobility[d.date] ? ` | ${mobName()} ✓` : ''}`);
   });
   const extra = S.activities.filter((a) => a.date >= mon && a.date <= sun && a.type !== 'run');
   if (extra.length) L.push(`Other activities: ${extra.map((a) => `${a.date.slice(5)} ${a.name || a.type}`).join(', ')}`);
@@ -669,7 +670,7 @@ function readinessSheet(t, d, r) {
   if (h?.status && /low|poor|unbalanced/i.test(h.status)) lines.push(`Garmin rates your HRV <b>${esc(String(h.status).toLowerCase())}</b>.`);
   if (sl?.score != null && sl.score < 60) lines.push(`<b>Sleep score ${sl.score}</b>${sl.hours ? ` (${sl.hours} h)` : ''}. Under 60 is a rough night.`);
   const y = addDays(t, -1);
-  if (S.drinks[y] >= 1 || S.drinks[t] >= 1) lines.push(`You logged drinks${S.drinks[t] >= 1 ? ' last night' : ' yesterday'}. Alcohol is one of the most reliable ways to flatten HRV.`);
+  if (S.drinks[t] >= 1) lines.push(`You had drinks last night. Alcohol is one of the most reliable ways to flatten HRV.`);
   const hard = d && (['quality', 'mp', 'long'].includes(d.kind) || /hill/i.test(d.title || ''));
   const what = !d ? '' : d.kind === 'rest' ? 'It\'s a rest day anyway, so you\'re on the right track. Sleep early.'
     : hard && !d.overridden ? 'Today\'s session is a hard one. Swap it for an easy run and move the hard work later in the week if you bounce back.'
@@ -682,6 +683,17 @@ function readinessSheet(t, d, r) {
     ${hard && !d.overridden ? '<button class="btn" id="rdSwap">Make today easy</button>' : ''}<button class="btn ghost" id="close">Got it</button>`, () => {
     $('#close').addEventListener('click', () => $('#sheet').classList.add('hidden'));
     $('#rdSwap')?.addEventListener('click', () => { $('#sheet').classList.add('hidden'); $('#swapEasy')?.click() || (S.overrides[t] = { kind: 'easy', title: 'Easy run (recovery swap)', km: round1((d.km || 8) * 0.7), pace: 'easy', paceText: paceLabel(planPaces(), 'easy'), detail: 'Swapped for recovery. Move the hard session later in the week if you feel good.', strength: d.strength }, save(), render(), toast('Today switched to easy')); });
+  });
+}
+function morningLogSheet(t) {
+  const tw = S.weights[t], tn = S.niggles[t] || {}, td = S.drinks[t];
+  sheet(`<div class="sh-h">Morning log</div><div class="small muted">Tap anything to change it.</div>
+    <div class="rs-list" style="margin-top:12px">
+      <button class="rs-row" data-ml="w" style="--c:var(--blue)"><span class="rs-ic">${icon('scale', 18)}</span><span class="rs-t"><b>Weight</b><span>${tw != null ? tw.toFixed(1) + ' kg' : 'Not logged'}</span></span>${icon('chevron-right', 16)}</button>
+      <button class="rs-row" data-ml="b" style="--c:var(--blue)"><span class="rs-ic">${icon('heart-pulse', 18)}</span><span class="rs-t"><b>Body</b><span>${tn.pain ? `${esc(tn.area)} ${tn.pain}/10` : 'All good'}</span></span>${icon('chevron-right', 16)}</button>
+      <button class="rs-row" data-ml="d" style="--c:var(--blue)"><span class="rs-ic">${icon('wine', 18)}</span><span class="rs-t"><b>Drinks last night</b><span>${td === 0 ? 'None' : td === 1 ? '1–2' : td >= 2 ? '3+' : 'Not logged'}</span></span>${icon('chevron-right', 16)}</button>
+    </div>`, () => {
+    document.querySelectorAll('[data-ml]').forEach((b) => b.addEventListener('click', () => { const k = b.dataset.ml; $('#sheet').classList.add('hidden'); if (k === 'w') weightSheet(); if (k === 'b') bodySheet(); if (k === 'd') drinksSheet(); }));
   });
 }
 function ringSheet(t, d) {
@@ -701,9 +713,9 @@ function ringSheet(t, d) {
     <div class="rs-list">${rows.map((r, i) => `<button class="rs-row ${parts[i].ok ? 'ok' : ''}" data-rs="${r.act}" style="--c:${parts[i].c}"><span class="rs-ic">${icon(parts[i].ok ? 'check' : r.ic, 18)}</span><span class="rs-t"><b>${r.k}</b><span>${esc(r.sub)}</span></span>${parts[i].ok ? '' : icon('chevron-right', 16)}</button>`).join('')}</div>`, () => {
     document.querySelectorAll('[data-rs]').forEach((b) => b.addEventListener('click', () => {
       const a = b.dataset.rs; $('#sheet').classList.add('hidden');
-      if (b.classList.contains('ok') && a !== 'pli') return;
+      if (b.classList.contains('ok') && a === 'session') return;
       if (a === 'session') { if (d?.strength && !S.sDone[t] && d.kind === 'strength') startWorkout(t); else openDay(t); }
-      if (a === 'checkin') { if (S.weights[t] == null) weightSheet(); else if (S.niggles[t] == null) bodySheet(); else drinksSheet(); }
+      if (a === 'checkin') { if (S.weights[t] == null) weightSheet(); else if (S.niggles[t] == null) bodySheet(); else if (S.drinks[t] == null) drinksSheet(); else morningLogSheet(t); }
       if (a === 'pli') { if (S.mobility[t]) { delete S.mobility[t]; save(); render(); } else pliDone(t); }
     }));
   });
@@ -879,9 +891,7 @@ function renderToday() {
   // Morning check-in
   const tw = S.weights[t], tn = S.niggles[t], td = S.drinks[t];
   const an = activeNiggle();
-  if (tw != null && tn != null && td != null) html += `<div class="ci-done"><span class="tst-ic">${icon('check', 15)}</span><span class="ci-done-t"><b>Checked in</b><span>
-      <button id="ciW">${tw.toFixed(1)} kg</button> · <button id="ciB">${tn.pain ? `${esc(tn.area.split(' ')[0])} ${tn.pain}/10` : 'Body good'}</button> · <button id="ciD">${td === 0 ? 'No drinks' : td === 1 ? '1–2 drinks' : '3+ drinks'}</button></span></span></div>`;
-  else html += `<h2>Morning check-in</h2><div class="checkin">
+  if (!(tw != null && tn != null && td != null)) html += `<h2>Morning check-in</h2><div class="checkin">
     <button class="ci ${tw != null ? 'ok' : ''}" id="ciW">${icon('scale', 20)}<span class="ci-k">Weight</span><b>${tw != null ? tw.toFixed(1) : 'Log'}</b></button>
     <button class="ci ${tn != null ? (tn.pain >= 4 ? 'bad' : 'ok') : ''}" id="ciB">${icon('heart-pulse', 20)}<span class="ci-k">Body</span><b>${tn == null ? 'Check' : tn.pain ? `${esc(tn.area.split(' ')[0])} ${tn.pain}` : 'Good'}</b></button>
     <button class="ci ${td != null ? 'ok' : ''}" id="ciD">${icon('wine', 20)}<span class="ci-k">Drinks</span><b>${td == null ? 'Log' : td === 0 ? 'None' : td === 1 ? '1–2' : '3+'}</b></button>
