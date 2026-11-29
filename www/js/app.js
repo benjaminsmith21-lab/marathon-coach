@@ -36,6 +36,7 @@ const S = {
   exNotes: store.get('exNotes', {}),
   times: store.get('exTimes', {}),
   fueled: store.get('fueled', {}),
+  prehabDone: store.get('prehabDone', {}),
   sDone: store.get('sDone', {}),
   busy: store.get('busy', {}),
   milestones: store.get('milestones', {}),
@@ -69,7 +70,7 @@ async function doPush(manual) {
 const save = () => {
   schedulePush();
   store.set('settings', S.settings); store.set('activities', S.activities); store.set('recovery', S.recovery);
-  store.set('plan', S.plan); store.set('overrides', S.overrides); store.set('lastSync', S.lastSync); store.set('niggles', S.niggles); store.set('weights', S.weights); store.set('loads', S.loads); store.set('loadLog', S.loadLog); store.set('exNotes', S.exNotes); store.set('exTimes', S.times); store.set('fueled', S.fueled); store.set('sDone', S.sDone); store.set('busy', S.busy); store.set('drinks', S.drinks); store.set('hrvHist', S.hrvHist); store.set('vo2Hist', S.vo2Hist); store.set('pauses', S.pauses); store.set('predHist', S.predHist); store.set('exHist', S.exHist); store.set('raceKit', S.raceKit); store.set('pbs', S.pbs); store.set('sleepHist', S.sleepHist); store.set('mobility', S.mobility);
+  store.set('plan', S.plan); store.set('overrides', S.overrides); store.set('lastSync', S.lastSync); store.set('niggles', S.niggles); store.set('weights', S.weights); store.set('loads', S.loads); store.set('loadLog', S.loadLog); store.set('exNotes', S.exNotes); store.set('exTimes', S.times); store.set('fueled', S.fueled); store.set('prehabDone', S.prehabDone); store.set('sDone', S.sDone); store.set('busy', S.busy); store.set('drinks', S.drinks); store.set('hrvHist', S.hrvHist); store.set('vo2Hist', S.vo2Hist); store.set('pauses', S.pauses); store.set('predHist', S.predHist); store.set('exHist', S.exHist); store.set('raceKit', S.raceKit); store.set('pbs', S.pbs); store.set('sleepHist', S.sleepHist); store.set('mobility', S.mobility);
 };
 const $ = (sel, el = document) => el.querySelector(sel);
 const view = $('#view');
@@ -290,7 +291,6 @@ function strengthHtml(st0, prehab, niggleNote, date, hideTitle = false) {
   const st = st0 && st0.type ? { type: st0.type, ...(strengthSession(st0.type, kbList(), S.loads, equip(), { phaseWeek: st0.phaseWeek }) || st0) } : st0;
   if (st) h += `<div class="strength">${warmupHtml(strengthWarmup(st))}</div>`;
   if (st) h += `<div class="strength">${hideTitle ? '' : `<div class="st">${esc(st.title)}${st.mins ? ` <span class="muted small">· ~${st.mins} min</span>` : ''}</div>${whyHtml(st.type)}`}${early && !isLegFree(st.type) ? '<div class="note">First 2 weeks: do 2 sets of each leg exercise, not the full number. Soreness from new leg work wrecks the next run.</div>' : ''}${exRows(st.ex, true)}${date ? `<button class="btn ${S.sDone[date] ? '' : 'sec'}" data-sdone="${date}">${S.sDone[date] ? 'Strength done ✓' : 'Mark strength done'}</button>` : ''}</div>`;
-  if (prehab) h += `<div class="strength"><div class="st">${PREHAB.title}</div><div class="small muted">After the run or in the evening.</div>${exRows(PREHAB.ex)}</div>`;
   if (niggleNote) h += `<div class="note">${esc(niggleNote)}</div>`;
   return h;
 }
@@ -881,13 +881,17 @@ function renderToday() {
       </div>
       ${(() => { const f = fuelPlan(d, latestWeight()); if (!f) return ''; const after = runDone || strDone; if (after && S.fueled[t]) return ''; return `<div class="p-fuel">${icon('utensils', 15)}<button class="p-fuel-t" id="fuelBtn"><b>${after ? 'Refuel' : 'Fuel'}</b> ${esc(f.short[after ? 1 : 0])}</button>${after ? `<button class="p-fuel-ok" id="ateBtn">${icon('check', 15)} Eaten</button>` : icon('chevron-right', 15)}</div>`; })()}
       ${d.strength && d.kind !== 'strength' && !allDone ? `<p class="p-sub2">${icon('dumbbell', 14)} Plus ${esc(d.strength.title)}</p>` : ''}
-      ${d.prehab && !allDone ? `<details class="p-more"><summary>${icon('plus', 15)} Runner prehab · 8 min</summary>${exRows(PREHAB.ex)}</details>` : ''}
     </section>`;
     if (r && r.level !== 'green' && isHard && !d.overridden) {
       html += `<div class="line-item"><div><b>${r.level === 'red' ? 'Recovery is poor' : 'Recovery is down'}</b><div class="small muted">${esc(r.reasons.join(' · '))}</div></div><button class="btn ghost" id="swapEasy">Make it easy</button></div>`;
     }
   }
   html += celebrateHtml;
+  if (d?.prehab && d.km && kmOnDate(S.activities, t) >= d.km * 0.6 && !S.prehabDone?.[t]) {
+    html += `<div class="card prehab"><div class="row between"><div><div class="rw-k">${icon('sparkles', 13)} Coach</div><b>Runner prehab · 8 min</b></div><button class="btn ghost sm" id="phDone">Done</button></div>
+      <p class="ph-why">That run put about ${(() => { const rs = S.activities.filter((a) => a.date === t && a.type === 'run'); const st = rs.reduce((n, a) => n + (a.cad && a.sec ? a.cad * a.sec / 60 : a.km * 1000), 0); return (Math.round(st / 100) * 100).toLocaleString(); })()} steps through your calves, hips and feet. Eight minutes now, while they're warm, builds the strength that keeps Achilles and shin niggles from showing up at 30 km. Cheapest injury insurance you'll buy.</p>
+      <details class="p-more"><summary>${icon('list', 15)} The ${PREHAB.ex.length} exercises</summary>${exRows(PREHAB.ex)}</details></div>`;
+  }
   // Race week
   { const rw = raceWeekRace(t); if (rw) { const dd = daysBetween(t, rw.date); const plan = racePlan(rw, {}); const kd = Object.values(S.raceKit[rw.date] || {}).filter(Boolean).length;
     html += `<button class="rw-card" id="rwOpen"><div><div class="rw-k">${dd === 0 ? 'Race day' : 'Race week'}</div><b>${esc(rw.name)}${dd === 0 ? '' : dd === 1 ? ' tomorrow' : ` in ${dd} days`}</b><span>Pacing · fuel · race morning · kit ${kd}/${plan.kit.length}</span></div>${icon('chevron-right', 18)}</button>`; S._rw = rw; } }
@@ -950,6 +954,7 @@ function renderToday() {
   $('#wuBtn')?.addEventListener('click', () => warmupSheet(runWarmup(d)));
   $('#startWo')?.addEventListener('click', () => startWorkout(t));
   $('#backBtn')?.addEventListener('click', endPause);
+  $('#phDone')?.addEventListener('click', () => { (S.prehabDone ||= {})[t] = true; save(); toast({ t: 'Prehab done', s: 'Legs looked after' }); render(); });
   { const sw = $('#wkSwipe'); if (sw) sw.addEventListener('scroll', () => { const n = Math.round(sw.scrollLeft / sw.clientWidth); $('#wkTitle').textContent = n ? 'Next week' : 'This week'; document.querySelectorAll('.wk-dots i').forEach((d, k) => d.classList.toggle('on', k === n)); }, { passive: true }); }
   $('#rwOpen')?.addEventListener('click', () => racePlanSheet(S._rw));
   $('#gapYes')?.addEventListener('click', () => { const g = S._gap; S.pauses.push({ from: g.from, to: g.to, reason: 'away' }); save(); render(); if (store.get('intervalsKey')) doPush(false); toast({ t: 'Got it', s: 'The next couple of weeks ease you back in', ic: 'play' }); });

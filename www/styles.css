@@ -523,3 +523,6 @@ details.adjust.watch { margin-top: 10px; border-top: 0; padding-top: 0; }
 .wk-swipe { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; -webkit-overflow-scrolling: touch; } .wk-swipe::-webkit-scrollbar { display: none; }
 .wk-pane { flex: 0 0 100%; scroll-snap-align: start; min-width: 0; }
 .rs-row.pick .pk-day { display: flex; flex-direction: column; align-items: center; width: 40px; flex: none; border-right: 3px solid var(--c); padding-right: 10px; } .pk-day span { font-size: 12px; color: var(--muted); }
+.card.prehab { margin-top: 14px; } .card.prehab .rw-k { color: var(--muted); display: flex; gap: 6px; align-items: center; margin-bottom: 4px; }
+.ph-why { font-size: 14px; color: var(--soft); line-height: 1.45; margin: 8px 0 4px; }
+.btn.sm { width: auto; margin: 0; padding: 8px 14px; font-size: 14px; }
