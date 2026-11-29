@@ -39,7 +39,60 @@ export function normGarminActivity(a) {
     gain: Math.round(a.elevationGain ?? a.totalElevationGainInMeters ?? 0) || null,
     maxHr: Math.round(a.maxHR ?? a.maxHeartRateInBeatsPerMinute ?? 0) || null,
     race: (a.eventType?.typeKey ?? a.eventTypeDTO?.typeKey) === 'race' || undefined,
+    // Richer summary fields for the run debrief (all optional)
+    ...pick({
+      elapsed: num(a.elapsedDuration), moving: num(a.movingDuration), loss: num(a.elevationLoss),
+      tmin: num(a.minTemperature, 1), tmax: num(a.maxTemperature, 1),
+      te: num(a.aerobicTrainingEffect, 1), tean: num(a.anaerobicTrainingEffect, 1), teLabel: a.trainingEffectLabel || null, load: num(a.activityTrainingLoad),
+      stride: num(a.avgStrideLength), gct: num(a.avgGroundContactTime), vo: num(a.avgVerticalOscillation, 1),
+      fast1k: num(a.fastestSplit_1000), start: a.startTimeLocal ? String(a.startTimeLocal).slice(11, 16) : null,
+      zones: [1, 2, 3, 4, 5].some((z) => a[`hrTimeInZone_${z}`] != null) ? [1, 2, 3, 4, 5].map((z) => Math.round(a[`hrTimeInZone_${z}`] || 0)) : null,
+    }),
   };
+}
+function num(v, dp = 0) { if (v == null || v === '' || isNaN(+v)) return null; const f = 10 ** dp; return Math.round(+v * f) / f; }
+function pick(o) { return Object.fromEntries(Object.entries(o).filter(([, v]) => v != null && v !== 0)); }
+
+// ---------- Per-km splits for the debrief ----------
+// Tries the full time series first (true 1 km splits even when laps follow workout steps), then laps.
+export async function fetchRunDetail(gid) {
+  const id = String(gid).replace(/^g/, '');
+  try {
+    const j = await gget(`/activity-service/activity/${id}/details`, { maxChartSize: 3000 });
+    const sp = splitsFromDetails(j); if (sp && sp.length >= 2) return { src: 'series', splits: sp };
+  } catch (e) { /* fall through to laps */ }
+  const j = await gget(`/activity-service/activity/${id}/splits`);
+  const laps = (j?.lapDTOs || firstArray(j)).filter((l) => l && l.distance > 50);
+  if (!laps.length) return null;
+  return { src: 'laps', splits: laps.map((l) => ({ d: Math.round(l.distance) / 1000, sec: Math.round(l.movingDuration || l.duration || 0), hr: num(l.averageHR), gain: num(l.elevationGain) || 0, loss: num(l.elevationLoss) || 0, cad: num(l.averageRunCadence), gap: l.avgGradeAdjustedSpeed ? Math.round(1000 / l.avgGradeAdjustedSpeed) : null })).filter((x) => x.sec > 0) };
+}
+export function splitsFromDetails(j) {
+  const desc = j?.metricDescriptors; const rows = j?.activityDetailMetrics;
+  if (!Array.isArray(desc) || !Array.isArray(rows) || rows.length < 20) return null;
+  const ix = Object.fromEntries(desc.map((m) => [m.key, m.metricsIndex]));
+  const g = (r, k) => (ix[k] == null ? null : r.metrics[ix[k]]);
+  const tKey = ix.sumMovingDuration != null ? 'sumMovingDuration' : ix.sumDuration != null ? 'sumDuration' : 'sumElapsedDuration';
+  if (ix.sumDistance == null || ix[tKey] == null) return null;
+  const out = []; let cur = null, lastEl = null, lastD = 0, lastT = 0;
+  const open = (d, t) => ({ d0: d, t0: t, hr: [], cad: [], gas: [], gain: 0, loss: 0 });
+  rows.forEach((r) => {
+    const d = g(r, 'sumDistance'), t = g(r, tKey); if (d == null || t == null) return;
+    if (!cur) cur = open(d, t);
+    const hr = g(r, 'directHeartRate'); if (hr) cur.hr.push(hr);
+    let cad = g(r, 'directDoubleCadence') ?? g(r, 'directRunCadence'); if (cad && cad < 120) cad *= 2; if (cad) cur.cad.push(cad);
+    const gas = g(r, 'directGradeAdjustedSpeed'); if (gas > 0.5) cur.gas.push(gas);
+    const el = g(r, 'directElevation');
+    if (el != null) { if (lastEl != null) { const de = el - lastEl; if (Math.abs(de) >= 0.4) { if (de > 0) cur.gain += de; else cur.loss -= de; lastEl = el; } } else lastEl = el; }
+    lastD = d; lastT = t;
+    if (d - cur.d0 >= 1000) { out.push(close(cur, d, t)); cur = open(d, t); }
+  });
+  if (cur && lastD - cur.d0 >= 300) out.push(close(cur, lastD, lastT));
+  return out;
+  function close(c, d, t) {
+    const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
+    const gas = avg(c.gas);
+    return { d: Math.round(d - c.d0) / 1000, sec: Math.round(t - c.t0), hr: c.hr.length ? Math.round(avg(c.hr)) : null, cad: c.cad.length ? Math.round(avg(c.cad)) : null, gain: Math.round(c.gain), loss: Math.round(c.loss), gap: gas ? Math.round(1000 / gas) : null };
+  }
 }
 export function normStravaActivity(a) {
   const typeStr = a.sport_type || a.type;
