@@ -43,12 +43,15 @@ export function niggleAlert(ctx) {
     const days = logs.length, span = daysBetween(logs[0].d, logs[logs.length - 1].d), last = logs[logs.length - 1];
     const rising = days >= 2 && last.p >= logs[0].p + 2;
     const stillThere = daysBetween(last.d, t) <= 7;
-    if (!stillThere || !(days >= 3 || span >= 14 || rising)) continue;
+    // Not just "logged 3 times": it has to have hung around. Real pain (3+/10) across 10+ days, any pain across 14+ days,
+    // getting worse, or one bad day (5+/10). Mild one-offs don't trigger it.
+    const real = logs.filter((x) => x.p >= 3), realSpan = real.length >= 2 ? daysBetween(real[0].d, real[real.length - 1].d) : 0;
+    if (!stillThere || !(realSpan >= 10 || span >= 14 || rising || last.p >= 5)) continue;
     const key = `physio:${area}`;
     if (seen[key] && daysBetween(seen[key], t) < 14) return null; // "Booked it" snoozes for 2 weeks
     const a = area.toLowerCase();
     return { key, level: rising || last.p >= 5 ? 3 : 2, title: `Get your ${a} looked at`,
-      body: `It's come up on ${days} day${days > 1 ? 's' : ''} over the last ${Math.max(span, 1) + 1} days${rising ? `, and it's getting worse (${logs[0].p} → ${last.p}/10)` : ''}. A niggle that keeps coming back usually has a cause that rest alone won't fix. Book a physio before it becomes the thing that ends your build.`,
+      body: `It's been coming back for ${span + 1} days (logged ${days} time${days > 1 ? 's' : ''})${rising ? `, and it's getting worse (${logs[0].p} → ${last.p}/10)` : ''}. A niggle that keeps coming back usually has a cause that rest alone won't fix. Book a physio before it becomes the thing that ends your build.`,
       why: `See a physio first: they can work out what's actually going on, check how you run and give you a rehab plan, and they'll tell you if it's something more serious. A myotherapist is good for tight, overworked muscles, but they don't diagnose. If the physio says it's muscular, a myo is a good next step. Go sooner, or see a GP, if there's swelling, pain at night, pain that changes how you walk, or you can't put weight on it. Getting it checked early is common sense in sports medicine: small problems are quicker to fix than full injuries.`,
       src: 'Clinical practice guidance; not based on a single study.', action: { id: 'booked', label: 'Booked it' } };
   }
