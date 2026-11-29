@@ -62,7 +62,7 @@ export function fuelPlan(d, weightKg = 100, opts = {}) {
       ],
     };
   }
-  if (['quality', 'mp'].includes(k) || /hill/i.test(d.title || '')) return {
+  if (['quality', 'mp'].includes(k) || /hill repeats|\bhills\b/i.test(d.title || '')) return {
     title: 'Fuel for a hard session', short: ['Banana + coffee 30–60 min out.', 'Protein + carbs within the hour.'],
     rows: [
       ['Before', '30–60 min before', 'Your coffee and something small: a banana, or a slice of toast with honey (25–30 g of carbs).', 'Hard efforts burn carbohydrate fast. A little fuel lets you hit the session properly; running hard on empty feels harder and recovers worse.'],

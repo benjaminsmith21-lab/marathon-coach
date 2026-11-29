@@ -127,8 +127,8 @@ export function coachNote(A) {
   if (next) {
     const k = next.kind; const nextWhen = next === d ? 'Today' : 'Tomorrow';
     let c = '';
-    concepts.push(/hill/i.test(next.title) ? 'hills' : k === 'long' ? 'fuel' : k === 'mp' ? 'mp' : k === 'rest' ? 'rest' : (k === 'strength' || next.strength) ? 'strength' : 'easy');
-    if (/hill/i.test(next.title)) c = pick(seed('n'), ['walk every downhill, even when the group runs them.', 'same effort on the last climb as the first.', 'count your climbs and match the number next week.']);
+    concepts.push(/hill repeats|\bhills\b/i.test(next.title) ? 'hills' : k === 'long' ? 'fuel' : k === 'mp' ? 'mp' : k === 'rest' ? 'rest' : (k === 'strength' || next.strength) ? 'strength' : 'easy');
+    if (/hill repeats|\bhills\b/i.test(next.title)) c = pick(seed('n'), ['walk every downhill, even when the group runs them.', 'same effort on the last climb as the first.', 'count your climbs and match the number next week.']);
     else if (k === 'long') c = pick(seed('n'), ['first 3 km slower than feels right. Gel at 40 minutes.', 'practise race fuel: a gel every 35–40 minutes.', `keep HR under ${A.hr.long} for the first hour, no matter the pace.`]);
     else if (k === 'easy') c = pick(seed('n'), [`keep it under ${A.hr.easy} the whole way. Walk if you must.`, 'start 30 s/km slower than you want to.', 'finish feeling like you could do it again.']);
     else if (k === 'mp') c = pick(seed('n'), [`lock onto ${A.mpPace}/km. Not faster.`, 'race pace should feel controlled. If it doesn\'t, back off.']);

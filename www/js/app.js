@@ -466,7 +466,7 @@ function sessionLabel(d) {
   if (d.kind === 'race') return 'Race';
   if (d.kind === 'long') return /trail/i.test(d.title) ? 'Trail long run' : 'Long run';
   if (d.kind === 'easy') return /club/i.test(d.title) || S.settings.club?.name && d.title.includes(S.settings.club.name) ? 'Club run' : 'Easy run';
-  if (/hill/i.test(d.title)) return 'Hill session';
+  if (/hill repeats|\bhills\b/i.test(d.title)) return 'Hill session';
   if (['quality', 'mp'].includes(d.kind)) return 'Run session';
   if (d.kind === 'strength' || d.strength) return isLegFree(d.strength?.type) ? 'Upper body workout' : 'Strength workout';
   return 'Rest day';
@@ -531,7 +531,7 @@ function newMilestones() {
 // ---------- Sheets (bottom drawers) ----------
 function runCoach(d, date) {
   if (!d?.km) return null;
-  const cat = (x) => !x ? 'easy' : /hill/i.test(x.title) ? 'hills' : x.kind === 'long' || x.kind === 'race' ? 'long' : ['quality', 'mp'].includes(x.kind) ? 'quality' : 'easy';
+  const cat = (x) => !x ? 'easy' : /hill repeats|\bhills\b/i.test(x.title) ? 'hills' : x.kind === 'long' || x.kind === 'race' ? 'long' : ['quality', 'mp'].includes(x.kind) ? 'quality' : 'easy';
   const mine = cat(d);
   const label = { long: 'long run', hills: 'hill session', quality: 'hard session', easy: 'easy run' }[mine];
   const runs = S.activities.filter((a) => a.type === 'run' && a.date < date && a.date <= today() && a.km >= 3).sort((a, b) => b.date.localeCompare(a.date));
@@ -671,7 +671,7 @@ function readinessSheet(t, d, r) {
   if (sl?.score != null && sl.score < 60) lines.push(`<b>Sleep score ${sl.score}</b>${sl.hours ? ` (${sl.hours} h)` : ''}. Under 60 is a rough night.`);
   const y = addDays(t, -1);
   if (S.drinks[t] >= 1) lines.push(`You had drinks last night. Alcohol is one of the most reliable ways to flatten HRV.`);
-  const hard = d && (['quality', 'mp', 'long'].includes(d.kind) || /hill/i.test(d.title || ''));
+  const hard = d && (['quality', 'mp', 'long'].includes(d.kind) || /hill repeats|\bhills\b/i.test(d.title || ''));
   const what = !d ? '' : d.kind === 'rest' ? 'It\'s a rest day anyway, so you\'re on the right track. Sleep early.'
     : hard && !d.overridden ? 'Today\'s session is a hard one. Swap it for an easy run and move the hard work later in the week if you bounce back.'
     : d.km ? 'Keep today\'s run truly easy: heart rate well under your cap, walk the hills if you need to.'
@@ -821,7 +821,7 @@ function coachLine(d) {
   if (d.kind === 'race') return /^B RACE/.test(d.title) ? `${d.title.replace(/^B RACE: /, '')}. Run it as training.` : 'Race day. Start slow, finish proud.';
   if (d.kind === 'rest') return 'Rest day. Recovery is training too.';
   if (d.kind === 'strength') return isLegFree(d.strength?.type) ? 'Upper body day. Build the frame.' : 'Strength day. Strong legs run longer.';
-  if (/hill/i.test(d.title)) return 'Hill day. Push up, walk down.';
+  if (/hill repeats|\bhills\b/i.test(d.title)) return 'Hill day. Push up, walk down.';
   if (d.kind === 'long') return /MP|race-pace finish/.test(d.title) ? `Long ${km} with a race-pace finish.` : /Trail/.test(d.title) ? `Trail long run. ${km} km of hills.` : `Long ${km} today. Slow is the point.`;
   if (d.kind === 'mp') return 'Practise race pace today.';
   if (d.kind === 'quality') return /Threshold|Tempo/.test(d.title) ? 'Threshold day. Comfortably hard.' : /Interval/.test(d.title) ? 'Intervals. Quick and controlled.' : 'Quality session today.';
@@ -915,13 +915,15 @@ function renderToday() {
   // (weekly check-in now lives at the top of Progress on Sundays and Mondays)
   if (w) {
     const pk = plannedKm(w), ak = actualKm(w);
-    html += `<h2>This week</h2><div class="week7">`;
-    weekDays(w).forEach((x, i) => {
-      const ok = x.date <= t && sessionDone(x, x.date) && x.kind !== 'rest';
-      const missed = x.date < t && !ok && x.kind !== 'rest';
-      html += `<button class="d7 ${x.date === t ? 'today' : ''} ${ok ? 'ok' : ''} ${missed ? 'miss' : ''}" data-day="${x.date}"><span class="n">${DAY_NAMES[i][0]}</span><span class="bub k-${x.kind}-soft">${ok ? icon('check', 16) : x.km ? Math.round(x.km) : x.strength ? icon('dumbbell', 15) : ''}</span></button>`;
-    });
-    html += `</div><div class="vol"><div class="prog"><i style="width:${Math.min(100, (ak / (pk || 1)) * 100)}%"></i></div><span><b>${ak}</b> / ${pk} km</span></div>`;
+    const stripHtml = (wk) => { let h = `<div class="week7">`; weekDays(wk).forEach((x, i) => {
+        const ok = x.date <= t && sessionDone(x, x.date) && x.kind !== 'rest';
+        const missed = x.date < t && !ok && x.kind !== 'rest';
+        h += `<button class="d7 ${x.date === t ? 'today' : ''} ${ok ? 'ok' : ''} ${missed ? 'miss' : ''}" data-day="${x.date}"><span class="n">${DAY_NAMES[i][0]}</span><span class="bub k-${x.kind}-soft">${ok ? icon('check', 16) : x.km ? Math.round(x.km) : x.strength ? icon('dumbbell', 15) : ''}</span></button>`; });
+      const pk2 = plannedKm(wk), ak2 = actualKm(wk);
+      return h + `</div><div class="vol"><div class="prog"><i style="width:${Math.min(100, (ak2 / (pk2 || 1)) * 100)}%"></i></div><span><b>${ak2}</b> / ${pk2} km</span></div>`; };
+    const nw = weekFor(addDays(w.mon, 7));
+    html += `<div class="wk-head"><h2 id="wkTitle">This week</h2>${nw ? '<div class="wk-dots"><i class="on"></i><i></i></div>' : ''}</div>
+      <div class="wk-swipe" id="wkSwipe"><div class="wk-pane">${stripHtml(w)}</div>${nw ? `<div class="wk-pane">${stripHtml(nw)}</div>` : ''}</div>`;
     const lw = weekFor(addDays(w.mon, -1));
     if (lw && S.activities.length) {
       const ratio = actualKm(lw) / (plannedKm(lw) || 1);
@@ -942,6 +944,7 @@ function renderToday() {
   $('#wuBtn')?.addEventListener('click', () => warmupSheet(runWarmup(d)));
   $('#startWo')?.addEventListener('click', () => startWorkout(t));
   $('#backBtn')?.addEventListener('click', endPause);
+  { const sw = $('#wkSwipe'); if (sw) sw.addEventListener('scroll', () => { const n = Math.round(sw.scrollLeft / sw.clientWidth); $('#wkTitle').textContent = n ? 'Next week' : 'This week'; document.querySelectorAll('.wk-dots i').forEach((d, k) => d.classList.toggle('on', k === n)); }, { passive: true }); }
   $('#rwOpen')?.addEventListener('click', () => racePlanSheet(S._rw));
   $('#gapYes')?.addEventListener('click', () => { const g = S._gap; S.pauses.push({ from: g.from, to: g.to, reason: 'away' }); save(); render(); if (store.get('intervalsKey')) doPush(false); toast({ t: 'Got it', s: 'The next couple of weeks ease you back in', ic: 'play' }); });
   $('#gapNo')?.addEventListener('click', () => { store.set('gapDismissed', S._gap.from); render(); });
@@ -1031,6 +1034,65 @@ function renderPlan() {
   view.querySelectorAll('.week-h').forEach((el) => el.addEventListener('click', () => { const n = +el.dataset.week; S.openWeek = S.openWeek === n ? -1 : n; renderPlan(); }));
 }
 
+// Day picker in the app's own style (replaces the native dropdown)
+function pickDaySheet(date, title, withBlock, onPick) {
+  const w = weekFor(date); const t = today();
+  const days = weekDays(w).filter((x) => x.date !== date && x.date >= t);
+  let block = false;
+  const draw = () => sheet(`<div class="sh-h">${esc(title)}</div>
+    <div class="rs-list" style="margin-top:12px">${days.map((x) => `<button class="rs-row pick" data-pick="${x.date}" style="--c:var(--${x.kind === 'rest' ? 'rest' : x.kind === 'strength' ? 'strength' : x.kind === 'long' ? 'long' : ['quality', 'mp'].includes(x.kind) ? 'quality' : 'easy'})"><span class="pk-day"><b>${fmtDate(x.date, { weekday: 'short' })}</b><span>${fmtDate(x.date, { day: 'numeric' })}</span></span><span class="rs-t"><b>${esc(x.title)}</b><span>${x.km ? x.km + ' km' : ''}${x.km && x.strength ? ' · ' : ''}${x.strength && x.kind !== 'strength' ? 'plus strength' : ''}</span></span>${icon('chevron-right', 16)}</button>`).join('') || '<p class="muted">No days left this week.</p>'}</div>
+    ${withBlock ? `<label class="chk" style="margin-top:12px"><input type="checkbox" id="pkBlock" ${block ? 'checked' : ''}> I can't train on ${fmtDate(date, { weekday: 'long' })} at all</label>` : ''}
+    <button class="btn ghost" id="close" style="margin-top:10px">Cancel</button>`, () => {
+    $('#close').addEventListener('click', () => { $('#sheet').classList.add('hidden'); openDay(date); });
+    $('#pkBlock')?.addEventListener('change', (e) => { block = e.target.checked; });
+    document.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => onPick(b.dataset.pick, block)));
+  });
+  draw();
+}
+// Move the long run within its week and reshuffle around it:
+// the displaced session takes the old long-run day (or is dropped if you can't train then),
+// a hard run the day before the new long run is eased, and leg strength next to it becomes upper body.
+function moveLongRun(from, to, block) {
+  const before = JSON.parse(JSON.stringify(S.overrides));
+  const strip = (x) => { const { date: _d, overridden: _o, phase: _p, busy: _b, ...rest } = x; return rest; };
+  const L = strip(dayFor(from)), T = strip(dayFor(to));
+  const notes = [];
+  const lStr = L.strength; delete L.strength;
+  S.overrides[to] = { ...L };
+  const displacedStr = T.strength || lStr;
+  if (block) {
+    S.overrides[from] = { kind: 'rest', title: 'Rest (unavailable)', km: 0, pace: null, paceText: '', detail: 'You can\'t train today. Nothing scheduled.' };
+    if (T.km) notes.push(`${fmtDate(to, { weekday: 'short' })}'s ${T.kind === 'strength' ? 'session' : 'run'} dropped`);
+  } else {
+    const moved = { ...T }; if (moved.kind === 'strength' || !moved.km) delete moved.strength;
+    S.overrides[from] = T.km ? { ...moved, strength: undefined } : { kind: 'rest', title: 'Rest', km: 0, pace: null, paceText: '', detail: 'Rest day.' };
+    if (T.km) notes.push(`${T.title.replace(/:.*/, '')} → ${fmtDate(from, { weekday: 'short' })}`);
+  }
+  // Re-home any strength that was on the new long-run day (or came with the long run)
+  if (displacedStr) {
+    const w = weekFor(to);
+    const free = weekDays(w).filter((x) => x.date !== to && x.date !== from && x.date >= today() && !x.strength && Math.abs(daysBetween(x.date, to)) > 1 && x.kind !== 'long')
+      .sort((a, b) => Math.abs(daysBetween(b.date, to)) - Math.abs(daysBetween(a.date, to)));
+    const home = free[0];
+    if (home) { const h = strip(dayFor(home.date)); S.overrides[home.date] = { ...h, ...(h.kind === 'rest' ? { kind: 'strength', title: displacedStr.title, detail: '' } : {}), strength: displacedStr }; notes.push(`strength → ${fmtDate(home.date, { weekday: 'short' })}`); }
+    else notes.push('strength dropped this week');
+  }
+  // Day before the new long run: no hard running, no leg strength. Day after: no leg strength.
+  const prev = addDays(to, -1), next = addDays(to, 1);
+  [prev, next].forEach((dt) => {
+    if (weekFor(dt) !== weekFor(to) && !weekFor(dt)) return;
+    const x = dayFor(dt); if (!x || dt < today()) return;
+    const y = strip(x); let changed = false;
+    if (dt === prev && ['quality', 'mp'].includes(y.kind) || (dt === prev && /hill repeats|\bhills\b/i.test(y.title || ''))) {
+      Object.assign(y, { kind: 'easy', title: 'Easy run (long run tomorrow)', km: round1(Math.max(4, (y.km || 6) * 0.8)), pace: 'easy', paceText: paceLabel(planPaces(), 'easy'), detail: 'Eased because the long run moved to tomorrow. Relaxed and conversational.' });
+      changed = true; notes.push(`${fmtDate(dt, { weekday: 'short' })} eased`);
+    }
+    if (y.strength && !isLegFree(y.strength.type)) { y.strength = { type: 'Upper', title: 'Upper body + shoulder' }; if (y.kind === 'strength') y.title = 'Upper body + shoulder'; changed = true; notes.push(`${fmtDate(dt, { weekday: 'short' })} strength → upper body`); }
+    if (changed) S.overrides[dt] = y;
+  });
+  save(); $('#sheet').classList.add('hidden'); render();
+  toast({ t: `Long run moved to ${fmtDate(to, { weekday: 'long' })}`, s: notes.join(' · ') || 'Nothing else needed to change', ic: 'calendar', action: { label: 'Undo', fn: () => { S.overrides = before; save(); render(); } } }, 6000);
+}
 function openDay(date) {
   S._openDay = date;
   const d = dayFor(date); if (!d) return;
@@ -1050,7 +1112,8 @@ function openDay(date) {
     ${acts.length ? `<h2>Logged</h2>${acts.map((a) => `<div class="act-row"><span class="muted">${a.type}</span><span>${esc(a.name || '')}</span><b>${a.km ? a.km + ' km' : fmtDuration(a.sec)}</b></div>`).join('')}` : ''}
     ${(() => { const rr = allRaces().find((r) => r.date === date); return rr ? `<button class="btn" id="rpOpen" style="margin-top:12px">${icon('flag', 16)} Race plan</button>` : ''; })()}
     <details class="adjust"><summary>${icon('sliders-horizontal', 16)} Adjust this day</summary>
-    <select id="swapSel"><option value="">Swap with another day…</option>${others.map((o) => `<option value="${o.date}">${fmtDate(o.date, { weekday: 'short' })}: ${esc(o.title)}${o.km ? ' (' + o.km + ' km)' : ''}</option>`).join('')}</select>
+    ${d.kind === 'long' ? `<button class="btn" id="mvLong" style="margin-top:4px">${icon('calendar', 16)} Move long run to another day</button>` : ''}
+    <button class="btn ghost" id="swapBtn">${icon('arrow-left-right', 16)} Swap with another day</button>
     <div class="btns"><button class="btn ghost" id="mkEasy">Make easy</button><button class="btn ghost" id="mkRest">Make rest</button></div>
     <div class="btns"><button class="btn ghost" id="rmStr">${d.strength ? 'Drop strength' : 'Add strength'}</button><button class="btn ghost" id="reset">Reset day</button></div>
     <button class="btn ghost" id="pauseBtn">${icon('pause', 16)} Sick or away? Pause the plan</button></details>
@@ -1058,11 +1121,11 @@ function openDay(date) {
   const close = () => { $('#sheet').classList.add('hidden'); render(); };
   const strip = (x) => { const { date: _d, overridden: _o, phase: _p, busy: _b, ...rest } = x; if (rest.kind === 'strength') { rest.kind = 'rest'; rest.title = 'Rest'; rest.detail = 'Full rest or a gentle walk.'; } return rest; };
   $('#sheetWo')?.addEventListener('click', () => { $('#sheet').classList.add('hidden'); startWorkout(date); });
-  $('#swapSel').addEventListener('change', (e) => {
-    const other = e.target.value; if (!other) return;
+  $('#swapBtn').addEventListener('click', () => pickDaySheet(date, `Swap ${fmtDate(date, { weekday: 'long' })} with…`, false, (other) => {
     const a = strip(dayFor(date)), b = strip(dayFor(other));
-    S.overrides[date] = b; S.overrides[other] = a; save(); close(); toast('Days swapped');
-  });
+    S.overrides[date] = b; S.overrides[other] = a; save(); $('#sheet').classList.add('hidden'); render(); toast({ t: 'Days swapped', s: `${fmtDate(date, { weekday: 'short' })} ↔ ${fmtDate(other, { weekday: 'short' })}` });
+  }));
+  $('#mvLong')?.addEventListener('click', () => pickDaySheet(date, 'Move the long run to…', true, (to, block) => moveLongRun(date, to, block)));
   $('#mkEasy').addEventListener('click', () => { S.overrides[date] = { ...strip(d), kind: 'easy', title: 'Easy run', km: d.km || 6, pace: 'easy', paceText: paceLabel(p, 'easy'), detail: 'Relaxed, conversational.' }; save(); close(); });
   $('#mkRest').addEventListener('click', () => { S.overrides[date] = { ...strip(d), kind: 'rest', title: 'Rest', km: 0, pace: null, paceText: '', detail: 'Rest day.' }; save(); close(); });
   $('#rpOpen')?.addEventListener('click', () => racePlanSheet(allRaces().find((r) => r.date === date)));
@@ -1263,7 +1326,7 @@ async function doSync(src, log = () => {}, quiet = false) {
 
 // ---------- Settings (short pages) ----------
 const SET_PAGES = [
-  ['races', 'Races', 'Marathon and B races'],
+  ['races', 'Races', 'Main race and B races'],
   ['schedule', 'Schedule', 'Run days, club runs, strength days'],
   ['equipment', 'Equipment', 'Kettlebells'],
   ['fitness', 'Starting fitness', 'Baseline for the plan'],

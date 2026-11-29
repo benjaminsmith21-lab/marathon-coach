@@ -54,7 +54,7 @@ export function unfilteredLine(d, c) {
   let pool = P.easy;
   if (d.kind === 'strength') pool = isLegFree(d.strength?.type) ? P.upper : P.legs;
   else if (d.kind === 'rest') pool = P.rest;
-  else if (/hill/i.test(d.title)) pool = P.hills;
+  else if (/hill repeats|\bhills\b/i.test(d.title)) pool = P.hills;
   else if (d.kind === 'long') pool = P.long;
   else if (['quality', 'mp'].includes(d.kind)) pool = P.quality;
   const l = pick(s + 'p', pool); return { text: l[0], sub: l[1] };
