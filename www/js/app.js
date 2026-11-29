@@ -853,23 +853,29 @@ function renderToday() {
     const runDone = d.km && done >= d.km * 0.6;
     const wu = d.km ? runWarmup(d) : null;
     const strDone = d.strength && S.sDone[t];
-    html += `<section class="poster k-${d.kind}-art">
+    // Everything planned today is done: the hero becomes the result, not the instruction
+    const allDone = (d.km || d.strength) && (!d.km || runDone) && (!d.strength || strDone);
+    const runsToday = S.activities.filter((a) => a.date === t && a.type === 'run');
+    const main = runsToday.sort((a, b) => b.km - a.km)[0];
+    const doneHead = (() => { const pool = d.km ? [`${done} km banked.`, `${done} km. Job done.`, `That's ${done} km in the legs.`] : ['Strength banked.', 'Session done. Frame built.', 'Done. That\'s how it\'s built.']; let h = 0; for (const c of t) h = (h * 31 + c.charCodeAt(0)) | 0; return pool[Math.abs(h) % pool.length]; })();
+    html += `<section class="poster k-${d.kind}-art${allDone ? ' is-done' : ''}">
       <div class="p-top"><span>${dateLine}</span>${ring}</div>
       ${r && r.level !== 'green' ? `<button class="p-ready ${r.level}" id="readyBtn">${icon('heart-pulse', 14)} ${r.level === 'red' ? 'Recovery day' : 'Go easier today'} ${icon('chevron-right', 13)}</button>` : ''}
-      ${(() => { const h = headline(d); return `<h1${h.callout ? ' class="callout"' : ''}>${esc(h.text)}</h1>${h.sub ? `<p class="p-hsub">${esc(h.sub)}</p>` : ''}`; })()}
-      <div class="p-meta"><span class="dot k-${d.kind}"></span><span>${esc(d.title)}</span>${d.km ? `<b>${d.km} km</b>` : ''}${d.paceText ? `<span class="muted">${esc(d.paceText)}</span>` : ''}</div>
-      ${d.detail && !['strength', 'rest'].includes(d.kind) ? `<details class="p-more"><summary>${icon('info', 15)} Details</summary><p>${esc(d.detail)}</p></details>` : ''}
+      ${allDone ? `<h1>${esc(doneHead)}</h1>` : (() => { const h = headline(d); return `<h1${h.callout ? ' class="callout"' : ''}>${esc(h.text)}</h1>${h.sub ? `<p class="p-hsub">${esc(h.sub)}</p>` : ''}`; })()}
+      ${allDone ? `<div class="p-meta done">${icon('check', 16)}<span>${esc(sessionLabel(d))}</span>${d.km ? `<b>${done} km</b>${main?.sec && main?.km ? `<span class="muted">${fmtPaceStr(main.sec / main.km)}/km</span>` : ''}${main?.hr ? `<span class="muted">HR ${main.hr}</span>` : ''}` : ''}${d.km && d.strength ? `<span class="muted">+ strength</span>` : ''}</div>`
+      : `<div class="p-meta"><span class="dot k-${d.kind}"></span><span>${esc(d.title)}</span>${d.km ? `<b>${d.km} km</b>` : ''}${d.paceText ? `<span class="muted">${esc(d.paceText)}</span>` : ''}</div>`}
+      ${d.detail && !allDone && !['strength', 'rest'].includes(d.kind) ? `<details class="p-more"><summary>${icon('info', 15)} Details</summary><p>${esc(d.detail)}</p></details>` : ''}
       ${d.niggleNote ? `<p class="p-warn">${icon('triangle-alert', 15)} ${esc(d.niggleNote)}</p>` : ''}
       ${d.returning ? `<p class="p-sub2">${icon('play', 14)} Easing back in after ${d.returning.off} days off · until ${fmtDate(d.returning.endsOn, { day: 'numeric', month: 'short' })}</p>` : ''}
       <div class="p-actions">${d.paused ? `<button class="btn" id="backBtn">${icon('play', 16)} I'm back</button>` : ''}
         ${d.strength && !strDone ? `<button class="btn" id="startWo">${icon('play', 16)} ${S.wo?.[t] ? 'Resume' : 'Start'} ${d.kind === 'strength' ? 'session' : 'strength'} · ${d.strength.mins || 40} min</button>` : ''}
         ${wu && !runDone ? `<button class="btn ghost" id="wuBtn">${icon('timer', 16)} Warm-up</button>` : ''}
-        ${runDone ? `<span class="donepill">${icon('check', 15)} ${done} km run</span>` : ''}
-        ${strDone ? `<span class="donepill">${icon('check', 15)} Strength done</span>` : ''}
+        ${runDone && !allDone ? `<span class="donepill">${icon('check', 15)} ${done} km run</span>` : ''}
+        ${strDone && !allDone ? `<span class="donepill">${icon('check', 15)} Strength done</span>` : ''}
       </div>
       ${(() => { const f = fuelPlan(d, latestWeight()); if (!f) return ''; const after = runDone || strDone; if (after && S.fueled[t]) return ''; return `<div class="p-fuel">${icon('utensils', 15)}<button class="p-fuel-t" id="fuelBtn"><b>${after ? 'Refuel' : 'Fuel'}</b> ${esc(f.short[after ? 1 : 0])}</button>${after ? `<button class="p-fuel-ok" id="ateBtn">${icon('check', 15)} Eaten</button>` : icon('chevron-right', 15)}</div>`; })()}
-      ${d.strength && d.kind !== 'strength' ? `<p class="p-sub2">${icon('dumbbell', 14)} Plus ${esc(d.strength.title)}</p>` : ''}
-      ${d.prehab ? `<details class="p-more"><summary>${icon('plus', 15)} Runner prehab · 8 min</summary>${exRows(PREHAB.ex)}</details>` : ''}
+      ${d.strength && d.kind !== 'strength' && !allDone ? `<p class="p-sub2">${icon('dumbbell', 14)} Plus ${esc(d.strength.title)}</p>` : ''}
+      ${d.prehab && !allDone ? `<details class="p-more"><summary>${icon('plus', 15)} Runner prehab · 8 min</summary>${exRows(PREHAB.ex)}</details>` : ''}
     </section>`;
     if (r && r.level !== 'green' && isHard && !d.overridden) {
       html += `<div class="line-item"><div><b>${r.level === 'red' ? 'Recovery is poor' : 'Recovery is down'}</b><div class="small muted">${esc(r.reasons.join(' · '))}</div></div><button class="btn ghost" id="swapEasy">Make it easy</button></div>`;
@@ -943,9 +949,9 @@ function renderToday() {
   $('#bkLater')?.addEventListener('click', () => { store.set('bkSnooze', today()); render(); });
   $('#fuelBtn')?.addEventListener('click', () => openFuel(d));
   $('#ateBtn')?.addEventListener('click', () => { S.fueled[t] = true; save(); toast('Nice. Protein in, recovery on.'); render(); });
-  $('#ciW').addEventListener('click', weightSheet);
-  $('#ciB').addEventListener('click', bodySheet);
-  $('#ciD').addEventListener('click', drinksSheet);
+  $('#ciW')?.addEventListener('click', weightSheet);
+  $('#ciB')?.addEventListener('click', bodySheet);
+  $('#ciD')?.addEventListener('click', drinksSheet);
   view.querySelectorAll('[data-checkin2]').forEach((b) => b.addEventListener('click', () => copyCheckin(b.dataset.checkin2)));
   $('#mobDone')?.addEventListener('click', () => pliDone(t));
   $('#rebuild')?.addEventListener('click', () => { buildPlan({ keepHistory: true }); render(); toast('Plan rebuilt from current fitness'); });

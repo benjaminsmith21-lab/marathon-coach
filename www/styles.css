@@ -517,3 +517,5 @@ details.adjust.watch { margin-top: 10px; border-top: 0; padding-top: 0; }
 #updateBar.update span { flex: 1; font-weight: 600; font-size: 14px; }
 #updateBar.update .btn { width: auto; margin: 0; background: #fff; color: var(--act); padding: 9px 14px; font-size: 14px; }
 .celebrate { margin-top: 14px; }
+.p-meta.done { color: var(--done); gap: 10px; } .p-meta.done span:not(.muted) { color: var(--text); } .p-meta.done svg { flex: none; }
+.p-actions:empty { display: none; }
