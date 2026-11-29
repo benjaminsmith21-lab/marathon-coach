@@ -187,7 +187,8 @@ export function generatePlan(settings, fitness, startDate) {
       slots[longDay] = 'L';
       clubDays.forEach(([i, c]) => { slots[+i] = c.type === 'hills' ? 'CH' : 'CE'; });
       let extra = runDays - clubDays.length - 1;
-      for (const i of [1, 3, 5, 0, 2, 4, 6].map((k) => k)) { if (extra <= 0) break; if (slots[i] === 'rest' && i !== longDay) { slots[i] = 'E'; extra--; } }
+      const sdow = settings.oneSession ? (settings.strengthDow || []).map(Number) : [];
+      for (const pass of [0, 1]) for (const i of [1, 3, 5, 0, 2, 4, 6]) { if (extra <= 0) break; if (slots[i] === 'rest' && i !== longDay && (pass || !sdow.includes(i))) { slots[i] = 'E'; extra--; } }
       for (let i = 0; i < 7; i++) days[i] = { slot: slots[i] };
     } else {
       const tpl = TEMPLATES[runDays];
@@ -302,8 +303,15 @@ export function generatePlan(settings, fitness, startDate) {
     const clubOrder = clubDays.length ? [...days.map((d, i) => (d.kind === 'quality' ? i : -1)), ...days.map((d, i) => (d.kind === 'rest' ? i : -1)), ...days.map((d, i) => (d.kind === 'easy' ? i : -1))].filter((i) => i >= 0) : null;
     const candidates = (clubOrder || STRENGTH_PREF.map((i) => (i + shift + 7) % 7)).concat([0, 1, 2, 3, 4, 5, 6])
       .filter((i, k, arr) => arr.indexOf(i) === k)
-      .filter((i) => i !== longIdx && i !== (longIdx + 6) % 7 && days[i].kind !== 'race' && !(isRaceWeek && i > longIdx));
-    const dow = Array.isArray(settings.strengthDow) && settings.strengthDow.length ? settings.strengthDow.map(Number) : null;
+      .filter((i) => i !== longIdx && i !== (longIdx + 6) % 7 && days[i].kind !== 'race' && !(isRaceWeek && i > longIdx) && (!settings.oneSession || days[i].kind === 'rest'));
+    let dow = Array.isArray(settings.strengthDow) && settings.strengthDow.length ? settings.strengthDow.map(Number) : null;
+    const freeDay = (i) => days[i] && days[i].kind === 'rest' && i !== longIdx;
+    if (dow && settings.oneSession) {
+      // One session a day: keep requested days that are free, slide the rest to the nearest free day
+      const keep = dow.filter(freeDay), used = new Set(keep);
+      dow.filter((i) => !freeDay(i)).forEach((i) => { const j = [1, -1, 2, -2, 3, -3].map((o) => (i + o + 7) % 7).find((k) => freeDay(k) && !used.has(k)); if (j != null) used.add(j); });
+      dow = [...used].sort((a, b) => a - b);
+    }
     if (dow) {
       // Fixed strength days. Day before/after the long run (or race) gets a legs-free session.
       const legFreeFor = isRaceWeek ? 'Mobility' : phase === 'Taper' ? 'TaperU' : 'Upper';

@@ -91,7 +91,7 @@ function toast(msg, ms = 2600) {
 // ---------- Plan helpers ----------
 function settingsForPlan() {
   const s = S.settings;
-  return { clubHills: S.settings.club?.hillAccess ?? !!S.settings.owner, raceGain: +S.settings.raceGain || 0, raceKm: raceKm(), raceName: raceName(), hrEasy: hrCaps().easy, hrLong: hrCaps().long, raceDate: s.raceDate, goalSec: goalSeconds(), runDays: +s.runDays, strengthDays: (s.strengthDow || []).length || +s.strengthDays || 0, strengthDow: s.strengthDow, longDay: +s.longDay, kb: String(s.kb).split(/[,\s]+/).map(Number).filter(Boolean).sort((a, b) => a - b), club: s.club, bRaces: (s.bRaces || []).filter((r) => r.date && r.km && r.date < s.raceDate) };
+  return { clubHills: S.settings.club?.hillAccess ?? !!S.settings.owner, oneSession: S.settings.oneSession ?? true, raceGain: +S.settings.raceGain || 0, raceKm: raceKm(), raceName: raceName(), hrEasy: hrCaps().easy, hrLong: hrCaps().long, raceDate: s.raceDate, goalSec: goalSeconds(), runDays: +s.runDays, strengthDays: (s.strengthDow || []).length || +s.strengthDays || 0, strengthDow: s.strengthDow, longDay: +s.longDay, kb: String(s.kb).split(/[,\s]+/).map(Number).filter(Boolean).sort((a, b) => a - b), club: s.club, bRaces: (s.bRaces || []).filter((r) => r.date && r.km && r.date < s.raceDate) };
 }
 const mobName = () => S.settings.mobName || 'Mobility';
 const fuelStyle = () => S.settings.fuelStyle || (S.settings.owner ? 'diy' : 'gels');
@@ -1063,6 +1063,27 @@ function pickDaySheet(date, title, withBlock, onPick) {
 // Move the long run within its week and reshuffle around it:
 // the displaced session takes the old long-run day (or is dropped if you can't train then),
 // a hard run the day before the new long run is eased, and leg strength next to it becomes upper body.
+// One session a day: any upcoming day with a run AND strength gets the strength moved to a free day that week (or dropped)
+function fixDoubles() {
+  if (!S.plan || !(S.settings.oneSession ?? true)) return [];
+  const notes = [], t0 = today();
+  const strip = (x) => { const { date: _d, overridden: _o, phase: _p, busy: _b, ...rest } = x; return rest; };
+  S.plan.weeks.filter((w) => addDays(w.mon, 6) >= t0).forEach((w) => {
+    weekDays(w).filter((d) => d && d.date >= t0 && d.km > 0 && d.strength).forEach((d) => {
+      const days = weekDays(w), longD = days.find((x) => x.kind === 'long' || x.kind === 'race')?.date;
+      const near = (dt) => longD && Math.abs(daysBetween(dt, longD)) <= 1;
+      const home = days.filter((x) => x.date >= t0 && !x.km && !x.strength && x.kind !== 'race')
+        .sort((a, b) => near(a.date) - near(b.date) || Math.abs(daysBetween(a.date, d.date)) - Math.abs(daysBetween(b.date, d.date)))[0];
+      let st = d.strength;
+      S.overrides[d.date] = { ...strip(d), strength: undefined };
+      if (!home) { notes.push(`${fmtDate(d.date, { weekday: 'short' })} strength dropped (no free day)`); return; }
+      if (near(home.date) && !isLegFree(st.type)) st = { type: 'Upper', ...strengthSession('Upper', kbList()) };
+      S.overrides[home.date] = { ...strip(home), kind: 'strength', title: st.title, detail: '', km: 0, pace: null, paceText: '', strength: st };
+      notes.push(`${fmtDate(d.date, { weekday: 'short' })} strength → ${fmtDate(home.date, { weekday: 'short' })}`);
+    });
+  });
+  return notes;
+}
 function moveLongRun(from, to, block) {
   const before = JSON.parse(JSON.stringify(S.overrides));
   const strip = (x) => { const { date: _d, overridden: _o, phase: _p, busy: _b, ...rest } = x; return rest; };
@@ -1082,8 +1103,9 @@ function moveLongRun(from, to, block) {
   // Re-home any strength that was on the new long-run day (or came with the long run)
   if (displacedStr) {
     const w = weekFor(to);
-    const free = weekDays(w).filter((x) => x.date !== to && x.date !== from && x.date >= today() && !x.strength && Math.abs(daysBetween(x.date, to)) > 1 && x.kind !== 'long')
-      .sort((a, b) => Math.abs(daysBetween(b.date, to)) - Math.abs(daysBetween(a.date, to)));
+    const one = S.settings.oneSession ?? true;
+    const free = weekDays(w).map((x) => (x.date === from ? { ...x, ...S.overrides[from] } : x)).filter((x) => x.date !== to && x.date >= today() && !x.strength && x.kind !== 'long' && x.kind !== 'race' && (!one || !x.km) && (x.date !== from || one) && (one || Math.abs(daysBetween(x.date, to)) > 1))
+      .sort((a, b) => (Math.abs(daysBetween(a.date, to)) <= 1) - (Math.abs(daysBetween(b.date, to)) <= 1) || Math.abs(daysBetween(b.date, to)) - Math.abs(daysBetween(a.date, to)));
     const home = free[0];
     if (home) { const h = strip(dayFor(home.date)); S.overrides[home.date] = { ...h, ...(h.kind === 'rest' ? { kind: 'strength', title: displacedStr.title, detail: '' } : {}), strength: displacedStr }; notes.push(`strength → ${fmtDate(home.date, { weekday: 'short' })}`); }
     else notes.push('strength dropped this week');
@@ -1101,6 +1123,7 @@ function moveLongRun(from, to, block) {
     if (y.strength && !isLegFree(y.strength.type)) { y.strength = { type: 'Upper', title: 'Upper body + shoulder' }; if (y.kind === 'strength') y.title = 'Upper body + shoulder'; changed = true; notes.push(`${fmtDate(dt, { weekday: 'short' })} strength → upper body`); }
     if (changed) S.overrides[dt] = y;
   });
+  notes.push(...fixDoubles());
   save(); $('#sheet').classList.add('hidden'); render();
   toast({ t: `Long run moved to ${fmtDate(to, { weekday: 'long' })}`, s: notes.join(' · ') || 'Nothing else needed to change', ic: 'calendar', action: { label: 'Undo', fn: () => { S.overrides = before; save(); render(); } } }, 6000);
 }
@@ -1386,7 +1409,9 @@ function renderSettings() {
       body += `<div class="card"><label style="margin-top:0">Run days per week (incl. club + long run)</label><select id="runDays">${[3, 4, 5, 6].map((n) => opt(n, s.runDays, n + ' runs')).join('')}</select>
         <label>Long run day</label><select id="longDay">${DAY_NAMES.map((dn, i) => opt(i, s.longDay, dn)).join('')}</select>
         <label>Strength days</label><div class="dowrow">${DAY_NAMES.map((dn, i) => `<button class="pb ${(s.strengthDow || []).includes(i) ? 'on' : ''}" data-sdow="${i}">${dn}</button>`).join('')}</div>
-        <div class="small muted" style="margin-top:6px">Days next to your long run get an upper-body session.</div></div>
+        <div class="small muted" style="margin-top:6px">Days next to your long run get an upper-body session.</div>
+        <label class="chk"><input type="checkbox" id="oneSession" ${(s.oneSession ?? true) ? 'checked' : ''}> One session a day (never a run and strength on the same day)</label>
+        ${(s.oneSession ?? true) && (+s.runDays + (s.strengthDow || []).length > 7) ? `<div class="inline-warn">${+s.runDays} runs + ${(s.strengthDow || []).length} strength won't fit in 7 days one at a time. Drop a strength day or a run.</div>` : ''}</div>
         <div class="card"><b>Club runs</b><label>Club name</label><input id="clubName" value="${esc(s.club?.name || '')}">
         <label class="chk"><input type="checkbox" id="clubHill" ${(s.club?.hillAccess ?? !!s.owner) ? 'checked' : ''}> I can use a hill on any club day</label>
         <div class="small muted">Adds short hill sprints to one easy club run a week from the Build phase, and easy runs over the hill before a trail race. They switch off when you log pain at 3/10 or more. Rebuild the plan after changing.</div>
@@ -1451,6 +1476,7 @@ function renderSettings() {
     S._distOther[key] = false; setDist(key, +b.dataset.v); renderSettings();
   }));
   view.querySelectorAll('[data-distin]').forEach((el) => el.addEventListener('change', () => { const v = parseFloat(el.value.replace(',', '.')); if (v > 0 && v < 400) setDist(el.dataset.distin, v); }));
+  $('#oneSession')?.addEventListener('change', (e) => { S.settings.oneSession = e.target.checked; save(); toast({ t: e.target.checked ? 'One session a day' : 'Doubles allowed', s: 'Rebuild the plan to apply it' }); renderSettings(); });
   const saveSettings = () => { ['raceName', 'raceDate', 'raceStart', 'raceGain', 'goal', 'runDays', 'longDay', 'kb', 'weeklyOverride', 'longOverride'].forEach((k) => { const v = val(k); if (v !== undefined) S.settings[k] = v; }); save(); };
   view.querySelectorAll('#raceName,#raceDate,#raceStart,#raceGain,#goal,#runDays,#longDay,#kb,#weeklyOverride,#longOverride').forEach((el) => el.addEventListener('change', saveSettings));
   view.querySelectorAll('[data-page]').forEach((b) => b.addEventListener('click', () => { S.setPage = b.dataset.page || null; renderSettings(); window.scrollTo(0, 0); }));
@@ -1601,6 +1627,7 @@ if (!S.settings.profileV) openOnboarding({ S, save, store, toast, finish: async 
   try { buildPlan(); toast({ t: 'Plan ready', s: `${S.plan.weeks.length} weeks to ${raceName()}` }); } catch (e) { toast(e.message, 5000); }
   go('today');
 } });
+if (fixDoubles().length) save();
 render();
 // ---------- Live updates ----------
 function updateStatus(kind, info, manual) {
