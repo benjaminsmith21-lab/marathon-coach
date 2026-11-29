@@ -28,13 +28,21 @@ function jogStep(txt, p) {
 // Heart-rate band as % of max HR (Intervals.icu can't take absolute bpm): cap at the top, ~10% below it at the bottom
 const hrBand = (cap, max) => { const hi = Math.floor((cap / max) * 100); return `${hi - 10}-${hi}% HR`; };
 // Long easy runs over ~90 min become time steps so the watch beeps at every gel: each new step = gel + water
-function fuelSteps(totalSec, target, diy = false) {
-  const cue = diy ? 'Drink + water' : 'Gel + water';
-  const every = 35 * 60; const n = Math.floor((totalSec - 10 * 60) / every);
-  if (n < 2) return null;
-  const rest = Math.max(5, Math.round((totalSec - n * every) / 60));
-  const mid = n - 1 > 1 ? `Fuel ${n - 1}x\n- ${cue} ${Math.round(every / 60)}m ${target}\n\n` : `- ${cue} ${Math.round(every / 60)}m ${target}\n`;
-  return `- Settle in ${Math.round(every / 60)}m ${target}\n\n${mid}- ${diy ? 'Top up' : 'Last gel'}, then finish ${rest}m ${target}`;
+function fuelSteps(totalSec, target, fp) {
+  if (!fp) return null;
+  if (fp.diy) {
+    // Sips every 15 min are a watch time alert; the workout marks when the drink runs out and each gel after it
+    const drinkEnd = (fp.first + fp.drinkMin) * 60; if (!fp.gels || drinkEnd > totalSec - 15 * 60) return null;
+    const n = fp.gels; const every = fp.every * 60; const rest = Math.max(5, Math.round((totalSec - drinkEnd - n * every) / 60));
+    if (rest < 5 && n > 1) return null;
+    const mid = n > 1 ? `Gels ${n}x\n- Gel + water ${fp.every}m ${target}\n\n` : `- Gel + water ${fp.every}m ${target}\n`;
+    return `- Drink + water ${Math.round(drinkEnd / 60)}m ${target}\n\n${mid}- Finish ${Math.max(5, rest)}m ${target}`;
+  }
+  const n = fp.gels; const every = (fp.every || fp.first) * 60; const used = fp.first * 60 + (n - 1) * every;
+  if (n < 1 || used > totalSec - 5 * 60) return null;
+  const rest = Math.max(5, Math.round((totalSec - used) / 60));
+  const mid = n - 1 > 1 ? `Gels ${n - 1}x\n- Gel + water ${fp.every}m ${target}\n\n` : n - 1 === 1 ? `- Gel + water ${fp.every}m ${target}\n` : '';
+  return `- Settle in ${fp.first}m ${target}\n${mid ? '\n' + mid : ''}- Gel, then finish ${rest}m ${target}`;
 }
 // Convert a plan day into Intervals.icu workout text. Returns null for non-runs.
 // hr: { easy, long, max, mode: 'hr' | 'pace' }. In HR mode easy and long runs target heart rate instead of pace.
@@ -58,7 +66,7 @@ export function workoutText(d, p, hr = null) {
       return `- ${km(d.km - mp)} ${tgt}\n- Race pace ${km(mp)} ${p1(p.mp)}`;
     }
     const est = d.km * ((p.long[0] + p.long[1]) / 2);
-    return (useHr && est >= 90 * 60 && fuelSteps(est, tgt, hr.fuel === 'diy')) || `- ${km(d.km)} ${tgt}`;
+    return (useHr && est >= 90 * 60 && fuelSteps(est, tgt, hr.fuelFor?.(d))) || `- ${km(d.km)} ${tgt}`;
   }
   if (/strides/i.test(d.title) || /strides/i.test(det)) {
     return `- ${km(Math.max(1, d.km - 0.6))} ${pr(p.easy)}\n\nStrides 6x\n- Stride 20s ${pr(p.interval)}\n- Walk/jog 40s ${pr(p.recovery)}`;

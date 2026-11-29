@@ -2,7 +2,7 @@ import { BUILD } from './version.js';
 import { openWorkout } from './workout.js';
 import { icon } from './icons.js';
 import { coachNote, repeatOffences } from './coach.js';
-import { fuelPlan as fuelPlanRaw, DIY_DRINK, caffeinePlan } from './fuel.js';
+import { fuelPlan as fuelPlanRaw, DIY_DRINK, caffeinePlan, longRunFuel } from './fuel.js';
 import { activePause, returnInfo, pauseAdjust, detectGap, REASONS } from './pause.js';
 import { exportBackup, readBackupFile, summarise, restore } from './backup.js';
 import { predict, fmtRace } from './predict.js';
@@ -100,13 +100,29 @@ function settingsForPlan() {
 }
 const mobName = () => S.settings.mobName || 'Mobility';
 const fuelStyle = () => S.settings.fuelStyle || (S.settings.owner ? 'diy' : 'gels');
-const fuelPlan = (d, w) => fuelPlanRaw(d, w, { fasted: !!S.settings.fasted, raceKm: raceKm(), fuelStyle: fuelStyle(), longPace: S.plan ? (planPaces().long[0] + planPaces().long[1]) / 2 : 420, rehearsal: !!d?.date && rehearsalDates().has(d.date) });
+const gelG = () => +S.settings.gelCarbs || 25;
+const longPaceSec = () => (S.plan ? (planPaces().long[0] + planPaces().long[1]) / 2 : 420);
+// Race-day carry/fuel setup. No vest means gels from a pocket and water at aid stations.
+function raceSetup(race) {
+  const src = race.isB ? (S.settings.bRaces || [])[race.idx] || {} : { carry: S.settings.raceCarry, fuel: S.settings.raceFuelType };
+  const trail = +race.gain > 300 || /trail/i.test(race.name || '');
+  const carry = src.carry || (trail ? 'vest' : 'none');
+  return { carry, fuel: carry === 'none' ? 'gels' : (src.fuel || fuelStyle()), race: race.name };
+}
+// Long runs copy the setup of the next race; race-rehearsal runs copy the main race
+function fuelSetupFor(date) {
+  if (date && rehearsalDates().has(date)) { const m = allRaces().find((r) => !r.isB); if (m) return raceSetup(m); }
+  const next = allRaces().find((r) => r.date >= (date || today()));
+  return next ? raceSetup(next) : { carry: 'vest', fuel: fuelStyle() };
+}
+function runFuel(d) { return d && d.km ? longRunFuel(d.km * longPaceSec(), fuelSetupFor(d.date), gelG()) : null; }
+const fuelPlan = (d, w) => fuelPlanRaw(d, w, { fasted: !!S.settings.fasted, raceKm: raceKm(), fuelStyle: fuelStyle(), longPace: longPaceSec(), rehearsal: !!d?.date && rehearsalDates().has(d.date), setup: fuelSetupFor(d?.date), gelG: gelG() });
 const raceKm = () => +S.settings.raceKm || 42.195;
 const raceName = () => S.settings.raceName || raceProfile(raceKm()).label;
 // Training paces come from the pace basis (current fitness, once you accept a suggestion) or the goal.
 // Race pace always stays at the goal.
 const planPaces = () => { const rk = S.plan.raceKm || 42.195; const basis = +S.settings.paceBasis || S.plan.goalSec; const p = paces(basis, rk); p.mp = S.plan.goalSec / rk; return p; };
-function watchHr() { const c = hrCaps(); return { easy: c.easy, long: c.long, max: maxHrEst(), mode: S.settings.watchTargets || 'hr', fuel: fuelStyle() }; }
+function watchHr() { const c = hrCaps(); return { easy: c.easy, long: c.long, max: maxHrEst(), mode: S.settings.watchTargets || 'hr', fuel: fuelStyle(), fuelFor: runFuel }; }
 function maxHrEst() { const s = S.settings; const ag = ageOn(today(), s); const seen = Math.max(0, ...S.activities.filter((x) => x.maxHr && x.date >= addDays(today(), -365)).map((x) => x.maxHr)); if (+s.maxHr) return +s.maxHr; return Math.max(seen, ag ? Math.round(208 - 0.7 * ag) : 0, +s.hrEasy ? Math.round(+s.hrEasy / 0.75) : 0) || null; }
 function prediction() {
   if (!S.plan) return null;
@@ -673,6 +689,13 @@ function pliDone(t) {
   const st = streak((x) => S.mobility[x]);
   toast({ t: `${mobName()} done`, s: st > 1 ? `${st} days in a row` : 'Ring segment closed', ic: 'flame', action: { label: 'Undo', fn: () => { delete S.mobility[t]; save(); render(); } } });
 }
+function raceSetupPicker(key, race) {
+  const st = raceSetup(race);
+  const b = (k, v, l) => `<button class="pb ${st[k] === v ? 'on' : ''}" data-rset="${key}" data-rk="${k}" data-rv="${v}">${l}</button>`;
+  return `<label>On race day</label><div class="seg3 seg2">${b('carry', 'vest', 'Wearing a vest')}${b('carry', 'none', 'No vest')}</div>
+    ${st.carry === 'vest' ? `<div class="seg3 seg2" style="margin-top:8px">${b('fuel', 'diy', 'Sugar drink')}${b('fuel', 'gels', 'Gels')}</div>` : ''}
+    <div class="small muted" style="margin-top:6px">${st.carry === 'none' ? 'Gels in a pocket, water at the aid stations. Long runs before this race train the same way.' : st.fuel === 'diy' ? 'Sugar drink + water in the vest, gels once the drink runs out.' : 'Gels and a water bottle in the vest.'}</div>`;
+}
 function allRaces() {
   const s = S.settings; const out = [];
   if (s.raceDate) out.push({ date: s.raceDate, name: raceName(), km: raceKm(), gain: +s.raceGain || 0, goalSec: goalSeconds(), start: s.raceStart || '07:00', isB: false });
@@ -681,7 +704,7 @@ function allRaces() {
 }
 function raceWeekRace(t = today()) { return allRaces().find((r) => r.date >= t && daysBetween(t, r.date) <= 7) || null; }
 function racePlanSheet(race, tab = 'pace') {
-  const plan = racePlan(race, { weight: latestWeight(), fasted: !!S.settings.fasted, maxHr: maxHrEst(), fuelStyle: fuelStyle(), diy: DIY_DRINK });
+  const plan = racePlan(race, { weight: latestWeight(), fasted: !!S.settings.fasted, maxHr: maxHrEst(), fuelStyle: raceSetup(race).fuel, carry: raceSetup(race).carry, diy: DIY_DRINK });
   const kitDone = S.raceKit[race.date] || {};
   const tabs = [['pace', 'Pacing'], ['fuel', 'Fuel'], ['morning', 'Morning'], ['kit', `Kit ${Object.values(kitDone).filter(Boolean).length}/${plan.kit.length}`]];
   let body = '';
@@ -754,8 +777,10 @@ function watchTipsHtml(d) {
   } else if (['quality', 'mp', 'race'].includes(d.kind)) {
     if (!screensSet) tips.push(['Data screen (set once on your watch)', 'A second screen with lap pace (big), lap distance, heart rate, time. During a workout the watch also adds its own step screen with the target.']);
   }
-  if (est >= 90 * 60) tips.push(['Fuel', fuelStyle() === 'diy' ? `Sip the drink bottle every 15 min (set a recurring time alert: Run settings → Alerts → Time → every 15:00).${hrMode ? ' The workout also beeps every 35 min: use those as your "top up" check.' : ''}` : hrMode ? 'Built into the workout: each new step (every 35 min) is your cue for a gel and a few mouthfuls of water.' : 'Set a recurring time alert (Run settings → Alerts → Time → every 35:00) as your gel reminder.']);
-  if (d.km >= 14) tips.push(['Drink', 'Carry 500 ml if it\'s over about 20°C or longer than 90 minutes. Sip to thirst.']);
+  { const f = runFuel(d); if (f && est >= 75 * 60) tips.push(['Fuel', f.diy
+      ? `Take ${f.what}. Set a recurring time alert every 15:00 (Run settings → Alerts → Time) for sips.${f.gels ? ` From about ${f.drinkMin + 20} min, switch to a gel every ${f.every} min.` : ''}`
+      : `Take ${f.what}. ${hrMode ? `The workout beeps at ${f.first} min and then every ${f.every || f.first} min: that's your gel.` : `Set a recurring time alert every ${f.every || f.first}:00 (Run settings → Alerts → Time) and take the first gel at ${f.first} min.`} ${f.water}`]); }
+  if (d.km >= 14 && !(runFuel(d) && est >= 75 * 60)) tips.push(['Drink', 'Carry 500 ml if it\'s over about 20°C or longer than 90 minutes. Sip to thirst.']);
   return `<details class="adjust watch"><summary>${icon('watch', 16)} Watch setup for this run</summary>${tips.map(([k, v]) => `<div class="rp-seg"><b>${k}</b><span>${v}</span></div>`).join('')}</details>`;
 }
 function readinessSheet(t, d, r) {
@@ -1485,6 +1510,7 @@ function renderSettings() {
         <label>Goal time (${rk < 15 ? 'mm:ss' : 'h:mm'})</label><input id="goal" value="${esc(s.goal)}" placeholder="${rk < 15 ? '52:00' : rk < 30 ? '1:55' : '4:20'}">
         <div class="grid2"><div><label>Start time</label><input type="time" id="raceStart" value="${esc(s.raceStart || '07:00')}"></div><div><label>Elevation gain (m)</label><input id="raceGain" inputmode="numeric" value="${esc(s.raceGain || '')}" placeholder="optional"></div></div>
         <div class="small muted" style="margin-top:6px">Hilly courses get hilly long runs; trail courses get trail long runs in the last 5 weeks. Rebuild the plan after changing it.</div>
+        ${s.raceDate ? raceSetupPicker('main', allRaces().find((r) => !r.isB) || { name: s.raceName, gain: +s.raceGain || 0 }) : ''}
         ${vo2For ? `<div class="small muted" style="margin-top:6px">VO2 max ${S.recovery.vo2max} suggests ~${fmtDuration(vo2For).replace(/:\d\d$/, '')} if fully trained (upper bound).</div>` : ''}</div>
         <div class="card"><b>B races</b><div class="small muted">Tapered for, used as that week's long run, recovery built in.</div>
         ${(s.bRaces || []).map((r, i) => `<div class="subcard"><div class="grid2"><div><label>Name</label><input data-b="${i}" data-f="name" value="${esc(r.name)}"></div><div><label>Date</label><input type="date" data-b="${i}" data-f="date" value="${esc(r.date)}"></div>
@@ -1492,8 +1518,11 @@ function renderSettings() {
           <label>Distance</label>${distPicker(r.km, i, S._distOther?.[i])}
           <label>Elevation gain (m)</label><input data-b="${i}" data-f="gain" inputmode="numeric" value="${esc(r.gain)}" placeholder="optional · trail races get hill prep">
           <div class="grid2"><div><label>Goal time (optional)</label><input data-b="${i}" data-f="goal" value="${esc(r.goal || '')}" placeholder="3:15:00"></div><div><label>Start time</label><input type="time" data-b="${i}" data-f="start" value="${esc(r.start || '07:00')}"></div></div>
+          ${raceSetupPicker(String(i), { name: r.name, gain: +r.gain || 0, isB: true, idx: i })}
           <button class="btn danger" data-brm="${i}">Remove</button></div>`).join('')}
-        <button class="btn ghost" id="bAdd">+ Add B race</button></div>`;
+        <button class="btn ghost" id="bAdd">+ Add B race</button></div>
+        <div class="card"><b>Your gels</b><label>Carbs per gel (g)</label><input id="gelCarbs" inputmode="numeric" value="${esc(s.gelCarbs || 25)}">
+        <div class="small muted" style="margin-top:6px">It's on the label. PURE fluid gels are about 25 g. The app uses this to tell you how many to carry.</div></div>`;
     }
     if (pg === 'schedule') {
       body += `<div class="card"><label style="margin-top:0">Run days per week (incl. club + long run)</label><select id="runDays">${[3, 4, 5, 6].map((n) => opt(n, s.runDays, n + ' runs')).join('')}</select>
@@ -1513,7 +1542,7 @@ function renderSettings() {
         <label>Birthday (optional)</label><input type="date" id="fBday" value="${esc(s.birthday || '')}">
         <div class="grid2"><div><label>Age</label><input id="fAge" inputmode="numeric" value="${esc(s.birthday ? ageOn(today(), s) : (s.age || ''))}" ${s.birthday ? 'disabled' : ''}></div><div><label>Max HR</label><input id="fMax" inputmode="numeric" value="${esc(s.maxHr || '')}" placeholder="optional"></div></div>
         <label>Easy cap override</label><input id="fCap" inputmode="numeric" value="${esc(s.hrEasy || '')}" placeholder="auto from age / max"></div>
-      <div class="card"><b>Long-run fuel</b><div class="seg3 seg2" style="margin-top:8px">${[['diy', 'DIY drink + water'], ['gels', 'Gels']].map(([v, l]) => `<button class="pb ${fuelStyle() === v ? 'on' : ''}" data-fuel="${v}">${l}</button>`).join('')}</div>
+      <div class="card"><b>Long-run fuel</b><div class="small muted">Long runs copy the race-day setup of your next race (Settings → Races). This is used when no race is coming up.</div><div class="seg3 seg2" style="margin-top:8px">${[['diy', 'DIY drink + water'], ['gels', 'Gels']].map(([v, l]) => `<button class="pb ${fuelStyle() === v ? 'on' : ''}" data-fuel="${v}">${l}</button>`).join('')}</div>
         <div class="small muted" style="margin-top:8px">${fuelStyle() === 'diy' ? `Two bottles: ${DIY_DRINK}, plus one of water. Road race day still uses gels (no vest).` : 'A gel every 30–40 minutes on runs over about 90 minutes.'}</div></div>
       <div class="card"><b>Before early sessions</b><div class="seg3 seg2" style="margin-top:8px">${[['1', 'Coffee or nothing'], ['0', 'Eat something']].map(([v, l]) => `<button class="pb ${(s.fasted ? '1' : '0') === v ? 'on' : ''}" data-fast="${v}">${l}</button>`).join('')}</div></div>
       <div class="card"><div class="small muted">From your data: ${f.weeklyKm} km/week, longest ${f.longestKm} km. Override only if that's wrong.</div>
@@ -1585,6 +1614,12 @@ function renderSettings() {
     c[el.dataset.cf] = el.dataset.cf === 'type' ? el.value : +el.value; save();
     if (el.dataset.cf === 'type') renderSettings();
   }));
+  view.querySelectorAll('[data-rset]').forEach((b) => b.addEventListener('click', () => {
+    const key = b.dataset.rset, k = b.dataset.rk, v = b.dataset.rv;
+    if (key === 'main') S.settings[k === 'carry' ? 'raceCarry' : 'raceFuelType'] = v; else (S.settings.bRaces[+key] ||= {})[k] = v;
+    save(); renderSettings();
+  }));
+  $('#gelCarbs')?.addEventListener('change', (e) => { const v = Math.round(+e.target.value); if (v >= 10 && v <= 120) { S.settings.gelCarbs = v; save(); toast(`${v} g per gel`); } });
   view.querySelectorAll('[data-b]').forEach((el) => el.addEventListener('change', () => { S.settings.bRaces[+el.dataset.b][el.dataset.f] = el.value.trim(); save(); }));
   view.querySelectorAll('[data-brm]').forEach((el) => el.addEventListener('click', () => { S.settings.bRaces.splice(+el.dataset.brm, 1); save(); renderSettings(); }));
   $('#bAdd')?.addEventListener('click', () => { saveSettings(); (S.settings.bRaces ||= []).push({ name: '', date: '', km: '', gain: '' }); save(); renderSettings(); });

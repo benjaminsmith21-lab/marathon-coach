@@ -7,14 +7,41 @@ export const DIY_DRINK = '450 ml water + 55 g sugar (about 4½ tbsp) + ¼ tsp sa
 // (brewed specialty coffee averages ~40 mg/100 ml but varies a lot). Top-up rounded to 100 mg tablets.
 export const COFFEE_MG = 120;
 export function caffeinePlan(weightKg) {
+  // Tablets are 100 mg (No-Doz). Label: one tablet at a time, at least 3 hours apart, swallowed with water.
   const w = +weightKg || 0;
-  if (!w) return { coffee: COFFEE_MG, top: 100, total: COFFEE_MG + 100, text: 'Your usual 300 ml coffee about 60 min before, then a 100 mg caffeine tablet around halfway.' };
-  const target = Math.round(w * 3);
-  let top = Math.min(200, Math.max(100, Math.round((target - COFFEE_MG) / 100) * 100));
-  if (COFFEE_MG + top > w * 6) top = 0;
-  const total = COFFEE_MG + top;
-  return { coffee: COFFEE_MG, top, total, perKg: Math.round(total / w * 10) / 10,
-    text: `Your usual 300 ml coffee about 60 min before (roughly ${COFFEE_MG} mg)${top ? `, then ${top} mg of caffeine (${top / 100} × 100 mg tablet${top > 100 ? 's' : ''}) around halfway` : ''}. That's about ${Math.round(total / w * 10) / 10} mg per kg, in the range shown to help endurance.` };
+  const target = w ? Math.round(w * 3) : COFFEE_MG + 100;
+  let tabs = Math.min(2, Math.max(1, Math.round((target - COFFEE_MG) / 100)));
+  if (w && COFFEE_MG + tabs * 100 > w * 6) tabs = Math.max(0, Math.floor((w * 6 - COFFEE_MG) / 100));
+  const total = COFFEE_MG + tabs * 100;
+  const per = w ? ` That's about ${Math.round(total / w * 10) / 10} mg per kg, in the range shown to help endurance.` : '';
+  const text = tabs === 2
+    ? `1 caffeine tablet with your usual 300 ml coffee about 60 min before the start, then a second tablet 3 hours later (about 2 h into the run). Swallow each with a mouthful of water.${per}`
+    : tabs === 1 ? `Your usual 300 ml coffee about 60 min before, then 1 caffeine tablet around halfway, swallowed with a mouthful of water.${per}`
+      : `Your usual 300 ml coffee about 60 min before is enough.${per}`;
+  return { coffee: COFFEE_MG, tabs, top: tabs * 100, pre: tabs === 2 ? 100 : 0, total, text };
+}
+
+// How much to carry and when to take it on a long run. setup: { carry: 'vest'|'none', fuel: 'gels'|'diy' }, gelG = carbs per gel
+export const DRINK_G = 55;
+export function longRunFuel(durSec, setup = {}, gelG = 25) {
+  const T = durSec / 60; if (T < 75) return null;
+  const rate = T > 150 ? 60 : 50; // g/h: inside the 30–60 g/h guideline; 60 for runs over 2.5 h
+  const carbs = Math.round(rate * Math.max(0, T - 45) / 60 / 5) * 5; // from ~30 min to ~15 min before the end
+  if (setup.fuel === 'diy' && setup.carry !== 'none') {
+    const drinkMin = Math.round(DRINK_G / rate * 60);
+    const gels = Math.max(0, Math.ceil((carbs - DRINK_G) / gelG));
+    const every = Math.round(gelG / rate * 60 / 5) * 5;
+    return { diy: true, carbs, rate, gels, drinkMin, every, first: 20,
+      what: `1 drink bottle + 1 bottle of water${gels ? ` + ${gels} gel${gels > 1 ? 's' : ''} (+1 spare)` : ''}`,
+      how: `From 20 min, every 15 min: a few mouthfuls of drink, then water. The drink lasts about ${drinkMin} min.${gels ? ` Then a gel every ${every} min.` : ''}`,
+      water: 'The water bottle covers you; refill it if it\'s hot.' };
+  }
+  const gels = Math.max(1, Math.round(carbs / gelG));
+  const first = 35; const every = gels > 1 ? Math.max(20, Math.min(40, Math.round((T - 20 - first) / (gels - 1) / 5) * 5)) : 0;
+  return { diy: false, carbs, rate, gels, first, every,
+    what: `${gels} gel${gels > 1 ? 's' : ''} (+1 spare)`,
+    how: `First gel at ${first} min${gels > 1 ? `, then every ${every} min` : ''}, each with a few mouthfuls of water.`,
+    water: setup.carry === 'none' ? 'No vest: plan the route past a tap or your car every 40–50 min.' : 'Carry a 450 ml bottle of water, more if it\'s hot.' };
 }
 export function fuelPlan(d, weightKg = 100, opts = {}) {
   const fasted = opts.fasted !== false; const rk = +opts.raceKm || 42.195;
@@ -47,34 +74,28 @@ export function fuelPlan(d, weightKg = 100, opts = {}) {
     title: 'Race-day fuel', short: ['Carbs 3 h out. Gel every 30 min.', 'Eat anything. You earned it.'],
     rows: [
       ['Before', '2.5–3 h before the start', `A big carb breakfast: 2 slices of toast or a bagel with honey and jam, a banana, and a sports drink (around 150 g of carbs). ${fasted ? 'Your usual black coffee about an hour before.' : 'Coffee about an hour before if you usually have it.'}`, 'Muscle fuel stores top up overnight; breakfast refills the liver. Use exactly what you practised on long runs. Nothing new on race day.'],
-      ['During', 'From 30 min, every 30–35 min', `A gel with water at aid stations, aiming for 45–60 g of carbs an hour.${caffeinePlan(weightKg).top ? ` If you've rehearsed it: ${caffeinePlan(weightKg).top} mg of caffeine at about halfway.` : ''}`, 'You only store enough fast fuel for roughly 90 minutes of running. Steady top-ups from early on are what stop the wall at 30 km.'],
+      ['During', 'From 30 min, every 30–35 min', `A gel with water at aid stations, aiming for 45–60 g of carbs an hour. Caffeine, if you've rehearsed it: ${caffeinePlan(weightKg).text}`, 'You only store enough fast fuel for roughly 90 minutes of running. Steady top-ups from early on are what stop the wall at 30 km.'],
       ['After', 'Within an hour', 'Whatever you fancy, with plenty of fluid. Celebrate.', 'Recovery starts now, and so does the birthday.'],
     ],
   };
-  if ((k === 'long' || isB || km >= 14) && opts.fuelStyle === 'diy' && k !== 'race') {
-    const trail = /Trail/.test(d.title) || isB;
+  if (k === 'long' || isB || (k === 'race' && isB) || km >= 14) {
+    const setup = opts.setup || { carry: 'vest', fuel: opts.fuelStyle };
+    const gelG = +opts.gelG || 25;
     const dur = km * (opts.longPace || 420);
-    const extraMin = Math.max(0, dur / 60 - 95); const extraGels = Math.ceil(extraMin / 35);
+    const f = longRunFuel(dur, setup, gelG);
+    const caf = caffeinePlan(weightKg);
     const rows = [
-      ['Before', '1.5–2 h before', `Toast with honey and a banana (60–80 g of carbs)${coffee}.`, 'Long runs are where you train your stomach for race morning.'],
-      ['Bottles', 'Pack two', `Drink bottle: ${DIY_DRINK}. Second bottle: plain water.`, 'The drink is strong on purpose: chased with water it mixes to about 6–8% in your stomach, the range that empties fast without sloshing.'],
-      ['During', 'From 20–30 min, every 15 min', `A few mouthfuls of drink, then a mouthful of water.${extraGels ? ` The drink bottle covers about 90 minutes: add ${extraGels} gel${extraGels > 1 ? 's' : ''} (or a refill) after that, one every 35 min.` : ''}`, 'About 45–60 g of carbs an hour keeps the late-run fade away.'],
-      ...(opts.rehearsal ? [['Rehearse', 'Race rehearsal: this run', `Gels instead of the drink (that's race day, no vest), and the race-day caffeine: ${caffeinePlan(weightKg).text}`, 'Nothing new on race day. Your gut and your heart rate both need a trial run.']] : []),
+      ['Before', '1.5–2 h before', `Toast with honey and a banana (60–80 g of carbs)${coffee}.`, 'Race morning needs breakfast, so long runs are where you train your stomach for it.'],
+      ...(f ? [
+        ['Pack', f.what, f.diy ? `Drink bottle: ${DIY_DRINK}. Second bottle: plain water.${f.gels ? ` Gels: ${gelG} g of carbs each.` : ''}` : `${gelG} g of carbs each, about ${f.carbs} g in total.`, `About ${f.rate} g of carbs an hour, the range that keeps the late-run fade away.${setup.race ? ` Set up like ${setup.race}${setup.carry === 'none' ? ' (no vest)' : ' (vest)'}.` : ''}`],
+        ['During', f.diy ? 'From 20 min' : `From ${f.first} min`, `${f.how} ${f.water}`, f.diy ? 'Chased with water, the strong drink mixes to about 6–8% in your stomach: the range that empties fast without sloshing.' : 'Fuelling early stops the late-run fade. Use the gels you\'ll race with.'],
+      ] : [['During', 'Water only', 'Under about 75 minutes your stored fuel covers it. Carry water if it\'s warm.', 'Save the gels for the long ones.']]),
+      ...(opts.rehearsal ? [['Rehearse', 'Race rehearsal: this run', `Run it exactly like race day, including caffeine: ${caf.text}`, 'Nothing new on race day. Your gut and your heart rate both need a trial run.']] : []),
       ['After', 'Within 30–60 min', 'Carbs and protein: a protein shake or chocolate milk with a banana, then a proper meal.', 'Refill fuel stores and start muscle repair. Don\'t cut calories on long-run days.'],
     ];
-    return { title: 'Long-run fuel', short: ['Toast + banana 2 h out. Drink bottle from 20 min.', 'Shake or choc milk now, then a meal.'], rows };
+    return { title: 'Long-run fuel', short: ['Toast + banana 2 h out. ' + (!f ? 'Water only.' : f.diy ? `Drink from 20 min${f.gels ? `, then ${f.gels} gel${f.gels > 1 ? 's' : ''}` : ''}.` : `${f.gels} gels, first at ${f.first} min.`), 'Shake or choc milk now, then a meal.'], rows, plan: f };
   }
-  if (k === 'long' || isB || (k === 'race' && isB) || km >= 14) {
-    const trail = /Trail/.test(d.title) || isB;
-    return {
-      title: 'Long-run fuel', short: ['Toast + banana 2 h out. Gels at 45 min.', 'Shake or choc milk now, then a meal.'],
-      rows: [
-        ['Before', '1.5–2 h before', `Toast with honey and a banana (60–80 g of carbs)${coffee}.`, 'Race morning needs breakfast, so long runs are where you train your stomach for it. Start now and it will be routine by March.'],
-        ['During', 'From 45 min, every 30–40 min', `A gel and a few mouthfuls of water${trail ? ', and carry fluids on the trails' : ''}. Over 25 km, aim for 45–60 g of carbs an hour.`, 'Fuelling early stops the late-run fade. Practise with the gels you\'ll race with (check the pack: most have 20–30 g of carbs).'],
-        ['After', 'Within 30–60 min', 'Carbs and protein: a protein shake or chocolate milk with a banana, then a proper meal.', 'This is your best window to refill fuel stores and start muscle repair. Don\'t cut calories on long-run days.'],
-      ],
-    };
-  }
+
   if (['quality', 'mp'].includes(k) || /hill repeats|\bhills\b/i.test(d.title || '')) return {
     title: 'Fuel for a hard session', short: ['Banana + coffee 30–60 min out.', 'Protein + carbs within the hour.'],
     rows: [
