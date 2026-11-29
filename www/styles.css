@@ -610,3 +610,6 @@ details.adjust.watch { margin-top: 10px; border-top: 0; padding-top: 0; }
 .fc-i { color: var(--muted); margin-top: 3px; transition: color .15s; } .fc[open] .fc-i { color: var(--act); }
 .fc-why { margin: -4px 0 12px 40px; padding: 10px 12px; background: var(--panel2); border-radius: 12px; }
 .fc-why p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--soft); } .fc-why .fc-src { margin-top: 8px; font-size: 12px; color: var(--muted); }
+.db-cap { margin: 8px 0 0; font-size: 14px; line-height: 1.45; color: var(--soft); }
+.db-leg { font-size: 12px; font-weight: 500; color: var(--muted); margin-left: 8px; } .db-leg i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin: 0 4px 0 6px; }
+.db-grid div:only-child, .db-grid div:nth-child(3n + 1) { border-left: 0; padding-left: 0; }

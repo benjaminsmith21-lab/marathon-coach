@@ -411,26 +411,62 @@ function debriefFor(run, record = false) {
 function fuelChips(date) {
   return `<div class="db-fuel"><span>Fuel taken?</span>${[['all', 'All of it'], ['some', 'Some'], ['none', 'None']].map(([k, l]) => `<button class="pb ${S.runFuel[date] === k ? 'on' : ''}" data-rfuel="${k}" data-rdate="${date}">${l}</button>`).join('')}</div>`;
 }
+// The chart changes with the run: easy runs show heart rate against the cap (the brief), paced runs show pace on an honest scale.
 function splitsChart(db) {
   const sp = db.splits; if (!sp || sp.length < 2) return '';
-  const paces = sp.map((x) => x.sec / x.d); const lo = Math.min(...paces), hi = Math.max(...paces);
-  const W = 340, H = 140, gap = 3, bw = (W - gap * (sp.length - 1)) / sp.length;
+  const W = 340, H = 150, top = 14, bot = 22, ih = H - top - bot;
+  const n = sp.length, gap = 4, bw = (W - gap * (n - 1)) / n, cx = (i) => i * (bw + gap) + bw / 2;
+  const P = (x) => x.sec / x.d; const fp = (sec) => fmtPaceStr(sec);
   let el = 0; const elev = sp.map((x) => (el += (x.gain || 0) - (x.loss || 0)));
-  const eLo = Math.min(0, ...elev), eHi = Math.max(1, ...elev);
-  const easy = ['easy', 'long'].includes(db.kind);
-  const col = (x) => !x.hr || !easy ? 'var(--blue)' : x.hr <= db.cap ? 'var(--done)' : x.hr <= db.cap + 5 ? 'var(--warn)' : 'var(--bad)';
-  const bars = sp.map((x, i) => { const h = 34 + 86 * (hi - paces[i]) / ((hi - lo) || 1); return `<rect x="${(i * (bw + gap)).toFixed(1)}" y="${(H - 18 - h).toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="${col(x)}" opacity=".9"/>`; }).join('');
-  const line = elev.some((e) => e !== 0) ? `<polyline fill="none" stroke="var(--soft)" stroke-width="1.5" stroke-dasharray="3 3" points="${elev.map((e, i) => `${(i * (bw + gap) + bw / 2).toFixed(1)},${(H - 24 - 96 * (e - eLo) / (eHi - eLo)).toFixed(1)}`).join(' ')}"/>` : '';
-  const step = sp.length > 14 ? 5 : sp.length > 8 ? 2 : 1;
-  const labels = sp.map((x, i) => ((i + 1) % step === 0 || i === 0 ? `<text x="${(i * (bw + gap) + bw / 2).toFixed(1)}" y="${H - 4}" text-anchor="middle" font-size="10" fill="var(--muted)">${i + 1}</text>` : '')).join('');
-  return `<div class="db-chart"><div class="db-ck"><span>Pace per km</span><span class="small muted">Taller is faster${easy ? '. Amber and red: over your HR cap' : ''}${line ? '. Dotted line: elevation' : ''}.</span></div>
-    <svg viewBox="0 0 ${W} ${H}" width="100%" preserveAspectRatio="none">${bars}${line}${labels}</svg></div>
-    <details class="p-more db-tbl"><summary>${icon('list', 15)} Km splits</summary><table><tr><th>Km</th><th>Pace</th><th>HR</th><th>Elev</th></tr>${sp.map((x, i) => `<tr><td>${i + 1}${x.d < 0.9 ? ` <span class="muted">(${x.d})</span>` : ''}</td><td>${fmtPaceStr(x.sec / x.d)}</td><td>${x.hr || '–'}</td><td>${x.gain || x.loss ? `+${x.gain || 0}/−${x.loss || 0}` : '–'}</td></tr>`).join('')}</table></details>`;
+  const eLo = Math.min(0, ...elev), eHi = Math.max(1, ...elev), hasHills = sp.some((x) => (x.gain || 0) >= 10);
+  const hills = hasHills ? `<path d="M0 ${H - bot} ${elev.map((e, i) => `L${cx(i).toFixed(1)} ${(H - bot - 6 - (ih * 0.3) * (e - eLo) / (eHi - eLo)).toFixed(1)}`).join(' ')} L${W} ${H - bot} Z" fill="var(--line)" opacity=".55"/>` : '';
+  const labels = sp.map((x, i) => (n <= 10 || (i + 1) % (n > 20 ? 5 : 2) === 0 || i === 0 ? `<text x="${cx(i).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="10" fill="var(--muted)">${i + 1}</text>` : '')).join('');
+  const slowI = sp.reduce((m, x, i) => (x.d >= 0.9 && P(x) > P(sp[m]) ? i : m), 0), fastI = sp.reduce((m, x, i) => (x.d >= 0.9 && P(x) < P(sp[m]) ? i : m), 0);
+  const easy = ['easy', 'rest', 'strength'].includes(db.kind) && sp.filter((x) => x.hr).length >= 2;
+  let svg, title, caption;
+  if (easy) {
+    const hrs = sp.map((x) => x.hr || null), have = hrs.filter(Boolean), cap = db.cap;
+    const lo = Math.min(cap - 15, ...have) - 2, hi = Math.max(cap + 4, ...have) + 2, y = (v) => top + ih * (1 - (v - lo) / (hi - lo));
+    const pts = hrs.map((v, i) => (v ? [cx(i), y(v), v] : null)).filter(Boolean);
+    const over = sp.map((x, i) => (x.hr > cap ? i + 1 : null)).filter(Boolean);
+    svg = `${hills}<line x1="0" x2="${W}" y1="${y(cap).toFixed(1)}" y2="${y(cap).toFixed(1)}" stroke="var(--warn)" stroke-width="1.5" stroke-dasharray="5 4"/>
+      <text x="${W - 2}" y="${(y(cap) - 5).toFixed(1)}" text-anchor="end" font-size="10" fill="var(--warn)">${cap} cap</text>
+      <polyline fill="none" stroke="var(--done)" stroke-width="2.5" stroke-linejoin="round" points="${pts.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ')}"/>
+      ${pts.map((p) => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3.5" fill="${p[2] > cap ? 'var(--warn)' : 'var(--done)'}"/>`).join('')}${labels}`;
+    title = 'Heart rate per km';
+    const hrLo = Math.min(...have), hrHi = Math.max(...have);
+    const climbSlow = (sp[slowI].gain || 0) >= 12;
+    caption = over.length
+      ? `Over your ${cap} cap on km ${over.join(', ')}${over.every((k) => (sp[k - 1].gain || 0) >= 12) ? ', all on climbs. Walk the steep bits next time' : '. Ease off sooner when it creeps up'}.`
+      : `Heart rate held ${hrLo}–${hrHi}, under your ${cap} cap the whole way.${climbSlow ? ` Your pace dropped on the km ${slowI + 1} climb (${fp(P(sp[slowI]))}) to keep it there, which is exactly right.` : hasHills ? ' Shaded area: the hills.' : ''}`;
+  } else {
+    // Speed bars on a fair baseline (85% of slowest speed), so small differences don't look dramatic
+    const spd = sp.map((x) => 1000 / P(x)), base = Math.min(...spd) * 0.85, sHi = Math.max(...spd);
+    const bars = sp.map((x, i) => { const h = ih * (spd[i] - base) / (sHi - base); return `<rect x="${(i * (bw + gap)).toFixed(1)}" y="${(H - bot - h).toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="var(--blue)" opacity=".55"/>`; }).join('');
+    const have = sp.filter((x) => x.hr); let hrLine = '';
+    if (have.length >= 2) { const lo = Math.min(...have.map((x) => x.hr)) - 4, hi = Math.max(...have.map((x) => x.hr)) + 4; const y = (v) => top + ih * (1 - (v - lo) / (hi - lo));
+      hrLine = `<polyline fill="none" stroke="var(--act)" stroke-width="2.5" stroke-linejoin="round" points="${sp.map((x, i) => (x.hr ? `${cx(i).toFixed(1)},${y(x.hr).toFixed(1)}` : '')).filter(Boolean).join(' ')}"/>`; }
+    svg = `${hills}${bars}${hrLine}${labels}`;
+    title = `Pace per km${have.length >= 2 ? ' <span class="db-leg"><i style="background:var(--blue)"></i>pace <i style="background:var(--act)"></i>heart rate</span>' : ''}`;
+    const half = Math.floor(n / 2), avgP = (a) => a.reduce((s, x) => s + x.sec, 0) / a.reduce((s, x) => s + x.d, 0);
+    const diff = Math.round(avgP(sp.slice(half)) - avgP(sp.slice(0, half)));
+    const hrA = (a) => { const h = a.filter((x) => x.hr); return h.length ? h.reduce((s, x) => s + x.hr, 0) / h.length : null; };
+    const hrUp = hrA(sp.slice(half)) && hrA(sp.slice(0, half)) ? Math.round(hrA(sp.slice(half)) - hrA(sp.slice(0, half))) : null;
+    const full = sp.filter((x) => x.d >= 0.9).map(P), spread = full.length ? Math.round(Math.max(...full) - Math.min(...full)) : 0;
+    caption = diff <= -5 ? `Second half ${-diff} s/km quicker than the first: a negative split${hrUp != null && hrUp < 5 ? ', with heart rate barely moving' : ''}.`
+      : diff >= 12 ? `You slowed ${diff} s/km after halfway${hrUp >= 5 ? ` while heart rate rose ${hrUp} beats: the tank was running low` : (sp[slowI].gain || 0) >= 15 ? `, mostly on the climbs` : ''}.`
+        : `Steady: every km within ${spread} s${hrUp != null ? `, heart rate ${hrUp >= 5 ? `up ${hrUp} beats by the end` : 'flat throughout'}` : ''}.${(sp[slowI].gain || 0) >= 15 ? ` Slowest was the km ${slowI + 1} climb.` : ''}`;
+  }
+  return `<div class="db-chart"><div class="db-ck"><span>${title}</span></div>
+    <svg viewBox="0 0 ${W} ${H}" width="100%" preserveAspectRatio="none">${svg}</svg>
+    <p class="db-cap">${esc(caption)}</p></div>
+    <details class="p-more db-tbl"><summary>${icon('list', 15)} Km splits</summary><table><tr><th>Km</th><th>Pace</th><th>HR</th><th>Elev</th></tr>${sp.map((x, i) => `<tr><td>${i + 1}${x.d < 0.9 ? ` <span class="muted">(${x.d})</span>` : ''}</td><td>${fp(P(x))}</td><td>${x.hr || '–'}</td><td>${x.gain || x.loss ? `+${x.gain || 0}/−${x.loss || 0}` : '–'}</td></tr>`).join('')}</table></details>`;
 }
 function debriefSheet(runId) {
   const run = S.activities.find((a) => a.id === runId); const db = debriefFor(run); if (!db) return;
   const moving = run.moving || run.sec; const st = Object.fromEntries(db.stats);
-  const minor = [['Climbing', st.Climbing], ['Steps / min', st.Cadence && st.Cadence.replace(' spm', '')], ['Max HR', run.maxHr], ['HR rise, 2nd half', st['HR drift']], ['Flat-ground pace', st['Hill-adjusted'] && st['Hill-adjusted'].replace('/km', '')], ['Training effect', st['Aerobic TE'] && st['Aerobic TE'] + ' / 5'], ['Temp', st.Temp]].filter(([, v]) => v).slice(0, 6);
+  const easyRun = ['easy', 'rest', 'strength'].includes(db.kind); const te = parseFloat(st['Aerobic TE']);
+  const minor = [['Climbing', st.Climbing], ['Steps / min', st.Cadence && st.Cadence.replace(' spm', '')], ['Max HR', !easyRun && run.maxHr], ['HR rise, 2nd half', st['HR drift']], ['Flat-ground pace', st['Hill-adjusted'] && st['Hill-adjusted'].replace('/km', '')], ['Training effect', st['Aerobic TE'] && (!easyRun || te >= 3.5) && st['Aerobic TE'] + ' / 5'], ['Temp', st.Temp && (!easyRun || parseFloat(st.Temp) >= 20) && st.Temp]].filter(([, v]) => v).slice(0, easyRun ? 3 : 6);
   const items = db.all.filter((x) => !x.ctx && x.long && x.k !== 'fuel-ask');
   const groups = [['good', 'What went well', 'check'], ['warn', 'To work on', 'triangle-alert'], ['info', 'Worth knowing', 'info']]
     .map(([tag, title, ic]) => ({ title, ic, tag, list: items.filter((x) => x.tag === tag) })).filter((g) => g.list.length);
