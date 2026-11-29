@@ -162,7 +162,7 @@ export async function syncGarmin(log = () => {}) {
     recovery.hrv = list;
   } catch (e) { log('HRV unavailable: ' + e.message); }
   try {
-    const sleep = await gget('/sleep-service/sleep/dailySleepSummariesByDate', { startDate: addDays(end, -6), endDate: end });
+    const sleep = await gget('/sleep-service/sleep/dailySleepSummariesByDate', { startDate: addDays(end, -13), endDate: end });
     debug.sleep = Array.isArray(sleep) ? sleep.slice(-1) : sleep;
     recovery.sleep = firstArray(sleep).map((s) => {
       const d = s.dailySleepDTO ?? s;
@@ -171,6 +171,22 @@ export async function syncGarmin(log = () => {}) {
       return { date: d.calendarDate, score, hours: secs ? round1(secs / 3600) : null };
     }).filter((s) => s.date);
   } catch (e) { log('Sleep unavailable: ' + e.message); }
+  try {
+    // Shoes: Garmin gear with distance logged (needs the profile id first)
+    const prof = await gget('/userprofile-service/socialProfile');
+    const pk = prof?.profileId ?? prof?.userProfilePK ?? prof?.id;
+    if (pk) {
+      const gear = firstArray(await gget('/gear-service/gear/filterGear', { userProfilePk: pk }));
+      debug.gear = gear.slice(0, 1);
+      const shoes = gear.filter((g) => /shoe/i.test(g.gearTypeName || '') || !g.gearTypeName);
+      recovery.gear = [];
+      for (const g of shoes.slice(0, 8)) {
+        let km = null;
+        try { const st = await gget(`/gear-service/gear/stats/${g.uuid}`); km = st?.totalDistance != null ? Math.round(st.totalDistance / 1000) : null; } catch (e) { /* stats optional */ }
+        recovery.gear.push({ id: g.uuid, name: g.displayName || g.customMakeModel || [g.gearMakeName, g.gearModelName].filter(Boolean).join(' ') || 'Shoes', km, maxKm: g.maximumMeters ? Math.round(g.maximumMeters / 1000) : null, active: (g.gearStatusName || 'active') === 'active', since: g.dateBegin ? String(g.dateBegin).slice(0, 10) : null });
+      }
+    }
+  } catch (e) { log('Shoes unavailable: ' + e.message); }
   try {
     const vo2 = await gget(`/metrics-service/metrics/maxmet/daily/${addDays(end, -60)}/${end}`, { sport: 'RUNNING' });
     debug.vo2 = Array.isArray(vo2) ? vo2.slice(-1) : vo2;

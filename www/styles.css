@@ -613,3 +613,16 @@ details.adjust.watch { margin-top: 10px; border-top: 0; padding-top: 0; }
 .db-cap { margin: 8px 0 0; font-size: 14px; line-height: 1.45; color: var(--soft); }
 .db-leg { font-size: 12px; font-weight: 500; color: var(--muted); margin-left: 8px; } .db-leg i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin: 0 4px 0 6px; }
 .db-grid div:only-child, .db-grid div:nth-child(3n + 1) { border-left: 0; padding-left: 0; }
+/* Body alerts */
+.body-alert { margin-top: 14px; border-left: 0; }
+.body-alert.lv1 { background: var(--panel); }
+.body-alert.lv2 { background: color-mix(in srgb, var(--warn) 9%, var(--panel)); }
+.body-alert.lv3 { background: color-mix(in srgb, var(--bad) 12%, var(--panel)); }
+.ba-k { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 6px; }
+.lv2 .ba-k { color: var(--warn); } .lv3 .ba-k { color: var(--bad); }
+.ba-t { display: block; font-family: var(--display); font-size: 22px; line-height: 1.1; margin-bottom: 6px; }
+.ba-b { margin: 0 0 8px; font-size: 15px; line-height: 1.5; color: var(--soft); }
+.ba-why summary { list-style: none; display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--muted); cursor: pointer; padding: 4px 0; }
+.ba-why summary::-webkit-details-marker { display: none; }
+.ba-why p { margin: 6px 0 0; font-size: 14px; line-height: 1.5; color: var(--soft); }
+.body-alert .btn.sm { margin-top: 10px; }
