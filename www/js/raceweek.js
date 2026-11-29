@@ -1,3 +1,4 @@
+import { caffeinePlan } from './fuel.js';
 // Race-week mode: pacing, fuel, carb load, race-morning timeline and kit, for the main race and B races.
 const pad = (n) => String(n).padStart(2, '0');
 export const fmtClock = (sec) => { sec = Math.round(sec); const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60; return h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`; };
@@ -47,7 +48,7 @@ export function racePlan(race, me = {}) {
     if (trail && me.fuelStyle === 'diy') {
       fuel.rows = [['Start', '', `Bottle 1: ${me.diy}. Bottle 2: water.`], ['Every 15 min', '', 'A few mouthfuls of drink, then water'], ...(() => { const out = []; for (let m = 95; m * 60 < dur - 15 * 60; m += 35) out.push([fmtClock(m * 60), '', 'Gel + water (drink bottle is done)']); return out; })()];
       fuel.note = 'Refill at aid stations: water bottle every time, drink bottle if they have a sports drink. Your two-bottle setup, exactly as you trained it.';
-    } else fuel.note = `${fuel.rows.length} gels on course, plus 1 spare. ${trail ? 'Carry fluids: about 500 ml an hour, more if it\'s hot. Add electrolytes after 2 hours.' : 'Take water at most aid stations; sip, don\'t gulp.'} Only use gels you\'ve trained with.${long && !trail ? ' Caffeine (only if rehearsed): coffee an hour before the start, plus 100 mg around 2 hours in.' : ''}`;
+    } else fuel.note = `${fuel.rows.length} gels on course, plus 1 spare. ${trail ? 'Carry fluids: about 500 ml an hour, more if it\'s hot. Add electrolytes after 2 hours.' : 'Take water at most aid stations; sip, don\'t gulp.'} Only use gels you\'ve trained with.${long && !trail ? ` Caffeine (only if rehearsed): ${caffeinePlan(me.weight).text}` : ''}`;
   } else if (half || dur > 75 * 60) {
     fuel.rows.push(['0:45', '', 'Gel + water']); if (dur > 100 * 60) fuel.rows.push(['1:20', '', 'Gel + water']);
     fuel.note = 'One or two gels is plenty for a half. Water at aid stations if it\'s warm.';
@@ -64,7 +65,7 @@ export function racePlan(race, me = {}) {
   const morning = [
     [tod(s, bf - 15), 'Wake up', 'Toilet, water, dress (kit laid out last night).'],
     [tod(s, bf), 'Breakfast', km < 15 ? 'Light: toast with honey or a banana.' : `Your practised race breakfast: toast or a bagel with honey, a banana${long ? ', a sports drink' : ''}.`],
-    [tod(s, -60), me.fasted ? 'Your black coffee' : 'Coffee if you usually have one', 'Then get moving: leave time for parking and queues.'],
+    [tod(s, -60), me.fasted ? 'Your usual 300 ml black coffee' : 'Coffee if you usually have one', 'Then get moving: leave time for parking and queues.'],
     [tod(s, -45), 'Arrive', 'Bag drop, then join the toilet queue straight away. It gets long.'],
     [tod(s, long ? -15 : -25), 'Warm-up', long ? '5 min walk, 3 min very easy jog, a few leg swings. Save everything else.' : half || trail ? '10 min easy jog, 4 relaxed strides.' : '10 min jog, drills, 4 strides building to race pace.'],
     ...(km >= 15 ? [[tod(s, -15), 'Gel', 'One gel with a few sips of water.']] : []),
@@ -73,7 +74,7 @@ export function racePlan(race, me = {}) {
   // ---------- Kit ----------
   const kit = ['Bib + pins (or belt)', 'Watch charged, workout loaded', ...(trail ? [] : ['Race shoes (worn in, not new)']), 'Socks you\'ve run long in', 'Shorts + top you\'ve run long in', 'Anti-chafe', 'Sunscreen, cap, sunglasses',
     ...(km >= 15 ? [trail && me.fuelStyle === 'diy' ? `DIY drink bottle + water bottle, gels × ${Math.max(fuel.rows.filter((r) => /Gel/.test(r[2])).length + 1, 1)}` : `Gels × ${Math.max(fuel.rows.length + 1, 2)}`] : []),
-    ...(long && !trail ? ['Caffeine tablet (only if rehearsed)'] : []),
+    ...(long && !trail ? [`Caffeine tablets: ${caffeinePlan(me.weight).top / 100 || 1} (only if rehearsed)`] : []),
     ...(trail ? ['Trail shoes', 'Flask or hydration vest (filled)', 'Electrolytes', 'Any mandatory gear on the race list'] : []),
     'Phone + card', 'Warm layer for the start', 'Post-race clothes + snack', 'Transport / parking sorted'];
   // ---------- Week notes ----------

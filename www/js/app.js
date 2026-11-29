@@ -2,7 +2,7 @@ import { BUILD } from './version.js';
 import { openWorkout } from './workout.js';
 import { icon } from './icons.js';
 import { coachNote, repeatOffences } from './coach.js';
-import { fuelPlan as fuelPlanRaw, DIY_DRINK } from './fuel.js';
+import { fuelPlan as fuelPlanRaw, DIY_DRINK, caffeinePlan } from './fuel.js';
 import { activePause, returnInfo, pauseAdjust, detectGap, REASONS } from './pause.js';
 import { exportBackup, readBackupFile, summarise, restore } from './backup.js';
 import { predict, fmtRace } from './predict.js';
@@ -100,7 +100,7 @@ function settingsForPlan() {
 }
 const mobName = () => S.settings.mobName || 'Mobility';
 const fuelStyle = () => S.settings.fuelStyle || (S.settings.owner ? 'diy' : 'gels');
-const fuelPlan = (d, w) => fuelPlanRaw(d, w, { fasted: !!S.settings.fasted, raceKm: raceKm(), fuelStyle: fuelStyle(), longPace: S.plan ? (planPaces().long[0] + planPaces().long[1]) / 2 : 420 });
+const fuelPlan = (d, w) => fuelPlanRaw(d, w, { fasted: !!S.settings.fasted, raceKm: raceKm(), fuelStyle: fuelStyle(), longPace: S.plan ? (planPaces().long[0] + planPaces().long[1]) / 2 : 420, rehearsal: !!d?.date && rehearsalDates().has(d.date) });
 const raceKm = () => +S.settings.raceKm || 42.195;
 const raceName = () => S.settings.raceName || raceProfile(raceKm()).label;
 // Training paces come from the pace basis (current fitness, once you accept a suggestion) or the goal.
@@ -1677,9 +1677,28 @@ function confirmWipe() {
 // ---------- Router ----------
 function go(tab) { S.tab = tab; if (tab !== 'settings') S.setPage = null; $('#toast').classList.add('hidden'); render(); window.scrollTo(0, 0); }
 let _nt = null;
+// Carb-load and caffeine nudges: race carb-load mornings, the night before a long road race, and the night before race-rehearsal long runs
+function rehearsalDates() {
+  if (!S.plan || raceKm() < 30) return new Set();
+  const longs = S.plan.weeks.filter((w) => ['Build', 'Peak'].includes(w.phase) && !w.cutback).flatMap((w) => w.days.map((d) => dayFor(d.date))).filter((d) => d && d.kind === 'long' && d.km >= 18);
+  return new Set(longs.sort((a, b) => b.km - a.km || b.date.localeCompare(a.date)).slice(0, 3).map((d) => d.date));
+}
+function fuelAlertsFor(date) {
+  const out = []; const w = latestWeight(); const caf = caffeinePlan(w);
+  allRaces().forEach((race) => {
+    const dd = daysBetween(date, race.date); if (dd < 1 || dd > 2) return;
+    const plan = racePlan(race, { weight: w }); const two = /2 days/.test(plan.carbs.when);
+    const g = w ? Math.round(w * (two ? 8 : 6) / 50) * 50 : null;
+    if (two || dd === 1) out.push({ am: true, title: two ? `Carb load: day ${3 - dd} of 2` : `${race.name}: carb up today`, body: `${g ? `About ${g} g of carbs today` : 'Carb-heavy meals today'}: rice, pasta, bread, potatoes, bagels, juice. Easy on fibre and fat. The scale will jump a kilo or two; that's fuel.` });
+    if (dd === 1 && race.km >= 30 && !plan.trail && caf.top) out.push({ title: `${race.name} tomorrow: caffeine plan`, body: `${caf.text} Pack the tablet${caf.top > 100 ? 's' : ''} with your gels tonight.` });
+  });
+  const tmr = addDays(date, 1);
+  if (rehearsalDates().has(tmr)) { const d = dayFor(tmr); out.push({ title: `Tomorrow: race rehearsal (${d.km} km)`, body: `Carb-heavy dinner tonight. Run it on gels, not the drink. Caffeine: ${caf.text}` }); }
+  return out;
+}
 function scheduleReminders() {
   clearTimeout(_nt);
-  _nt = setTimeout(() => { if (!S.plan) return; reschedule({ cfg: S.settings.notify, today: today(), addDays, dayFor, weights: S.weights, mobility: S.mobility, sDone: S.sDone, kmOn: (d) => kmOnDate(S.activities, d), mobName: mobName(), sessionLine: (d) => headline(d).text }); }, 1200);
+  _nt = setTimeout(() => { if (!S.plan) return; reschedule({ cfg: S.settings.notify, today: today(), addDays, dayFor, weights: S.weights, mobility: S.mobility, sDone: S.sDone, kmOn: (d) => kmOnDate(S.activities, d), mobName: mobName(), sessionLine: (d) => headline(d).text, fuelAlerts: fuelAlertsFor }); }, 1200);
 }
 function render() {
   scheduleReminders();

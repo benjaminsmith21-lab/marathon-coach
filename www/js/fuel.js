@@ -3,6 +3,19 @@
 
 // Two-bottle DIY setup: one strong drink, one water; alternating sips mixes to roughly 6–8% in the stomach
 export const DIY_DRINK = '450 ml water + 55 g sugar (about 4½ tbsp) + ¼ tsp salt + a squeeze of lemon';
+// Caffeine: ~3 mg/kg (ISSN 2021: 3–6 mg/kg works; ~2 mg/kg may too). Owner's usual: 300 ml filter coffee ≈ 120 mg
+// (brewed specialty coffee averages ~40 mg/100 ml but varies a lot). Top-up rounded to 100 mg tablets.
+export const COFFEE_MG = 120;
+export function caffeinePlan(weightKg) {
+  const w = +weightKg || 0;
+  if (!w) return { coffee: COFFEE_MG, top: 100, total: COFFEE_MG + 100, text: 'Your usual 300 ml coffee about 60 min before, then a 100 mg caffeine tablet around halfway.' };
+  const target = Math.round(w * 3);
+  let top = Math.min(200, Math.max(100, Math.round((target - COFFEE_MG) / 100) * 100));
+  if (COFFEE_MG + top > w * 6) top = 0;
+  const total = COFFEE_MG + top;
+  return { coffee: COFFEE_MG, top, total, perKg: Math.round(total / w * 10) / 10,
+    text: `Your usual 300 ml coffee about 60 min before (roughly ${COFFEE_MG} mg)${top ? `, then ${top} mg of caffeine (${top / 100} × 100 mg tablet${top > 100 ? 's' : ''}) around halfway` : ''}. That's about ${Math.round(total / w * 10) / 10} mg per kg, in the range shown to help endurance.` };
+}
 export function fuelPlan(d, weightKg = 100, opts = {}) {
   const fasted = opts.fasted !== false; const rk = +opts.raceKm || 42.195;
   const coffee = fasted ? ', plus your black coffee' : '';
@@ -34,7 +47,7 @@ export function fuelPlan(d, weightKg = 100, opts = {}) {
     title: 'Race-day fuel', short: ['Carbs 3 h out. Gel every 30 min.', 'Eat anything. You earned it.'],
     rows: [
       ['Before', '2.5–3 h before the start', `A big carb breakfast: 2 slices of toast or a bagel with honey and jam, a banana, and a sports drink (around 150 g of carbs). ${fasted ? 'Your usual black coffee about an hour before.' : 'Coffee about an hour before if you usually have it.'}`, 'Muscle fuel stores top up overnight; breakfast refills the liver. Use exactly what you practised on long runs. Nothing new on race day.'],
-      ['During', 'From 30 min, every 30–35 min', 'A gel with water at aid stations, aiming for 45–60 g of carbs an hour. If you\'ve rehearsed it: 100 mg of caffeine (tablet or caffeinated gel) at about 2 hours.', 'You only store enough fast fuel for roughly 90 minutes of running. Steady top-ups from early on are what stop the wall at 30 km.'],
+      ['During', 'From 30 min, every 30–35 min', `A gel with water at aid stations, aiming for 45–60 g of carbs an hour.${caffeinePlan(weightKg).top ? ` If you've rehearsed it: ${caffeinePlan(weightKg).top} mg of caffeine at about halfway.` : ''}`, 'You only store enough fast fuel for roughly 90 minutes of running. Steady top-ups from early on are what stop the wall at 30 km.'],
       ['After', 'Within an hour', 'Whatever you fancy, with plenty of fluid. Celebrate.', 'Recovery starts now, and so does the birthday.'],
     ],
   };
@@ -46,7 +59,7 @@ export function fuelPlan(d, weightKg = 100, opts = {}) {
       ['Before', '1.5–2 h before', `Toast with honey and a banana (60–80 g of carbs)${coffee}.`, 'Long runs are where you train your stomach for race morning.'],
       ['Bottles', 'Pack two', `Drink bottle: ${DIY_DRINK}. Second bottle: plain water.`, 'The drink is strong on purpose: chased with water it mixes to about 6–8% in your stomach, the range that empties fast without sloshing.'],
       ['During', 'From 20–30 min, every 15 min', `A few mouthfuls of drink, then a mouthful of water.${extraGels ? ` The drink bottle covers about 90 minutes: add ${extraGels} gel${extraGels > 1 ? 's' : ''} (or a refill) after that, one every 35 min.` : ''}`, 'About 45–60 g of carbs an hour keeps the late-run fade away.'],
-      ...(km >= 18 && ['Build', 'Peak'].includes(d.phase) ? [['Rehearse', 'Race-day practice', 'On 2–3 of these long runs: gels instead of the drink (that\'s race day, no vest) and, if you want caffeine on race day, a 100 mg tablet around halfway.', 'Nothing new on race day. Your gut and your heart rate both need a trial run.']] : []),
+      ...(opts.rehearsal ? [['Rehearse', 'Race rehearsal: this run', `Gels instead of the drink (that's race day, no vest), and the race-day caffeine: ${caffeinePlan(weightKg).text}`, 'Nothing new on race day. Your gut and your heart rate both need a trial run.']] : []),
       ['After', 'Within 30–60 min', 'Carbs and protein: a protein shake or chocolate milk with a banana, then a proper meal.', 'Refill fuel stores and start muscle repair. Don\'t cut calories on long-run days.'],
     ];
     return { title: 'Long-run fuel', short: ['Toast + banana 2 h out. Drink bottle from 20 min.', 'Shake or choc milk now, then a meal.'], rows };
