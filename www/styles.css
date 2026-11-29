@@ -599,3 +599,14 @@ details.adjust.watch { margin-top: 10px; border-top: 0; padding-top: 0; }
 .db-foot { font-size: 13px; color: var(--muted); text-align: center; margin: 18px 0 4px; }
 .sheet-card { overscroll-behavior: contain; touch-action: pan-y; }
 .grab { width: 44px; height: 5px; margin: 2px auto 14px; position: relative; } .grab::before { content: ''; position: absolute; inset: -14px -40px; }
+/* Pre-run focus */
+.coach.focus .coach-h { margin-bottom: 6px; }
+.fc { border-top: 1px solid var(--line); }
+.fc:first-of-type { border-top: 0; }
+.fc summary { list-style: none; display: grid; grid-template-columns: 30px 1fr 22px; gap: 10px; padding: 12px 0; cursor: pointer; align-items: start; }
+.fc summary::-webkit-details-marker { display: none; }
+.fc-ic { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--act) 16%, transparent); color: var(--act); margin-top: 1px; }
+.fc-t { display: flex; flex-direction: column; gap: 3px; } .fc-t b { font-size: 16px; } .fc-t span { font-size: 14px; line-height: 1.45; color: var(--soft); }
+.fc-i { color: var(--muted); margin-top: 3px; transition: color .15s; } .fc[open] .fc-i { color: var(--act); }
+.fc-why { margin: -4px 0 12px 40px; padding: 10px 12px; background: var(--panel2); border-radius: 12px; }
+.fc-why p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--soft); } .fc-why .fc-src { margin-top: 8px; font-size: 12px; color: var(--muted); }

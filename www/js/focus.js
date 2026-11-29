@@ -1,0 +1,119 @@
+// Pre-run focus: 1–3 short cues for the run you're about to do, picked from your recent data.
+// Each cue carries a plain-English "why" and where the idea comes from (research or coaching practice).
+
+const hash = (s) => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
+const pick = (list, seed) => list[hash(seed) % list.length];
+
+export function buildFocus(ctx) {
+  const { d, t } = ctx; const cues = [];
+  const add = (c) => c && cues.push(c);
+  const easy = ['easy', 'long'].includes(d.kind);
+  const cap = d.kind === 'long' ? ctx.caps.long : ctx.caps.easy;
+  const runs = (ctx.acts || []).filter((a) => a.type === 'run' && a.km >= 2 && a.date < t && ctx.daysBetween(a.date, t) <= 21).sort((a, b) => b.date.localeCompare(a.date));
+  const last = runs[0];
+  const lastSp = last ? ctx.splits(last.id) : null;
+
+  // 1. Pain: anything logged in the last 7 days
+  const nig = Object.entries(ctx.niggles || {}).filter(([dt, n]) => n.pain >= 2 && dt <= t && ctx.daysBetween(dt, t) <= 7).sort((a, b) => b[0].localeCompare(a[0]))[0];
+  if (nig) {
+    const [, n] = nig; const area = (n.area || 'that spot').toLowerCase();
+    add({ k: 'pain', icon: 'triangle-alert', score: 90 + n.pain, short: `your ${area}`,
+      title: `Check in with your ${area}`,
+      line: `You logged it at ${n.pain}/10. Score it every 10 minutes: 0–3 is fine, 4–5 means slow down and head home the short way, above 5 means stop and walk.`,
+      why: 'Pain during a run is information, not a test of toughness. Physios use this traffic-light method for running niggles. In a Swedish trial, runners with Achilles pain kept training as long as pain stayed at 5/10 or less and had settled by the next morning. They recovered as well as those who stopped completely. The real test is tomorrow morning: it should feel no worse than today.',
+      src: 'Research: Silbernagel KG et al., Am J Sports Med 2007 (pain-monitoring model).' });
+  }
+
+  // 2. Heart rate: easy days, especially if recent easy runs drifted over the cap
+  if (easy && cap) {
+    const recentEasy = runs.filter((a) => a.hr && ctx.kindOf(a.date) !== 'quality').slice(0, 4);
+    const over = recentEasy.filter((a) => a.hr > cap).length;
+    const share = lastSp && lastSp.length ? lastSp.filter((x) => x.hr > cap + 2).reduce((s, x) => s + x.d, 0) / lastSp.reduce((s, x) => s + x.d, 0) : null;
+    const issue = over >= 2 || (share != null && share >= 0.25);
+    add({ k: 'hr', icon: 'heart-pulse', score: issue ? 80 : 40, short: `heart rate under ${cap}`,
+      title: `Keep your heart rate under ${cap}`,
+      line: pick([
+        `Think of a diesel engine at low revs: it can run all day. Use the talk test: if you can't say a full sentence, slow down${d.hillyEasy || ctx.hilly ? ' or walk the climb' : ''}.`,
+        `Run like you're chatting with a mate. If you can't get a full sentence out, ease off until you can.`,
+        `Slower than feels right is correct today. If you're breathing too hard to talk in full sentences, back off.`,
+      ], t + 'hr') + (issue ? ` ${over >= 2 ? `${over} of your last ${recentEasy.length} easy runs went over.` : `Last run, ${Math.round(share * 100)}% of it was over.`}` : ''),
+      why: 'Easy running builds the aerobic engine, more small blood vessels and more energy-making machinery in your muscles, without the fatigue that wrecks your next session. Most runners run easy days too hard. The talk test is a reliable stand-in for a lab test: studies show the point where talking gets hard sits close to the first breathing threshold, the top of the easy zone.',
+      src: 'Research: Reed JL, Pipe AL, Curr Opin Cardiol 2014 (talk test review); Seiler 2010 (80/20 training).' });
+  }
+
+  // 3. Cadence: recent average below target
+  const cads = runs.filter((a) => a.cad).slice(0, 4).map((a) => a.cad);
+  const cadAvg = cads.length ? Math.round(cads.reduce((a, b) => a + b, 0) / cads.length) : null;
+  if (cadAvg && ctx.cadTarget && cadAvg < ctx.cadTarget - 2 && d.kind !== 'race') {
+    add({ k: 'cad', icon: 'footprints', score: 60 + Math.min(15, ctx.cadTarget - cadAvg), short: 'quick, light steps',
+      title: `Quick, light steps (${ctx.cadTarget} a minute)`,
+      line: pick([
+        `Imagine the ground is hot sand: quick, light contacts. Your recent average is ${cadAvg}. Turn on the metronome in your Garmin run settings at ${ctx.cadTarget} for the first 10 minutes, then hold the rhythm.`,
+        `Shorter, quicker steps, landing under your hips, not out in front. Recent average ${cadAvg}, target ${ctx.cadTarget}. The watch metronome makes it automatic.`,
+      ], t + 'cad'),
+      why: 'A University of Wisconsin study had runners keep the same speed but take more steps. 5% more steps a minute cut the load on the knee, and 10% more cut it at the hip too. Quicker steps land closer under your body, so each one brakes you less and hits softer. The target rises by about 1 step every 10 days so it never feels forced.',
+      src: 'Research: Heiderscheit BC et al., Med Sci Sports Exerc 2011.' });
+  }
+
+  // 4. Form late in the run: last run's cadence dropped in the final third
+  if (lastSp && lastSp.length >= 6 && (d.kind === 'long' || d.km >= 10)) {
+    const full = lastSp.filter((x) => x.d >= 0.9 && x.cad); const n = Math.floor(full.length / 3);
+    if (n >= 2) {
+      const avg = (a) => a.reduce((s, x) => s + x.cad, 0) / a.length;
+      const drop = Math.round(avg(full.slice(0, n)) - avg(full.slice(-n)));
+      if (drop >= 4) add({ k: 'tall', icon: 'arrow-up', score: 55, short: 'running tall late on',
+        title: 'Last third: run tall',
+        line: 'Last run your steps slowed when you got tired. When your legs feel heavy, picture a string pulling up from the top of your head: tall hips, eyes on the horizon, quick feet. Do a 30-second check every kilometre.',
+        why: `In your last run, steps per minute fell by ${drop} in the final third. Tired runners tend to slump at the hips and reach out with longer strides, so each landing hits harder. Running tall keeps your feet landing under you. The posture cue is standard coaching practice; the benefit of quicker steps is backed by the Wisconsin step-rate research.`,
+        src: 'Coaching practice, supported by Heiderscheit BC et al., 2011.' });
+    }
+  }
+
+  // 5. Start slower: last long run's HR rose a lot or pace faded
+  if ((d.kind === 'long' || d.km >= 14) && lastSp && lastSp.length >= 8 && last.hr) {
+    const half = Math.floor(lastSp.length / 2); const hr1 = lastSp.slice(0, half).reduce((s, x) => s + (x.hr || 0), 0) / half; const hr2 = lastSp.slice(half).reduce((s, x) => s + (x.hr || 0), 0) / (lastSp.length - half);
+    if (hr2 - hr1 >= 8) add({ k: 'start', icon: 'gauge', score: 58, short: 'a slow first 3 km',
+      title: 'First 3 km: slower than feels right',
+      line: `Like warming up a car before you tow a trailer. Last long run your heart rate rose ${Math.round(hr2 - hr1)} beats from the first half to the second. A gentler start keeps more in the tank.`,
+      why: 'Heart rate naturally drifts up during a long run as you warm up, sweat and use up fuel. Starting hot speeds that up. A slow first few kilometres is the simplest way to finish strong, and it is the same pacing that wins marathons.',
+      src: 'Coaching practice; heart-rate drift research: Wingo JE et al., 2005.' });
+  }
+
+  // 6. Hills: club hill days, hill sprints, hilly easy runs
+  if (d.hillSprints) add({ k: 'sprints', icon: 'mountain', score: 50, short: 'relaxed hill sprints',
+    title: 'Hill sprints: fast but relaxed',
+    line: '8–10 seconds up the steepest part, hard but smooth, then walk all the way down. Stop the set if your form falls apart. Quality over quantity.',
+    why: 'Short hill sprints build leg power and running economy with very little fatigue, because each effort is too short to tire you out. The hill also makes it harder to overstride, so it is gentler on your legs than flat sprints.',
+    src: 'Coaching practice for endurance runners.' });
+  else if (d.hillyEasy || /hill/i.test(d.title || '')) add({ k: 'climb', icon: 'mountain', score: 45, short: 'easy on the climbs',
+    title: 'Climbs: same effort, smaller steps',
+    line: 'Change down a gear like on a bike: shorter, quicker steps up the hill, and let the pace drop. Keep your heart rate on target, not your speed.',
+    why: 'Climbing costs far more energy for the same speed, so holding your flat pace uphill pushes your heart rate out of the easy zone. Shorter steps on a climb keep the effort steady and save your legs.',
+    src: 'Coaching practice; effort-based pacing on hills.' });
+
+  // 7. Readiness low
+  if (ctx.readiness && ctx.readiness !== 'green') add({ k: 'ready', icon: 'battery-low', score: 85, short: 'an easier day',
+    title: ctx.readiness === 'red' ? 'Recovery run only' : 'Ease off today',
+    line: 'Your overnight heart-rate variability and sleep suggest you haven\'t fully recovered. Run 5 beats under your usual cap, or cut it short. A gentle run today beats a hard one you pay for all week.',
+    why: 'Heart-rate variability (HRV) usually drops when your body is still recovering from training, stress, illness or alcohol. Studies where runners trained hard only on normal-HRV days found they improved at least as much as runners on a fixed plan.',
+    src: 'Research: Kiviniemi AM et al., 2007; Vesterinen V et al., 2016.' });
+
+  // 8. Long-run fuel reminder
+  if (ctx.fuel) add({ k: 'fuel', icon: 'cookie', score: 35, short: 'early fuel',
+    title: ctx.fuel.diy ? 'Sip from 20 minutes' : `First gel at ${ctx.fuel.first} minutes`,
+    line: ctx.fuel.diy ? `Drink every 15 minutes from 20 minutes, even if you feel fine. Pack: ${ctx.fuel.what}.` : `Then one every ${ctx.fuel.every || ctx.fuel.first} minutes. Pack: ${ctx.fuel.what}.`,
+    why: 'Your muscles store enough carbohydrate for roughly 90 minutes of running. Fuelling early tops it up before it runs low, so the last hour feels like the first. Long runs are also where your stomach learns to handle race-day fuel.',
+    src: 'Research: Burke LM et al., J Sports Sci 2011 (carbohydrate guidelines).' });
+
+  // Default: relaxed upper body, so there's always one useful cue
+  if (!cues.length) add({ k: 'relax', icon: 'wind', score: 10, short: 'relaxed shoulders',
+    title: 'Loose shoulders, soft hands',
+    line: 'Every kilometre, drop your shoulders away from your ears and unclench your hands, like you\'re carrying crisps you don\'t want to crush.',
+    why: 'Tension in your shoulders and hands wastes energy and tightens your breathing. A quick relaxation check is one of the simplest running form habits.',
+    src: 'Coaching practice.' });
+
+  cues.sort((a, b) => b.score - a.score);
+  const top = cues.slice(0, 3);
+  const headline = top.length >= 2 ? `Focus: ${top[0].short} and ${top[1].short}.` : `Focus: ${top[0].short}.`;
+  return { headline: headline.charAt(0).toUpperCase() + headline.slice(1), cues: top };
+}

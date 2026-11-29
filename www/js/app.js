@@ -20,6 +20,7 @@ import { store, today, addDays, mondayOf, fmtDate, daysBetween, fmtDuration, par
 import { generatePlan, marathonFromVo2, paces, paceLabel, raceProfile, marathonEquivalent } from './plan.js';
 import { buildDebrief } from './debrief.js';
 import { scienceHtml } from './science.js';
+import { buildFocus } from './focus.js';
 import { fetchRunDetail, syncGarmin, syncStrava, parseCsv, mergeActivities, fitnessFrom, kmOnDate, strengthOnDate, readiness, stravaAuthUrl, stravaExchange, STRAVA_REDIRECT } from './data.js';
 
 // Defaults for a new install (setup fills in the rest)
@@ -464,6 +465,16 @@ async function syncRunDetails(log = () => {}) {
 }
 function coachHtml() {
   if (!S.plan) return '';
+  // A run still to do today: the coach card becomes a short pre-run focus, not yesterday's debrief
+  { const t = today(); const d = dayFor(t);
+    if (d && d.km && d.kind !== 'rest' && kmOnDate(S.activities, t) < d.km * 0.6) {
+      const f = buildFocus({ d, t, acts: S.activities, splits: (id) => S.runDetail[id]?.splits || null, caps: hrCaps(), cadTarget: cadenceTarget(t),
+        niggles: S.niggles, readiness: readiness(S.recovery)?.level, kindOf: (dt) => dayFor(dt)?.kind, daysBetween, fuel: runFuel(d) && (d.km * longPaceSec()) >= 75 * 60 ? runFuel(d) : null });
+      return `<section class="coach focus"><div class="coach-k">${icon('sparkles', 14)} Coach · before you run</div>
+        <div class="coach-h">${esc(f.headline)}</div>
+        ${f.cues.map((c) => `<details class="fc"><summary><span class="fc-ic">${icon(c.icon, 16)}</span><span class="fc-t"><b>${esc(c.title)}</b><span>${esc(c.line)}</span></span><span class="fc-i" aria-label="Why">${icon('info', 16)}</span></summary>
+          <div class="fc-why"><p>${esc(c.why)}</p><p class="fc-src">${esc(c.src)}</p></div></details>`).join('')}</section>`;
+    } }
   const n = coachNote(coachApi());
   const lastRun = S.activities.filter((a) => a.type === 'run' && a.km && daysBetween(a.date, today()) <= 1).sort((a, b) => b.date.localeCompare(a.date))[0];
   const db = lastRun ? debriefFor(lastRun, true) : null;
