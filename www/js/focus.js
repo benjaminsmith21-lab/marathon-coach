@@ -105,12 +105,36 @@ export function buildFocus(ctx) {
     why: 'Your muscles store enough carbohydrate for roughly 90 minutes of running. Fuelling early tops it up before it runs low, so the last hour feels like the first. Long runs are also where your stomach learns to handle race-day fuel.',
     src: 'Research: Burke LM et al., J Sports Sci 2011 (carbohydrate guidelines).' });
 
-  // Default: relaxed upper body, so there's always one useful cue
-  if (!cues.length) add({ k: 'relax', icon: 'wind', score: 10, short: 'relaxed shoulders',
-    title: 'Loose shoulders, soft hands',
-    line: 'Every kilometre, drop your shoulders away from your ears and unclench your hands, like you\'re carrying crisps you don\'t want to crush.',
-    why: 'Tension in your shoulders and hands wastes energy and tightens your breathing. A quick relaxation check is one of the simplest running form habits.',
-    src: 'Coaching practice.' });
+  // Form cues: one per run, rotated so it doesn't nag. A knee niggle brings the forward-lean cue forward.
+  const kneeSore = nig && /knee/i.test(nig[1].area || '');
+  const FORM = {
+    lean: { k: 'lean', icon: 'arrow-up', short: 'a slight forward lean',
+      title: 'Hips over your feet, slight lean',
+      line: 'Run tall, then tip forward a touch from the ankles, as if a hand is gently pushing between your shoulder blades. Hips stay over your feet, not sitting back.',
+      why: 'In a lab study of 24 runners, a small forward lean of the upper body lowered the load on the kneecap joint, while running very upright raised it. The load shifts a little towards the hips instead, so keep it subtle: a lean, not a stoop.',
+      src: 'Research: Teng HL, Powers CM, J Orthop Sports Phys Ther 2014.' },
+    land: { k: 'land', icon: 'footprints', short: 'feet landing under you',
+      title: 'Land under your hips',
+      line: 'Don\'t change which part of your foot lands first. Just let it land close under your body, not reaching out in front, like stepping onto a moving walkway.',
+      why: 'A 2020 review of 53 studies found no proof that switching to the forefoot cuts injuries or saves energy. It moves the load from your knees to your calves and Achilles, so the authors advised uninjured heel strikers not to switch. Reaching out in front is the habit worth fixing; quicker steps fix it naturally.',
+      src: 'Research: Anderson LM et al., Sports Med 2020.' },
+    arms: { k: 'arms', icon: 'wind', short: 'loose shoulders',
+      title: 'Loose shoulders, relaxed arms',
+      line: 'Drop your shoulders away from your ears, elbows bent about 90°, hands brushing your hips as they swing forward and back, not across your body. Hold them like you\'re carrying crisps you don\'t want to crush.',
+      why: 'Your arms balance the twist of your legs. When researchers stopped runners swinging their arms, running cost more energy: 3% more even with the arms held relaxed behind the back. A loose, natural swing is the free option; tension in the shoulders just wastes energy.',
+      src: 'Research: Arellano CJ, Kram R, J Exp Biol 2014.' },
+    ankles: { k: 'ankles', icon: 'footprints', short: 'letting your ankles work',
+      title: 'Let your ankles do their job',
+      line: 'Don\'t try to stop your ankles rolling in. That inward roll is your foot\'s built-in shock absorber. Stronger calves and hips from your prehab are what keep it under control.',
+      why: 'A Danish study followed 927 new runners for a year, all in neutral shoes. Runners whose feet rolled in were not injured more often than anyone else. Trying to block the movement on purpose can just move the stress somewhere else.',
+      src: 'Research: Nielsen RO et al., Br J Sports Med 2014.' },
+  };
+  const shown = new Set(cues.map((c) => c.k));
+  let order = ['lean', 'arms', 'land', 'ankles'].filter((k) => !(k === 'land' && shown.has('cad')) && !(k === 'lean' && shown.has('tall')));
+  const dayN = Math.floor(Date.parse(t + 'T12:00:00Z') / 864e5);
+  let formKey = order[dayN % order.length];
+  if (kneeSore && order.includes('lean')) formKey = 'lean';
+  add({ ...FORM[formKey], score: kneeSore && formKey === 'lean' ? 70 : 30 });
 
   cues.sort((a, b) => b.score - a.score);
   const top = cues.slice(0, 3);
