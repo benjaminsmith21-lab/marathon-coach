@@ -1720,6 +1720,34 @@ document.addEventListener('click', (ev) => {
   if (sheetOpen && S._openDay) openDay(S._openDay); else render();
 });
 $('#sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') { $('#sheet').classList.add('hidden'); render(); } });
+// Swipe down to dismiss any sheet: drag from the handle, or anywhere once the sheet is scrolled to the top
+(() => {
+  const wrap = $('#sheet'), card = $('#sheet-card'); let y0 = null, t0 = 0, dy = 0, dragging = false, fromGrab = false;
+  const reset = () => { card.style.transition = 'transform .2s ease-out'; card.style.transform = ''; wrap.style.background = ''; };
+  card.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 1) return;
+    const r = card.getBoundingClientRect(); fromGrab = e.touches[0].clientY - r.top < 44;
+    if (card.scrollTop > 0 && !fromGrab) { y0 = null; return; }
+    y0 = e.touches[0].clientY; t0 = Date.now(); dy = 0; dragging = false; card.style.transition = 'none';
+  }, { passive: true });
+  card.addEventListener('touchmove', (e) => {
+    if (y0 == null) return;
+    dy = e.touches[0].clientY - y0;
+    if (!dragging && (dy < 6 || (card.scrollTop > 0 && !fromGrab))) { if (dy < -6) y0 = null; return; }
+    dragging = true; if (e.cancelable) e.preventDefault();
+    card.style.transform = `translateY(${Math.max(0, dy)}px)`;
+    wrap.style.background = `rgba(0,0,0,${0.6 * Math.max(0, 1 - dy / (card.offsetHeight || 1))})`;
+  }, { passive: false });
+  card.addEventListener('touchend', () => {
+    if (y0 == null || !dragging) { y0 = null; return; }
+    const v = dy / Math.max(1, Date.now() - t0); y0 = null;
+    if (dy > Math.min(140, card.offsetHeight * 0.3) || v > 0.6) {
+      card.style.transition = 'transform .18s ease-in'; card.style.transform = `translateY(${card.offsetHeight}px)`;
+      setTimeout(() => { wrap.classList.add('hidden'); card.style.transform = ''; card.style.transition = ''; wrap.style.background = ''; render(); }, 170);
+    } else reset();
+  });
+  card.addEventListener('touchcancel', () => { if (dragging) reset(); y0 = null; });
+})();
 
 if (!S.plan) S.tab = S.settings.raceDate ? 'today' : 'settings';
 if (!S.settings.profileV) openOnboarding({ S, save, store, toast, finish: async ({ garmin }) => {
