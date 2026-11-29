@@ -1526,7 +1526,7 @@ if (!S.settings.profileV) openOnboarding({ S, save, store, toast, finish: async 
 render();
 // ---------- Live updates ----------
 function updateStatus(kind, info, manual) {
-  if (kind === 'ready') showBar(`Update ready (build ${info.build})`, 'Restart now', info.apply);
+  if (kind === 'ready') { showBar(`Update ready (build ${info.build})`, 'Restart now', info.apply); if (manual) toast({ t: `Build ${info.build} is ready`, s: 'Tap Restart now at the bottom, or close and reopen the app' }); }
   else if (kind === 'native') showBar('A full app update is needed (one-off)', 'Download', () => { location.href = info.apk; });
   else if (manual && kind === 'none') toast(`You're on the latest version (build ${BUILD})`);
   else if (manual && kind === 'error') toast("Couldn't check for updates: " + (info?.message || info), 5000);
