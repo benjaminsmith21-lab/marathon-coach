@@ -399,7 +399,7 @@ function debriefFor(run, record = false) {
   const db = buildDebrief({
     run, plan: dayFor(run.date), splits: S.runDetail[run.id]?.splits || null, acts: S.activities, caps: hrCaps(), cadTarget: cadenceTarget(run.date),
     raceDate: S.settings.raceDate, raceName: raceName(), raceKm: raceKm(), birthday: S.settings.birthday || '', bRaces: (S.settings.bRaces || []).filter((b) => b.date),
-    fuel: S.runFuel[run.date], hist: { runs: prior, v }, daysBetween, fmtDate,
+    fuel: S.runFuel[run.date], hist: { runs: prior, v }, daysBetween, fmtDate, readiness: run.date === today() ? readiness(S.recovery)?.level : null,
     week: w && lastRun ? { phase: w.phase, n: w.week, actual: actualKm(w), planned: plannedKm(w), lastRun } : null,
   });
   if (record && db && !(S.dbHist.runs || []).some((h) => h.date === run.date)) {
