@@ -228,6 +228,10 @@ export function generatePlan(settings, fitness, startDate) {
           const mpKm = Math.max(3, Math.min(5, ckm - 3));
           Object.assign(d, { kind: 'mp', title: `${clubName} + ${R.paceName}`, km: ckm, pace: 'mp', detail: `With the club: 2 km easy, ${mpKm} km @ ${R.paceName} (${fmtPace(p.mp)}/km), then easy to finish.` });
         } else {
+          const lastCE = days.reduce((m, x, k) => (x.slot === 'CE' && k !== cmpIdx ? k : m), -1);
+          // Hill access at the club: the last easy club run of the week gets short hill sprints from Build on
+          const sprints = settings.clubHills && ['Build', 'Peak'].includes(phase) && !cutback && !isRaceWeek && i !== cmpIdx && i === lastCE;
+          if (sprints) { Object.assign(d, { kind: 'easy', title: `${clubName}: ${ckm} km + hill sprints`, km: ckm, pace: 'easy', hillSprints: true, detail: `${EASY_DETAIL} Near the end: 6–8 × 10-second hill sprints, fast but relaxed, then walk all the way back down. Short enough not to tire you; great for power and tendon strength.` }); fixedKm += d.km; return; }
           const strides = strideWeek && !cutback && !isRaceWeek && i !== cmpIdx;
           Object.assign(d, { kind: 'easy', title: `${clubName}: ${isRaceWeek ? Math.min(ckm, 5) : ckm} km`, km: isRaceWeek ? Math.min(ckm, 5) : ckm, pace: 'easy', detail: `${EASY_DETAIL} Run your own pace, not the group's.${strides ? ' Finish with 4×20 s strides (relaxed, quick feet).' : ''}` });
         }
@@ -322,6 +326,8 @@ export function generatePlan(settings, fitness, startDate) {
     out.push({ week: w + 1, mon, phase, cutback, plannedKm, days, hold: cutback || hasB || postB });
   }
   applyBRaces(out, settings.bRaces || [], p, aName);
+  hillyEasyBefore(out, settings.bRaces || [], !!settings.clubHills);
+  out.flatMap((w) => w.days).forEach((d) => { if (d.hillSprints && !/hill sprints/.test(d.title)) delete d.hillSprints; if (d.hillyEasy && !/over the hill/.test(d.title)) delete d.hillyEasy; });
   applyCourse(out, raceDate, R.km, +settings.raceGain || 0, settings.raceName || '');
   return { generatedAt: new Date().toISOString(), start: firstWeekMon, raceDate, goalSec, raceKm: R.km, raceName: aName, weeks: out, paces: p, inputs: { settings, fitness } };
 }
@@ -351,6 +357,19 @@ function applyCourse(weeks, raceDate, km, gain, name) {
 export function bRaceRecoveryDays(km, gain = 0) {
   return Math.max(2, Math.ceil(km / 8 + gain / 600));
 }
+function hillyEasyBefore(weeks, races, clubHills) {
+  if (!clubHills) return;
+  races.filter((r) => r.date && (+r.gain > 300 || /trail/i.test(r.name || ''))).forEach((r) => {
+    weeks.flatMap((w) => w.days).forEach((d) => {
+      const back = daysBetween(d.date, r.date);
+      if (back > 7 && back <= 28 && d.kind === 'easy' && dayIdx(d.date) === 0 && !d.hillSprints) {
+        d.title = d.title.replace(/: (\d+(\.\d)?) km$/, ': $1 km, over the hill'); d.hillyEasy = true;
+        d.detail = `Take the easy route over the hill: climbing practice for ${r.name || 'the trail race'} without a hard session. Easy heart rate the whole way; walk the steep bits if it climbs.`;
+      }
+    });
+  });
+}
+const dayIdx = (date) => (new Date(date + 'T00:00:00').getDay() + 6) % 7;
 function applyBRaces(weeks, races, p, aName = 'The marathon') {
   const allDays = weeks.flatMap((w) => w.days.map((d) => ({ d, w })));
   const find = (date) => allDays.find((x) => x.d.date === date);

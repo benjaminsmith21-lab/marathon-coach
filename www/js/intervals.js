@@ -84,6 +84,7 @@ export function workoutText(d, p, hr = null) {
   if ((m = det.match(/(\d+)\s*min continuous @ threshold/))) return `${wu}\n- ${m[1]}m ${pr(p.tempo)}${cd}`;
   if ((m = det.match(/([\d.]+)\s*km continuous @ threshold/))) return `${wu}\n- ${km(+m[1])} ${pr(p.tempo)}${cd}`;
   if ((m = det.match(/([\d.]+)\s*km @ marathon pace/))) return `${wu}\n- Marathon pace ${km(+m[1])} ${p1(p.mp)}${cd}`;
+  if (d.hillSprints) return `- ${km(Math.max(1, d.km - 0.8))} ${useHr ? hrBand(hr.easy, hr.max) : pr(p.easy)}\n\nHill sprints 7x\n- Sprint uphill 10s Z5 HR\n- Walk back down 90s Z1 HR`;
   // Easy / recovery / shake-out / anything else
   const rng = /recovery|shake/i.test(d.title) ? p.recovery : p.easy;
   if (useHr) return `- ${km(d.km)} ${hrBand(/recovery|shake/i.test(d.title) ? hr.easy - 5 : hr.easy, hr.max)}`;

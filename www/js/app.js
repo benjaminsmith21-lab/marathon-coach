@@ -90,7 +90,7 @@ function toast(msg, ms = 2600) {
 // ---------- Plan helpers ----------
 function settingsForPlan() {
   const s = S.settings;
-  return { raceGain: +S.settings.raceGain || 0, raceKm: raceKm(), raceName: raceName(), hrEasy: hrCaps().easy, hrLong: hrCaps().long, raceDate: s.raceDate, goalSec: goalSeconds(), runDays: +s.runDays, strengthDays: (s.strengthDow || []).length || +s.strengthDays || 0, strengthDow: s.strengthDow, longDay: +s.longDay, kb: String(s.kb).split(/[,\s]+/).map(Number).filter(Boolean).sort((a, b) => a - b), club: s.club, bRaces: (s.bRaces || []).filter((r) => r.date && r.km && r.date < s.raceDate) };
+  return { clubHills: S.settings.club?.hillAccess ?? !!S.settings.owner, raceGain: +S.settings.raceGain || 0, raceKm: raceKm(), raceName: raceName(), hrEasy: hrCaps().easy, hrLong: hrCaps().long, raceDate: s.raceDate, goalSec: goalSeconds(), runDays: +s.runDays, strengthDays: (s.strengthDow || []).length || +s.strengthDays || 0, strengthDow: s.strengthDow, longDay: +s.longDay, kb: String(s.kb).split(/[,\s]+/).map(Number).filter(Boolean).sort((a, b) => a - b), club: s.club, bRaces: (s.bRaces || []).filter((r) => r.date && r.km && r.date < s.raceDate) };
 }
 const mobName = () => S.settings.mobName || 'Mobility';
 const fuelStyle = () => S.settings.fuelStyle || (S.settings.owner ? 'diy' : 'gels');
@@ -204,8 +204,14 @@ function busyAdjust(d) {
   }
   return out;
 }
+function flattenIfSore(d, date) {
+  if (!d || !(d.hillSprints || d.hillyEasy)) return d;
+  const recent = [0, 1, 2].map((k) => S.niggles[addDays(date, -k)]).find((n) => n);
+  if (!recent || !(recent.pain >= 3) || date < today()) return d;
+  return { ...d, hillSprints: false, hillyEasy: false, title: d.title.replace(/ \+ hill sprints|, over the hill/, ''), detail: `Flat today: you logged ${recent.area || 'pain'} at ${recent.pain}/10, so the hill extras are off until it settles. Easy and relaxed.` };
+}
 function dayFor(date) {
-  const d0 = dayForInner(date);
+  const d0 = flattenIfSore(dayForInner(date), date);
   return S.plan ? pauseAdjust(d0, date, S.pauses, paceLabel(planPaces(), 'easy')) : d0;
 }
 function dayForInner(date) {
@@ -1376,6 +1382,8 @@ function renderSettings() {
         <label>Strength days</label><div class="dowrow">${DAY_NAMES.map((dn, i) => `<button class="pb ${(s.strengthDow || []).includes(i) ? 'on' : ''}" data-sdow="${i}">${dn}</button>`).join('')}</div>
         <div class="small muted" style="margin-top:6px">Days next to your long run get an upper-body session.</div></div>
         <div class="card"><b>Club runs</b><label>Club name</label><input id="clubName" value="${esc(s.club?.name || '')}">
+        <label class="chk"><input type="checkbox" id="clubHill" ${(s.club?.hillAccess ?? !!s.owner) ? 'checked' : ''}> I can use a hill on any club day</label>
+        <div class="small muted">Adds short hill sprints to one easy club run a week from the Build phase, and easy runs over the hill before a trail race. They switch off when you log pain at 3/10 or more. Rebuild the plan after changing.</div>
         ${DAY_NAMES.map((dn, i) => { const c = s.club?.days?.[i] || { type: 'none' }; return `<div class="grid2" style="align-items:end"><div><label>${dn}</label><select data-cd="${i}" data-cf="type"><option value="none" ${c.type === 'none' ? 'selected' : ''}>None</option><option value="easy" ${c.type === 'easy' ? 'selected' : ''}>Flat run (km)</option><option value="hills" ${c.type === 'hills' ? 'selected' : ''}>Hills (min)</option></select></div><div>${c.type === 'easy' ? `<input data-cd="${i}" data-cf="km" inputmode="decimal" value="${esc(c.km ?? 7)}">` : c.type === 'hills' ? `<input data-cd="${i}" data-cf="min" inputmode="numeric" value="${esc(c.min ?? 45)}">` : ''}</div></div>`; }).join('')}</div>`;
     }
     if (pg === 'equipment') body += `<div class="card">${equipForm(s)}</div><div class="small muted" style="padding:0 4px">Missing kit gets swapped for the closest alternative automatically.</div>`;
@@ -1447,6 +1455,7 @@ function renderSettings() {
   }));
   view.querySelectorAll('[data-cdet]').forEach((b) => b.addEventListener('click', () => { S.settings.coachDetail = b.dataset.cdet; save(); renderSettings(); }));
   $('#dryTarget')?.addEventListener('change', (e) => { S.settings.dryTarget = +e.target.value; save(); });
+  $('#clubHill')?.addEventListener('change', (e) => { (S.settings.club ||= { days: {} }).hillAccess = e.target.checked; save(); });
   $('#clubName')?.addEventListener('change', (e) => { (S.settings.club ||= { days: {} }).name = e.target.value.trim(); save(); });
   view.querySelectorAll('[data-cd]').forEach((el) => el.addEventListener('change', () => {
     const club = (S.settings.club ||= { name: '', days: {} }); club.days ||= {};
