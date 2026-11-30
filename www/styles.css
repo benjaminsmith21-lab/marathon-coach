@@ -626,3 +626,7 @@ details.adjust.watch { margin-top: 10px; border-top: 0; padding-top: 0; }
 .ba-why summary::-webkit-details-marker { display: none; }
 .ba-why p { margin: 6px 0 0; font-size: 14px; line-height: 1.5; color: var(--soft); }
 .body-alert .btn.sm { margin-top: 10px; }
+.sot { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+.sot-o { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; text-align: left; background: var(--panel2); border: 2px solid transparent; border-radius: 14px; padding: 12px; color: var(--text); font: inherit; }
+.sot-o b { font-family: var(--display); font-size: 22px; } .sot-o span { font-size: 12px; color: var(--muted); line-height: 1.3; }
+.sot-o.on { border-color: var(--act); }

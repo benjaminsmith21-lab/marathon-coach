@@ -13,7 +13,7 @@ import { band, thresholds, ageOn, bracketLabel, trend as vo2Trend, vo2Moment, TO
 import { openOnboarding, equipForm, bindEquip, GARMIN_STEPS, INTERVALS_STEPS, stepsHtml } from './onboard.js';
 import { unfilteredLine, pliLine, unlockPack, hasPack } from './unfiltered.js';
 import { LIB } from './exlib.js';
-import { PREHAB, mobilityFocus, isLegFree, strengthSession, runWarmup, strengthWarmup, stepLoad, DB_LB, applyTime, WHY, dbLadder } from './strength.js';
+import { PREHAB, mobilityFocus, isLegFree, strengthSession, expressSession, runWarmup, strengthWarmup, stepLoad, DB_LB, applyTime, WHY, dbLadder } from './strength.js';
 import { appReady, checkForUpdate } from './updater.js';
 import { pushToIntervals, thresholdPaceLabel } from './intervals.js';
 import { store, today, addDays, mondayOf, fmtDate, daysBetween, fmtDuration, parseHms, round1, esc, DAY_NAMES, dayIndex } from './util.js';
@@ -45,6 +45,7 @@ const S = {
   runFuel: store.get('runFuel', {}),
   dbHist: store.get('dbHist', { runs: [] }),
   sleepHist: store.get('sleepHist', {}),
+  express: store.get('express', {}),
   alertsSeen: store.get('alertsSeen', {}),
   sDone: store.get('sDone', {}),
   busy: store.get('busy', {}),
@@ -79,7 +80,7 @@ async function doPush(manual) {
 const save = () => {
   schedulePush();
   store.set('settings', S.settings); store.set('activities', S.activities); store.set('recovery', S.recovery);
-  store.set('plan', S.plan); store.set('overrides', S.overrides); store.set('lastSync', S.lastSync); store.set('niggles', S.niggles); store.set('weights', S.weights); store.set('loads', S.loads); store.set('loadLog', S.loadLog); store.set('exNotes', S.exNotes); store.set('exTimes', S.times); store.set('fueled', S.fueled); store.set('prehabDone', S.prehabDone); store.set('runDetail', S.runDetail); store.set('runFuel', S.runFuel); store.set('dbHist', S.dbHist); store.set('sleepHist', S.sleepHist); store.set('alertsSeen', S.alertsSeen); store.set('sDone', S.sDone); store.set('busy', S.busy); store.set('drinks', S.drinks); store.set('hrvHist', S.hrvHist); store.set('vo2Hist', S.vo2Hist); store.set('pauses', S.pauses); store.set('predHist', S.predHist); store.set('exHist', S.exHist); store.set('raceKit', S.raceKit); store.set('pbs', S.pbs); store.set('sleepHist', S.sleepHist); store.set('mobility', S.mobility);
+  store.set('plan', S.plan); store.set('overrides', S.overrides); store.set('lastSync', S.lastSync); store.set('niggles', S.niggles); store.set('weights', S.weights); store.set('loads', S.loads); store.set('loadLog', S.loadLog); store.set('exNotes', S.exNotes); store.set('exTimes', S.times); store.set('fueled', S.fueled); store.set('prehabDone', S.prehabDone); store.set('runDetail', S.runDetail); store.set('runFuel', S.runFuel); store.set('dbHist', S.dbHist); store.set('sleepHist', S.sleepHist); store.set('alertsSeen', S.alertsSeen); store.set('express', S.express); store.set('sDone', S.sDone); store.set('busy', S.busy); store.set('drinks', S.drinks); store.set('hrvHist', S.hrvHist); store.set('vo2Hist', S.vo2Hist); store.set('pauses', S.pauses); store.set('predHist', S.predHist); store.set('exHist', S.exHist); store.set('raceKit', S.raceKit); store.set('pbs', S.pbs); store.set('sleepHist', S.sleepHist); store.set('mobility', S.mobility);
 };
 const $ = (sel, el = document) => el.querySelector(sel);
 const view = $('#view');
@@ -238,7 +239,33 @@ function flattenIfSore(d, date) {
 }
 function dayFor(date) {
   const d0 = flattenIfSore(dayForInner(date), date);
-  return S.plan ? pauseAdjust(d0, date, S.pauses, paceLabel(planPaces(), 'easy')) : d0;
+  const d1 = S.plan ? pauseAdjust(d0, date, S.pauses, paceLabel(planPaces(), 'easy')) : d0;
+  return expressAdjust(d1, date);
+}
+// Short on time: same day, smaller dose. Strength keeps the key lifts; runs shrink to fit the minutes.
+function shortOnTimeSheet(date) {
+  const d0 = dayFor(date); const cur = S.express?.[date];
+  const what = (m) => { const x = expressAdjust({ ...dayForBase(date) }, date, m); return [x.strength ? `${x.strength.ex.length} key lifts` : '', x.km ? `${x.km} km` : ''].filter(Boolean).join(' + '); };
+  sheet(`<div class="sh-h">How long have you got?</div>
+    <p class="small muted" style="margin:-4px 0 12px">A short session beats a skipped one. The app keeps what matters most and cuts the rest, and it still counts as done.</p>
+    <div class="sot">${[10, 20, 30].map((m) => `<button class="sot-o ${cur === m ? 'on' : ''}" data-sot="${m}"><b>${m} min</b><span>${esc(what(m))}</span></button>`).join('')}</div>
+    ${cur ? '<button class="btn ghost" id="sotFull">Back to the full session</button>' : ''}
+    <button class="btn ghost" id="sotNo">Cancel</button>`);
+  document.querySelectorAll('[data-sot]').forEach((b) => b.addEventListener('click', () => { (S.express ||= {})[date] = +b.dataset.sot; if (S.wo?.[date]) delete S.wo[date]; save(); $('#sheet').classList.add('hidden'); render(); toast({ t: `${b.dataset.sot}-minute version`, s: 'Short and hard beats skipped' }); }));
+  $('#sotFull')?.addEventListener('click', () => { delete S.express[date]; save(); $('#sheet').classList.add('hidden'); render(); });
+  $('#sotNo').addEventListener('click', () => $('#sheet').classList.add('hidden'));
+}
+function dayForBase(date) { const d0 = flattenIfSore(dayForInner(date), date); return S.plan ? pauseAdjust(d0, date, S.pauses, paceLabel(planPaces(), 'easy')) : d0; }
+function expressAdjust(d, date, override) {
+  const mins = override || S.express?.[date]; if (!d || !mins) return d;
+  let out = { ...d, express: mins };
+  if (d.strength) { out.strength = { ...d.strength, ...expressSession(d.strength, mins) }; if (d.kind === 'strength') out.title = out.strength.title; }
+  if (d.km && !['race', 'rest', 'strength'].includes(d.kind)) {
+    const pace = (planPaces().easy[0] + planPaces().easy[1]) / 2; const fit = Math.round((mins * 60 / pace) * 10) / 10;
+    if (fit < d.km) out = { ...out, km: fit, title: d.kind === 'quality' ? `Short ${d.title.toLowerCase()}` : `Short ${d.kind === 'long' ? 'long' : 'easy'} run`,
+      detail: d.kind === 'quality' ? `${mins} minutes: 10 minutes easy, then half the reps of today's session, and skip the cool-down jog. Keeping the intensity keeps the fitness.` : `${mins} minutes easy. Shorter keeps the habit and the legs ticking over. Don't add the missing distance onto another day.` };
+  }
+  return out;
 }
 function dayForInner(date) {
   const d = busyAdjust(baseDay(date));
@@ -958,10 +985,10 @@ function warmupSheet(w) {
 // ---------- Workout mode ----------
 function startWorkout(date) {
   const d = dayFor(date); if (!d?.strength) return;
-  const make = () => strengthSession(d.strength.type, kbList(), S.loads, equip(), { phaseWeek: d.strength.phaseWeek });
+  const make = () => { const f = strengthSession(d.strength.type, kbList(), S.loads, equip(), { phaseWeek: d.strength.phaseWeek }); return S.express?.[date] ? expressSession(f, S.express[date]) : f; };
   S.wo = S.wo || {}; const state = (S.wo[date] ||= { block: 0, ticks: {} });
   openWorkout({
-    date, session: make(), refresh: make, refuel: (() => { const dd = dayFor(date); const f = dd && fuelPlan(dd, latestWeight()); return f ? f.short[1].replace(/^Now: /, '') : ''; })(), times: S.times, setTime: (id, secs) => { S.times[id] = secs; save(); }, notes: S.exNotes, setNote: (id, txt) => { if (txt) S.exNotes[id] = txt; else delete S.exNotes[id]; save(); }, warmup: strengthWarmup({ type: d.strength.type }), lib: LIB, state, kb: kbList(),
+    date, session: make(), refresh: make, refuel: (() => { const dd = dayFor(date); const f = dd && fuelPlan(dd, latestWeight()); return f ? f.short[1].replace(/^Now: /, '') : ''; })(), times: S.times, setTime: (id, secs) => { S.times[id] = secs; save(); }, notes: S.exNotes, setNote: (id, txt) => { if (txt) S.exNotes[id] = txt; else delete S.exNotes[id]; save(); }, warmup: (() => { const w = strengthWarmup({ type: d.strength.type }); return w && S.express?.[date] ? { ...w, title: 'Warm-up · 2 min', note: 'Quick version: just enough to get moving before the first set.', ex: w.ex.filter((x) => !/jump-rope|skipping/i.test(x.id + x.name)).slice(0, 2) } : w; })(), lib: LIB, state, kb: kbList(),
     save: () => { store.set('wo', S.wo); },
     setLoad: (id, cur, dir) => {
       const c = /^\d+(\.\d+)?$/.test(cur) ? +cur : cur;
@@ -1051,6 +1078,7 @@ function renderToday() {
       ${d.returning ? `<p class="p-sub2">${icon('play', 14)} Easing back in after ${d.returning.off} days off · until ${fmtDate(d.returning.endsOn, { day: 'numeric', month: 'short' })}</p>` : ''}
       <div class="p-actions">${d.paused ? `<button class="btn" id="backBtn">${icon('play', 16)} I'm back</button>` : ''}
         ${d.strength && !strDone ? `<button class="btn" id="startWo">${icon('play', 16)} ${S.wo?.[t] ? 'Resume' : 'Start'} ${d.kind === 'strength' ? 'session' : 'strength'} · ${d.strength.mins || 40} min</button>` : ''}
+        ${((d.strength && !strDone) || (d.km && !runDone)) && !d.paused && d.kind !== 'race' ? `<button class="btn ghost" id="sotBtn">${icon('timer', 16)} ${d.express ? `${d.express}-min version · change` : 'Short on time?'}</button>` : ''}
         ${wu && !runDone ? `<button class="btn ghost" id="wuBtn">${icon('timer', 16)} Warm-up</button>` : ''}
         ${runDone && !allDone ? `<span class="donepill">${icon('check', 15)} ${done} km run</span>` : ''}
         ${strDone && !allDone ? `<span class="donepill">${icon('check', 15)} Strength done</span>` : ''}
@@ -1130,6 +1158,7 @@ function renderToday() {
   });
   $('#wuBtn')?.addEventListener('click', () => warmupSheet(runWarmup(d)));
   $('#startWo')?.addEventListener('click', () => startWorkout(t));
+  $('#sotBtn')?.addEventListener('click', () => shortOnTimeSheet(t));
   $('#backBtn')?.addEventListener('click', endPause);
   bindFuelChips(render);
   document.querySelectorAll('[data-alert]').forEach((b) => b.addEventListener('click', () => { (S.alertsSeen ||= {})[b.dataset.alert] = today(); save(); render(); }));
@@ -1167,7 +1196,7 @@ function predictHtml() {
   return `<div class="pred"><div class="row between"><b>If you raced today</b><span class="pred-tag ${status.k}">${status.k === 'on' ? 'On track' : status.k === 'ahead' ? 'Ahead' : 'Building'}</span></div>
     <div class="pred-v">${fmtRace(pr.lo)}–${fmtRace(pr.hi)}</div>
     <div class="small muted">Best guess ${fmtRace(pr.sec)} · goal ${esc(S.settings.goal)} · ${status.t}</div>
-    ${nPts >= 2 ? lineChart(hist, { color: 'var(--act)', unit: ' min' }) : ''}
+    ${nPts >= 2 ? lineChart(hist, { color: 'var(--act)', unit: ' min', fmt: (m) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`, note: 'lower is faster' }) : ''}
     <details class="lesson"><summary>${icon('info', 15)} How this is worked out</summary>
       <p>Based on:</p><ul class="simple">${pr.sources.map((x) => `<li>${esc(x.label)}${x.date ? ` on ${fmtDate(x.date, { day: 'numeric', month: 'short' })}` : ''}${x.actual ? ` (${fmtRace(x.actual)})` : ''} → about <b>${fmtRace(x.sec)}</b></li>`).join('')}</ul>
       ${pr.hillAdd ? `<p>The course climbs ${S.settings.raceGain} m, which adds about ${Math.round(pr.hillAdd / 60)} min.</p>` : ''}
@@ -1326,6 +1355,7 @@ function openDay(date) {
     ${(() => { const rr = allRaces().find((r) => r.date === date); return rr ? `<button class="btn" id="rpOpen" style="margin-top:12px">${icon('flag', 16)} Race plan</button>` : ''; })()}
     <details class="adjust"><summary>${icon('sliders-horizontal', 16)} Adjust this day</summary>
     ${d.kind === 'long' ? `<button class="btn" id="mvLong" style="margin-top:4px">${icon('calendar', 16)} Move long run to another day</button>` : ''}
+    ${(d.strength || d.km) && d.kind !== 'race' && date >= today() ? `<button class="btn ghost" id="sotDay">${icon('timer', 16)} Short on time?</button>` : ''}
     <button class="btn ghost" id="swapBtn">${icon('arrow-left-right', 16)} Swap with another day</button>
     <div class="btns"><button class="btn ghost" id="mkEasy">Make easy</button><button class="btn ghost" id="mkRest">Make rest</button></div>
     <div class="btns"><button class="btn ghost" id="rmStr">${d.strength ? 'Drop strength' : 'Add strength'}</button><button class="btn ghost" id="reset">Reset day</button></div>
@@ -1338,6 +1368,7 @@ function openDay(date) {
     const a = strip(dayFor(date)), b = strip(dayFor(other));
     S.overrides[date] = b; S.overrides[other] = a; save(); $('#sheet').classList.add('hidden'); render(); toast({ t: 'Days swapped', s: `${fmtDate(date, { weekday: 'short' })} ↔ ${fmtDate(other, { weekday: 'short' })}` });
   }));
+  $('#sotDay')?.addEventListener('click', () => shortOnTimeSheet(date));
   $('#scrDone')?.addEventListener('click', () => { S.settings.screensSet = true; save(); toast('Got it. No more screen tips.'); openDay(date); });
   $('#mvLong')?.addEventListener('click', () => pickDaySheet(date, 'Move the long run to…', true, (to, block) => moveLongRun(date, to, block)));
   $('#mkEasy').addEventListener('click', () => { S.overrides[date] = { ...strip(d), kind: 'easy', title: 'Easy run', km: d.km || 6, pace: 'easy', paceText: paceLabel(p, 'easy'), detail: 'Relaxed, conversational.' }; save(); close(); });
@@ -1363,7 +1394,7 @@ function easyHrTrend() {
     return { m, v: runs.length ? Math.round(runs.reduce((s, a) => s + a.hr, 0) / runs.length) : null };
   });
 }
-function lineChart(points, { target, lo, hi, color = 'var(--blue)', unit = '' }) {
+function lineChart(points, { target, lo, hi, color = 'var(--blue)', unit = '', fmt = (v) => v, note = '' }) {
   const vals = points.map((p) => p.v).filter((v) => v != null);
   if (vals.length < 2) return '';
   lo = lo ?? Math.min(...vals, target ?? Infinity) - 3; hi = hi ?? Math.max(...vals, target ?? -Infinity) + 3;
@@ -1376,8 +1407,8 @@ function lineChart(points, { target, lo, hi, color = 'var(--blue)', unit = '' })
     ${target != null ? `<line x1="10" x2="${W - 10}" y1="${y(target)}" y2="${y(target)}" stroke="var(--done)" stroke-dasharray="4 4" stroke-width="1.5"/>` : ''}
     <line x1="10" x2="${W - 10}" y1="${H - 24}" y2="${H - 24}" stroke="var(--line)" stroke-width="1"/>
     <polyline fill="none" stroke="${color}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" points="${pts}"/>
-    ${points.map((p, i) => `${p.v != null ? `<circle cx="${x(i)}" cy="${y(p.v)}" r="3.5" fill="${color}"/><text x="${x(i)}" y="${y(p.v) - 8}" text-anchor="middle" font-size="9.5" fill="var(--soft)">${p.v}</text>` : ''}${p.m && i % step === (n - 1) % step ? `<text x="${x(i)}" y="${H - 8}" text-anchor="middle" font-size="9" fill="var(--muted)">${lab(p.m)}</text>` : ''}`).join('')}
-  </svg>${points.some((p) => p.m) ? `<div class="axis-cap">Week starting${target != null ? ` · <span style="color:var(--done)">dashed line = target ${target}${unit}</span>` : ''}</div>` : ''}`;
+    ${points.map((p, i) => `${p.v != null ? `<circle cx="${x(i)}" cy="${y(p.v)}" r="3.5" fill="${color}"/><text x="${x(i)}" y="${y(p.v) - 8}" text-anchor="middle" font-size="9.5" fill="var(--soft)">${fmt(p.v)}</text>` : ''}${p.m && i % step === (n - 1) % step ? `<text x="${x(i)}" y="${H - 8}" text-anchor="middle" font-size="9" fill="var(--muted)">${lab(p.m)}</text>` : ''}`).join('')}
+  </svg>${points.some((p) => p.m) ? `<div class="axis-cap">Week starting${note ? ` · ${note}` : ''}${target != null ? ` · <span style="color:var(--done)">dashed line = target ${target}${unit}</span>` : ''}</div>` : ''}`;
 }
 // ---------- Engine (VO2 max) ----------
 function vo2Now() { const ds = Object.keys(S.vo2Hist).sort(); return ds.length ? S.vo2Hist[ds[ds.length - 1]] : (S.recovery?.vo2max || null); }

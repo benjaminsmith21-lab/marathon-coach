@@ -463,3 +463,23 @@ export function adaptSession(sess, eq, kb) {
   const note = sess.note && !has.rings ? sess.note.replace(/ All ring work[^.]*\./, '') : sess.note;
   return { ...sess, ex, note };
 }
+
+// Express version for busy days: keep the lifts that matter most for running, 2 hard sets each, as a circuit.
+// Short and hard keeps strength: studies show one or two hard sets per exercise maintain most of it for weeks.
+const PRIORITY = [
+  [/calf|soleus/i, 10], [/step-down|split-squat|bulgarian|lunge|single-leg|pistol|step-up/i, 9],
+  [/squat|swing|deadlift|rdl|hinge|thruster/i, 8], [/tib-raise|tibialis/i, 6], [/leg-curl|hamstring|nordic/i, 6],
+  [/copenhagen|abduction|clam|hip/i, 5], [/row|pull|chin/i, 5], [/press|push-up|dip/i, 5],
+  [/pallof|dead-bug|plank|hollow|carry|fallout|leg-raise/i, 3], [/curl|pushdown|finisher/i, 1],
+];
+export function expressSession(sess, mins) {
+  if (!sess?.ex?.length) return sess;
+  const n = mins <= 10 ? 3 : mins <= 20 ? 5 : 7, maxSets = mins <= 20 ? 2 : 3;
+  const score = (e) => { for (const [re, v] of PRIORITY) if (re.test(e.id + ' ' + e.name)) return v; return 4; };
+  const picked = sess.ex.map((e, i) => ({ e, i, s: score(e) })).sort((a, b) => b.s - a.s || a.i - b.i).slice(0, n).sort((a, b) => a.i - b.i)
+    .map(({ e }) => ({ ...e, sets: String(e.sets).replace(/^(\d+)×/, (m, k) => `${Math.min(+k, maxSets)}×`) }));
+  const groups = Array.from({ length: Math.ceil(picked.length / 2) }, (_, i) => (i === Math.ceil(picked.length / 2) - 1 && picked.length % 2 ? 1 : 2));
+  return { ...sess, ex: picked, groups, mins, express: mins,
+    title: `Express strength · ${mins} min`,
+    note: `The ${picked.length} lifts that matter most for your running, ${maxSets} hard sets each, paired up with short rests. Make the last reps tough. Short and hard beats skipped: one or two hard sets keep most of your strength for weeks.` };
+}
