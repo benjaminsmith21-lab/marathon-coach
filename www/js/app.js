@@ -20,7 +20,7 @@ import { store, today, addDays, mondayOf, fmtDate, daysBetween, fmtDuration, par
 import { generatePlan, marathonFromVo2, paces, paceLabel, raceProfile, marathonEquivalent } from './plan.js';
 import { buildDebrief } from './debrief.js';
 import { scienceHtml } from './science.js';
-import { buildFocus } from './focus.js';
+import { buildFocus, buildStrengthFocus } from './focus.js';
 import { sleepAlert, niggleAlert, shoeAlert } from './wellness.js';
 import { fetchRunDetail, syncGarmin, syncStrava, parseCsv, mergeActivities, fitnessFrom, kmOnDate, strengthOnDate, readiness, stravaAuthUrl, stravaExchange, STRAVA_REDIRECT } from './data.js';
 
@@ -552,8 +552,18 @@ function coachHtml() {
         ${f.cues.map((c) => `<details class="fc"><summary><span class="fc-ic">${icon(c.icon, 16)}</span><span class="fc-t"><b>${esc(c.title)}</b><span>${esc(c.line)}</span></span><span class="fc-i" aria-label="Why">${icon('info', 16)}</span></summary>
           <div class="fc-why"><p>${esc(c.why)}</p><p class="fc-src">${esc(c.src)}</p></div></details>`).join('')}</section>`;
     } }
+  // Strength day still to do: link the last run to today's exercises
+  { const t = today(); const d = dayFor(t);
+    if (d && d.kind === 'strength' && d.strength && !S.sDone[t]) {
+      const f = buildStrengthFocus({ d, t, acts: S.activities, splits: (id) => S.runDetail[id]?.splits || null, niggles: S.niggles, daysBetween, fmtDate });
+      return `<section class="coach focus"><div class="coach-k">${icon('sparkles', 14)} Coach · before you lift</div>
+        <div class="coach-h">${esc(f.headline)}</div>
+        ${f.cues.map((c) => `<details class="fc"><summary><span class="fc-ic">${icon(c.icon, 16)}</span><span class="fc-t"><b>${esc(c.title)}</b><span>${esc(c.line)}</span></span><span class="fc-i" aria-label="Why">${icon('info', 16)}</span></summary>
+          <div class="fc-why"><p>${esc(c.why)}</p><p class="fc-src">${esc(c.src)}</p></div></details>`).join('')}</section>`;
+    } }
   const n = coachNote(coachApi());
-  const lastRun = S.activities.filter((a) => a.type === 'run' && a.km && daysBetween(a.date, today()) <= 1).sort((a, b) => b.date.localeCompare(a.date))[0];
+  // The run debrief belongs to the day of the run
+  const lastRun = S.activities.filter((a) => a.type === 'run' && a.km && a.date === today()).sort((a, b) => b.date.localeCompare(a.date))[0];
   const db = lastRun ? debriefFor(lastRun, true) : null;
   if (db) {
     n.headline = db.verdict;

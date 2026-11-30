@@ -141,3 +141,55 @@ export function buildFocus(ctx) {
   const headline = top.length >= 2 ? `Focus: ${top[0].short} and ${top[1].short}.` : `Focus: ${top[0].short}.`;
   return { headline: headline.charAt(0).toUpperCase() + headline.slice(1), cues: top };
 }
+
+// Strength-day focus: connect what the last run showed to the exercises in today's session.
+export function buildStrengthFocus(ctx) {
+  const { d, t } = ctx; const ex = d.strength?.ex || []; const cues = [];
+  const has = (re, not) => [...new Set(ex.filter((e) => re.test(e.id + ' ' + e.name) && !(not && not.test(e.id + ' ' + e.name))).map((e) => e.name.replace(/^Arm finisher: /, '').replace(/\s*\(.*?\)/g, '').trim()))];
+  const list = (names) => { const n = names.map((x, i) => (i ? x.charAt(0).toLowerCase() + x.slice(1) : x)); return n.length > 1 ? `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}` : n[0]; };
+  const runs = (ctx.acts || []).filter((a) => a.type === 'run' && a.km >= 2 && a.date < t && ctx.daysBetween(a.date, t) <= 4).sort((a, b) => b.date.localeCompare(a.date));
+  const last = runs[0]; const sp = last ? ctx.splits(last.id) : null;
+  const when = last ? (ctx.daysBetween(last.date, t) === 1 ? 'Yesterday' : `On ${ctx.fmtDate(last.date, { weekday: 'long' })}`) : null;
+  // What the last run showed
+  let cadDrop = 0;
+  if (sp && sp.length >= 5) { const full = sp.filter((x) => x.d >= 0.9 && x.cad); const n = Math.max(2, Math.floor(full.length / 3)); if (full.length >= 4) cadDrop = Math.round(full.slice(0, n).reduce((s, x) => s + x.cad, 0) / n - full.slice(-n).reduce((s, x) => s + x.cad, 0) / n); }
+  const hilly = last && (last.gain || 0) / last.km >= 9;
+  const nig = Object.entries(ctx.niggles || {}).filter(([dt, n]) => n.pain >= 2 && ctx.daysBetween(dt, t) <= 10).sort((a, b) => b[0].localeCompare(a[0]))[0];
+  const knee = nig && /knee/i.test(nig[1].area || '');
+
+  const calves = has(/calf|soleus|tib/i), single = has(/step-down|split|bulgarian|single-leg|step-up|lunge/i, /calf/i), big = has(/goblet-squat|swing|deadlift|rdl/i), upper = has(/row|press|push-up|pull/i);
+  if (cadDrop >= 4 && calves.length) cues.push({ k: 'cad', icon: 'footprints', score: 80,
+    title: `${list(calves)}: springier steps when tired`,
+    line: `${when} your steps slowed by ${cadDrop} a minute near the end. Strong calves keep you springing off the ground when you're tired, instead of shuffling. Slow on the way down, 2 seconds.`,
+    why: 'Your calves absorb and return more force than any other muscle with every step, several times your body weight. When they tire, steps get longer and heavier. Calf strength is a staple of runner strength programmes, and strength training in general has been shown to improve running economy: the same pace costs less energy.',
+    src: 'Research: Balsalobre-Fernández C et al., J Strength Cond Res 2016 (strength and running economy). Calf focus: coaching practice.' });
+  if (knee && single.length) cues.push({ k: 'knee', icon: 'triangle-alert', score: 85,
+    title: `${list(single.slice(0, 2))}: look after the ${nig[1].area.toLowerCase()}`,
+    line: `You logged it at ${nig[1].pain}/10. Go slow and controlled, knee tracking over your middle toes. A little discomfort (up to 3/10) is fine; sharp pain means skip that exercise today.`,
+    why: 'For runner\'s knee, the best-supported treatment is strengthening both the hips and the knees. Controlled single-leg work teaches the knee to track straight under load, which takes pressure off the kneecap joint.',
+    src: 'Research: Crossley KM et al., Br J Sports Med 2016 (patellofemoral pain consensus).' });
+  if (hilly && single.length && !knee) cues.push({ k: 'hills', icon: 'mountain', score: 70,
+    title: `${list(single.slice(0, 2))}: built for the hills`,
+    line: `${when}'s run had ${last.gain} m of climbing. Single-leg work is running in slow motion: every climb and descent is one leg at a time. Lower slowly; downhills are where your quads take the hammering.`,
+    why: 'Running downhill makes your quads work while lengthening, which causes most of the next-day soreness after hilly runs. Slow, controlled lowering in the gym builds tolerance to exactly that, which matters for a course like Two Bays.',
+    src: 'Coaching practice; eccentric loading is a well-established way to reduce exercise-induced muscle soreness.' });
+  if (big.length) cues.push({ k: 'econ', icon: 'gauge', score: 55,
+    title: `${list(big.slice(0, 2))}: cheaper kilometres`,
+    line: 'Heavy, strong leg work makes each stride cost less energy. Same pace, lower heart rate, more left for the last 10 km.',
+    why: 'In trained runners, strength training 2–3 times a week for 8–12 weeks improved running economy, and a 2024 review found heavier loads gave the biggest benefit.',
+    src: 'Research: Balsalobre-Fernández C et al., 2016; Llanos-Lagos C et al., Sports Med 2024.' });
+  if (upper.length && !big.length) cues.push({ k: 'upper', icon: 'arrow-up', score: 50,
+    title: `${list(upper.slice(0, 2))}: holding your form late`,
+    line: 'A strong upper back keeps you tall when you tire, and a relaxed, powerful arm swing balances your legs.',
+    why: 'Your arms counter the twist of your legs, and running without an arm swing costs more energy. Upper-back strength helps you hold posture deep into a long run; that part is coaching practice.',
+    src: 'Research: Arellano CJ, Kram R, J Exp Biol 2014 (arm swing). Posture: coaching practice.' });
+  cues.push({ k: 'effort', icon: 'sparkles', score: 40,
+    title: 'Make the last 2 reps hard',
+    line: d.express ? 'Short session, so every set counts: pick a weight where the last 2 reps are a real effort.' : 'Stop each set with 2–3 reps left in the tank, but no more. Easy sets don\'t build anything.',
+    why: 'How hard each set is matters more than how many you do. Research on minimum training doses found strength holds up with very few sets, as long as the effort stays high.',
+    src: 'Research: Spiering BA et al., J Strength Cond Res 2021.' });
+  cues.sort((a, b) => b.score - a.score);
+  const top = cues.slice(0, 3);
+  const headline = top[0].k === 'cad' ? `${when} your steps slowed late. Today's calf work helps with that.` : top[0].k === 'knee' ? 'Strong hips and knees today: slow and controlled.' : top[0].k === 'hills' ? `${when}'s hills, today's legs.` : 'Strong legs run longer. Make it count.';
+  return { headline, cues: top };
+}
