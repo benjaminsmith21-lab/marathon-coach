@@ -561,6 +561,25 @@ function coachHtml() {
         ${f.cues.map((c) => `<details class="fc"><summary><span class="fc-ic">${icon(c.icon, 16)}</span><span class="fc-t"><b>${esc(c.title)}</b><span>${esc(c.line)}</span></span><span class="fc-i" aria-label="Why">${icon('info', 16)}</span></summary>
           <div class="fc-why"><p>${esc(c.why)}</p><p class="fc-src">${esc(c.src)}</p></div></details>`).join('')}</section>`;
     } }
+  // Strength done today: what you did, what it does for your running, what it means for tomorrow
+  { const t = today(); const d = dayFor(t);
+    if (d && d.kind === 'strength' && S.sDone[t]) {
+      const ents = Object.values(S.exHist).map((h) => h.filter((x) => x.date === t).pop()).filter(Boolean);
+      const sets = ents.reduce((a, x) => a + (x.done || 0), 0), total = ents.reduce((a, x) => a + (x.n || 0), 0);
+      const pbs = S.pbs.filter((p) => p.date === t); const ups = [...new Set(S.loadLog.filter((l) => l.date === t).map((l) => l.id))];
+      const nameOf = (id) => (S.exHist[id]?.slice(-1)[0]?.name || id.replace(/-/g, ' ')).replace(/\s*\(.*?\)/g, '');
+      const f = d.strength ? buildStrengthFocus({ d, t, acts: S.activities, splits: (id) => S.runDetail[id]?.splits || null, niggles: S.niggles, daysBetween, fmtDate }) : null;
+      const k = f?.cues[0]?.k;
+      const legs = d.strength && !isLegFree(d.strength.type);
+      const tmr = dayFor(addDays(t, 1));
+      const head = pbs.length ? `${pbs.length} new best${pbs.length > 1 ? 's' : ''}. Stronger than last time.` : ups.length ? 'Heavier than last time. That\'s progress.' : total && sets >= total ? 'Every set done. That\'s how it\'s built.' : 'Banked. Some is always better than none.';
+      const lines = [];
+      if (total) lines.push(`${sets} of ${total} sets across ${ents.length} exercises${d.express ? ` in the ${d.express}-minute version` : ''}.${pbs.length ? ` New best${pbs.length > 1 ? 's' : ''}: ${pbs.map((p) => `${nameOf(p.id)} ${p.load}`).join(', ')}.` : ups.length ? ` You went up on ${ups.slice(0, 2).map(nameOf).join(' and ')}.` : ''}`);
+      const why = { cad: 'The calf work is what keeps your stride springy when you tire, like the slowdown at the end of your last run.', knee: 'The slow single-leg work is what teaches your knee to track straight under load.', hills: 'The single-leg work is the strength your quads need for climbs and descents.', econ: 'Stronger legs make every kilometre cheaper: same pace, lower heart rate.', upper: 'A stronger upper back helps you hold your posture deep into long runs.' }[k];
+      if (why) lines.push(why);
+      if (tmr && tmr.km && legs) lines.push(`<b>Tomorrow:</b> your legs may feel heavy after today. That's normal. Keep it to effort, not pace${/hill/i.test(tmr.title || '') || tmr.hillSprints ? ', and walk the steep downhills: your quads did their work today' : ''}.`);
+      return `<section class="coach"><div class="coach-k">${icon('sparkles', 14)} Coach</div><div class="coach-h">${esc(head)}</div>${lines.map((l) => `<p>${l.startsWith('<b>') ? l : esc(l)}</p>`).join('')}</section>`;
+    } }
   const n = coachNote(coachApi());
   // The run debrief belongs to the day of the run
   const lastRun = S.activities.filter((a) => a.type === 'run' && a.km && a.date === today()).sort((a, b) => b.date.localeCompare(a.date))[0];
