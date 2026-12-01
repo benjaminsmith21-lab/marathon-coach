@@ -71,7 +71,11 @@ export function workoutText(d, p, hr = null) {
   if (/strides/i.test(d.title) || /strides/i.test(det)) {
     return `- ${km(Math.max(1, d.km - 0.6))} ${pr(p.easy)}\n\nStrides 6x\n- Stride 20s ${pr(p.interval)}\n- Walk/jog 40s ${pr(p.recovery)}`;
   }
-  if (/hill repeats/i.test(d.title)) return `Warmup\n- 10m Z2 HR\n\n- Hill repeats 30m Z4 HR\n\nCooldown\n- 5m Z1 HR`;
+  if (/hill repeats/i.test(d.title)) {
+    // Match the plan exactly: the watch total is the planned session length, not the club's full hour
+    const total = d.min || Math.round(d.km * ((p.easy[0] + p.easy[1]) / 2) / 60);
+    return `Warmup\n- 10m Z2 HR\n\n- Hill repeats ${Math.max(10, total - 15)}m Z4 HR\n\nCooldown\n- Easy, then stop 5m Z1 HR`;
+  }
   if (/\+ marathon pace/.test(d.title) && (m = det.match(/(\d+) km @ marathon pace/))) {
     const mp = +m[1]; return `- ${km(2)} ${pr(p.easy)}\n- Marathon pace ${km(mp)} ${p1(p.mp)}\n- ${km(Math.max(0.5, d.km - 2 - mp))} ${pr(p.easy)}`;
   }

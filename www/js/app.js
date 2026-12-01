@@ -1948,6 +1948,10 @@ if (!S.settings.profileV) openOnboarding({ S, save, store, toast, finish: async 
   go('today');
 } });
 Object.entries(S.sleepHist).forEach(([d, v]) => { if (v && typeof v === 'object') { S.sleepNights[d] ||= v; if (v.score != null) S.sleepHist[d] = v.score; else delete S.sleepHist[d]; } });
+// Hill sessions: give each one a planned length so the watch workout and the plan agree
+if (S.plan) { let n = 0;
+  S.plan.weeks.forEach((w) => w.days.forEach((d) => { if (/hill repeats/i.test(d.title || '') && d.km && !d.min) { d.min = d.km <= 6 ? 35 : 45; d.detail = `${d.min} minutes in total: 10 easy, ${Math.max(10, d.min - 15)} of hill repeats, 5 easy, then stop${d.min < 45 ? ', even if the group keeps going' : ''}. ${(d.detail || '').replace(/^.*?(Strong but|Push the climbs|Lighter week)/, '$1')}`; n++; } }));
+  if (n) save(); }
 (function restDayMigration() {
   if (!S.plan || S.settings.restMigrated || (S.settings.minRest ?? 1) === 0) return;
   const nextMon = addDays(mondayOf(today()), 7); let changed = 0;

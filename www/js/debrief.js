@@ -114,7 +114,8 @@ export function buildDebrief(ctx) {
       long: `The cap was ${cap} bpm; you averaged ${r.hr}${share != null ? ` and spent ${Math.round(share * 100)}% of the distance above it` : ''}. Easy days run too hard leave you tired for the sessions that matter and don't build much extra fitness.`, fix: `Keep it under ${cap}: walk the hills if you have to.` });
   }
   if (p.km && r.km < p.km * 0.85 && kind !== 'race') add({ k: 'short', h: 'Cut short', sec: 'Vs the plan', tag: 'info', score: 35, short: `${r.km} of ${p.km} km planned. Don't tack the rest onto the next run.`, long: `You ran ${r.km} km of the ${p.km} planned. That's fine when life intervenes. Don't add it onto the next run: missing a bit is far better than doubling up.` });
-  if (p.km && r.km > p.km * 1.15 && kind !== 'race') add({ k: 'long', h: 'Longer than planned', sec: 'Vs the plan', tag: 'warn', score: 45, short: `${r.km} km vs ${p.km} planned. Extra km aren't free.`, long: `You ran ${round1(r.km - p.km)} km more than planned. The plan ramps volume carefully; extras add up and that's where niggles come from.`, fix: 'Stick to the planned distance, even if you feel great.' });
+  const overTime = p.min ? moving / 60 > p.min * 1.15 : null;
+  if (p.km && (overTime ?? r.km > p.km * 1.15) && kind !== 'race') add({ k: 'long', h: 'Longer than planned', sec: 'Vs the plan', tag: 'warn', score: 45, short: p.min ? `${Math.round(moving / 60)} min vs ${p.min} planned. Extra time isn't free.` : `${r.km} km vs ${p.km} planned. Extra km aren't free.`, long: `You ran ${round1(r.km - p.km)} km more than planned. The plan ramps volume carefully; extras add up and that's where niggles come from.`, fix: 'Stick to the planned distance, even if you feel great.' });
 
   // ---------- Hills & effort ----------
   if (hilly) {

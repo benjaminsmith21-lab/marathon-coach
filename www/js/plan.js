@@ -224,7 +224,8 @@ export function generatePlan(settings, fitness, startDate) {
           const half = cutback || phase === 'Taper';
           const eff = phase === 'Base' ? 'Strong but controlled, about 8/10: the last rep should feel like the first.' : 'Push the climbs a little harder (8–9/10), but stop a rep early if your form goes.';
           const short = hillsKm <= 6 && !half;
-          Object.assign(d, { kind: 'quality', title: `${clubName}: hill repeats`, km: half ? 6 : hillsKm, pace: null, paceText: 'Effort, not pace', detail: `${short ? '30–35 min of the club session: stop before the last few reps while your base builds.' : `${c.min || 45}-min hill session with the club.`} ${half ? 'Lighter week: do about half the reps, then jog.' : eff} Walk the downhills (easier on the knees).` });
+          const hKm = half ? 6 : hillsKm; const hMin = half ? 30 : short ? 35 : (c.min || 45);
+          Object.assign(d, { kind: 'quality', title: `${clubName}: hill repeats`, km: hKm, min: hMin, pace: null, paceText: 'Effort, not pace', detail: `${hMin} minutes in total: 10 easy, ${Math.max(10, hMin - 15)} of hill repeats, 5 easy, then stop${hMin < (c.min || 45) ? ', even if the group keeps going' : ''}. ${half ? 'Lighter week: about half the reps. ' : ''}${eff} Walk the downhills (easier on the knees).` });
         }
         fixedKm += d.km;
       } else if (d.slot === 'CE') {
