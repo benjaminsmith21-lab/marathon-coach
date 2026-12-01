@@ -60,7 +60,7 @@ const S = {
   exHist: store.get('exHist', {}),
   raceKit: store.get('raceKit', {}),
   pbs: store.get('pbs', []),
-  sleepHist: store.get('sleepHist', {}),
+  sleepNights: store.get('sleepNights', {}),
   mobility: store.get('mobility', {}),
   tab: 'today',
   openWeek: null,
@@ -80,7 +80,7 @@ async function doPush(manual) {
 const save = () => {
   schedulePush();
   store.set('settings', S.settings); store.set('activities', S.activities); store.set('recovery', S.recovery);
-  store.set('plan', S.plan); store.set('overrides', S.overrides); store.set('lastSync', S.lastSync); store.set('niggles', S.niggles); store.set('weights', S.weights); store.set('loads', S.loads); store.set('loadLog', S.loadLog); store.set('exNotes', S.exNotes); store.set('exTimes', S.times); store.set('fueled', S.fueled); store.set('prehabDone', S.prehabDone); store.set('runDetail', S.runDetail); store.set('runFuel', S.runFuel); store.set('dbHist', S.dbHist); store.set('sleepHist', S.sleepHist); store.set('alertsSeen', S.alertsSeen); store.set('express', S.express); store.set('sDone', S.sDone); store.set('busy', S.busy); store.set('drinks', S.drinks); store.set('hrvHist', S.hrvHist); store.set('vo2Hist', S.vo2Hist); store.set('pauses', S.pauses); store.set('predHist', S.predHist); store.set('exHist', S.exHist); store.set('raceKit', S.raceKit); store.set('pbs', S.pbs); store.set('sleepHist', S.sleepHist); store.set('mobility', S.mobility);
+  store.set('plan', S.plan); store.set('overrides', S.overrides); store.set('lastSync', S.lastSync); store.set('niggles', S.niggles); store.set('weights', S.weights); store.set('loads', S.loads); store.set('loadLog', S.loadLog); store.set('exNotes', S.exNotes); store.set('exTimes', S.times); store.set('fueled', S.fueled); store.set('prehabDone', S.prehabDone); store.set('runDetail', S.runDetail); store.set('runFuel', S.runFuel); store.set('dbHist', S.dbHist); store.set('sleepHist', S.sleepHist); store.set('alertsSeen', S.alertsSeen); store.set('sleepNights', S.sleepNights); store.set('express', S.express); store.set('sDone', S.sDone); store.set('busy', S.busy); store.set('drinks', S.drinks); store.set('hrvHist', S.hrvHist); store.set('vo2Hist', S.vo2Hist); store.set('pauses', S.pauses); store.set('predHist', S.predHist); store.set('exHist', S.exHist); store.set('raceKit', S.raceKit); store.set('pbs', S.pbs); store.set('sleepHist', S.sleepHist); store.set('mobility', S.mobility);
 };
 const $ = (sel, el = document) => el.querySelector(sel);
 const view = $('#view');
@@ -532,8 +532,8 @@ async function syncRunDetails(log = () => {}) {
 // ---------- Body alerts: sleep, recurring niggles, shoes ----------
 function bodyAlertsHtml() {
   const t = today(); const seen = S.alertsSeen || {};
-  (S.recovery?.sleep || []).forEach((n) => { if (n.date && n.hours && !S.sleepHist[n.date]) S.sleepHist[n.date] = { hours: n.hours, score: n.score }; });
-  const ctx = { t, sleepHist: S.sleepHist, acts: S.activities, niggles: S.niggles, daysBetween, addDays, fmtDate, seen, gear: S.recovery?.gear };
+  (S.recovery?.sleep || []).forEach((n) => { if (n.date && n.hours && !S.sleepNights[n.date]) S.sleepNights[n.date] = { hours: n.hours, score: n.score }; });
+  const ctx = { t, sleepHist: S.sleepNights, acts: S.activities, niggles: S.niggles, daysBetween, addDays, fmtDate, seen, gear: S.recovery?.gear };
   const list = [niggleAlert(ctx), sleepAlert(ctx), shoeAlert(ctx)].filter((a) => a && seen[a.key] !== t).slice(0, 2);
   return list.map((a) => `<section class="card body-alert lv${a.level}"><div class="ba-k">${icon(a.key.startsWith('sleep') ? 'moon' : a.key.startsWith('shoe') ? 'footprints' : 'triangle-alert', 14)} Coach</div>
     <b class="ba-t">${esc(a.title)}</b><p class="ba-b">${esc(a.body)}</p>
@@ -1596,7 +1596,7 @@ async function doSync(src, log = () => {}, quiet = false) {
     const fresh = S.activities.filter((a) => a.type === 'run' && a.date >= addDays(today(), -1) && !before.has(`${a.date}|${a.km}|${a.type}`));
     if (res.recovery) {
       S.recovery = { ...(S.recovery || {}), ...res.recovery };
-      (res.recovery?.sleep || []).forEach((n) => { if (n.date && (n.hours || n.score)) S.sleepHist[n.date] = { hours: n.hours, score: n.score }; });
+      (res.recovery?.sleep || []).forEach((n) => { if (n.date && (n.hours || n.score)) S.sleepNights[n.date] = { hours: n.hours, score: n.score }; });
       (res.recovery.vo2hist || []).forEach((x) => { S.vo2Hist[x.date] = x.v; });
       if (res.recovery.vo2max && !(res.recovery.vo2hist || []).length) S.vo2Hist[today()] = res.recovery.vo2max;
       (res.recovery.hrv || []).forEach((h) => { if (h.date && h.lastNight) S.hrvHist[h.date] = h.lastNight; });
@@ -1947,6 +1947,7 @@ if (!S.settings.profileV) openOnboarding({ S, save, store, toast, finish: async 
   try { buildPlan(); toast({ t: 'Plan ready', s: `${S.plan.weeks.length} weeks to ${raceName()}` }); } catch (e) { toast(e.message, 5000); }
   go('today');
 } });
+Object.entries(S.sleepHist).forEach(([d, v]) => { if (v && typeof v === 'object') { S.sleepNights[d] ||= v; if (v.score != null) S.sleepHist[d] = v.score; else delete S.sleepHist[d]; } });
 (function restDayMigration() {
   if (!S.plan || S.settings.restMigrated || (S.settings.minRest ?? 1) === 0) return;
   const nextMon = addDays(mondayOf(today()), 7); let changed = 0;
