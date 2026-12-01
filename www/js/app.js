@@ -572,11 +572,21 @@ function coachHtml() {
       const k = f?.cues[0]?.k;
       const legs = d.strength && !isLegFree(d.strength.type);
       const tmr = dayFor(addDays(t, 1));
-      const head = pbs.length ? `${pbs.length} new best${pbs.length > 1 ? 's' : ''}. Stronger than last time.` : ups.length ? 'Heavier than last time. That\'s progress.' : total && sets >= total ? 'Every set done. That\'s how it\'s built.' : 'Banked. Some is always better than none.';
+      // Headline: about this workout, never a repeat of the hero line
+      const exNames = f?.cues[0]?.title ? f.cues[0].title.split(':')[0] : '';
+      const pick = (arr) => arr[[...t].reduce((h, c) => h + c.charCodeAt(0), 0) % arr.length];
+      const head = pbs.length ? `New best on ${nameOf(pbs[0].id).toLowerCase()}: ${pbs[0].load}.${pbs.length > 1 ? ` Plus ${pbs.length - 1} more.` : ''}`
+        : ups.length ? `Up a weight on ${nameOf(ups[0]).toLowerCase()}. Strength is moving.`
+          : ({ cad: pick(['Calf work in the bank for those tired last kilometres.', 'Springier calves, one session at a time.']),
+            knee: pick(['Controlled, knee-friendly work: done.', 'The work that keeps your knee on side: done.']),
+            hills: pick(['Hill legs in the bank.', 'Strength for the climbs, and the descents.']),
+            econ: pick(['Squats in the bank. Cheaper kilometres ahead.', 'Stronger legs, cheaper kilometres.']),
+            upper: pick(['Upper back done: posture for the late kilometres.', 'Strong back, tall running.']) }[k] || pick(['Session banked.', 'Strength in the bank.']));
       const lines = [];
-      if (total) lines.push(`${sets} of ${total} sets across ${ents.length} exercises${d.express ? ` in the ${d.express}-minute version` : ''}.${pbs.length ? ` New best${pbs.length > 1 ? 's' : ''}: ${pbs.map((p) => `${nameOf(p.id)} ${p.load}`).join(', ')}.` : ups.length ? ` You went up on ${ups.slice(0, 2).map(nameOf).join(' and ')}.` : ''}`);
-      const why = { cad: 'The calf work is what keeps your stride springy when you tire, like the slowdown at the end of your last run.', knee: 'The slow single-leg work is what teaches your knee to track straight under load.', hills: 'The single-leg work is the strength your quads need for climbs and descents.', econ: 'Stronger legs make every kilometre cheaper: same pace, lower heart rate.', upper: 'A stronger upper back helps you hold your posture deep into long runs.' }[k];
-      if (why) lines.push(why);
+      if (total && sets < total) { const skipped = ents.filter((x) => (x.done || 0) < (x.n || 0)).map((x) => (x.name || '').replace(/\s*\(.*?\)/g, '').toLowerCase()); lines.push(`${total - sets} set${total - sets > 1 ? 's' : ''} skipped${skipped.length ? ` (${skipped.slice(0, 2).join(', ')})` : ''}. Fine on a busy day; the weights stay where they are.`); }
+      const w = `Today's ${exNames.toLowerCase()} work`;
+      const why = { cad: `${w} keeps your stride springy when you tire, like the slowdown at the end of your last run.`, knee: `${w} teaches your knee to track straight under load, which takes pressure off the kneecap.`, hills: `${w} builds the strength your quads need on climbs and, even more, on descents.`, econ: `${w} makes every kilometre cheaper: same pace, lower heart rate.`, upper: `${w} helps you hold your posture deep into long runs.` }[k];
+      if (why && exNames) lines.push(why);
       if (tmr && tmr.km && legs) lines.push(`<b>Tomorrow:</b> your legs may feel heavy after today. That's normal. Keep it to effort, not pace${/hill/i.test(tmr.title || '') || tmr.hillSprints ? ', and walk the steep downhills: your quads did their work today' : ''}.`);
       return `<section class="coach"><div class="coach-k">${icon('sparkles', 14)} Coach</div><div class="coach-h">${esc(head)}</div>${lines.map((l) => `<p>${l.startsWith('<b>') ? l : esc(l)}</p>`).join('')}</section>`;
     } }
