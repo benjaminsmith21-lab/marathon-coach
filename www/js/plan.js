@@ -303,7 +303,7 @@ export function generatePlan(settings, fitness, startDate) {
     }
 
     // Strength (Athlete OS-based hybrid) + runner prehab
-    const sessions = weekSessions(phase, taperStep, isRaceWeek, strengthDays);
+    const sessions = weekSessions(phase, taperStep, isRaceWeek, strengthDays).slice();
     const longIdx = days.findIndex((d) => d.slot === 'L');
     const clubOrder = clubDays.length ? [...days.map((d, i) => (d.kind === 'quality' ? i : -1)), ...days.map((d, i) => (d.kind === 'rest' ? i : -1)), ...days.map((d, i) => (d.kind === 'easy' ? i : -1))].filter((i) => i >= 0) : null;
     const candidates = (clubOrder || STRENGTH_PREF.map((i) => (i + shift + 7) % 7)).concat([0, 1, 2, 3, 4, 5, 6])
@@ -317,6 +317,17 @@ export function generatePlan(settings, fitness, startDate) {
       dow.filter((i) => !freeDay(i)).forEach((i) => { const j = [1, -1, 2, -2, 3, -3].map((o) => (i + o + 7) % 7).find((k) => freeDay(k) && !used.has(k)); if (j != null) used.add(j); });
       dow = [...used].sort((a, b) => a - b);
     }
+    // Keep at least one full rest day: drop the legs-free session next to the long run first (it costs running the least)
+    const minRest = settings.oneSession ? (settings.minRest ?? 1) : 0;
+    if (dow && minRest) {
+      const restLeft = () => days.filter((d, i) => d.kind === 'rest' && i !== longIdx && !dow.includes(i)).length;
+      while (dow.length && restLeft() < minRest) {
+        const before = (longIdx + 6) % 7, after = (longIdx + 1) % 7;
+        const drop = dow.includes(before) ? before : dow.includes(after) ? after : dow[dow.length - 1];
+        dow = dow.filter((i) => i !== drop);
+      }
+    }
+    if (!dow && minRest) { const rest = days.filter((d, i) => d.kind === 'rest' && i !== longIdx).length; sessions.splice(Math.max(0, rest - minRest)); }
     if (dow) {
       // Fixed strength days. Day before/after the long run (or race) gets a legs-free session.
       const legFreeFor = isRaceWeek ? 'Mobility' : phase === 'Taper' ? 'TaperU' : 'Upper';

@@ -52,8 +52,8 @@ export const SCIENCE = {
         'The numbers were clear. A run 10–30% longer than normal increased the injury rate by 64%. A run more than twice as long increased it by 128%.',
         'This changes how a plan must grow. The long run is the run most likely to make a spike. So the long run must grow in small steps.',
       ],
-      app: 'No long run in your plan is more than 10% longer than the longest run of the 4 weeks before it. The weekly total grows by 7% or 5 km at most. Every fourth week is lighter, so your body can catch up. The lighter week is common coaching practice; research has not tested it directly. A race can be longer than your recent runs. When it is, the app makes the weeks around the race easier.',
-      src: ['Buist I et al. No effect of a graded training program on the number of running-related injuries in novice runners. Am J Sports Med 2008;36(1):33–39.', 'Frandsen JSB et al. How much running is too much? Br J Sports Med 2025;59:1203–1210.'],
+      app: 'No long run in your plan is more than 10% longer than the longest run of the 4 weeks before it. The weekly total grows by 7% or 5 km at most. Every fourth week is lighter, so your body can catch up. Every week also has at least one full rest day, because tendons rebuild over the 1–3 days after hard loading. The lighter week is common coaching practice; research has not tested it directly. A race can be longer than your recent runs. When it is, the app makes the weeks around the race easier.',
+      src: ['Buist I et al. No effect of a graded training program on the number of running-related injuries in novice runners. Am J Sports Med 2008;36(1):33–39.', 'Frandsen JSB et al. How much running is too much? Br J Sports Med 2025;59:1203–1210.', 'Magnusson SP et al. The pathogenesis of tendinopathy: balancing the response to loading. Nat Rev Rheumatol 2010;6:262–268.'],
     },
     {
       t: 'Strength work protects you',
