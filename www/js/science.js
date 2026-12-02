@@ -5,6 +5,7 @@
 export const SCIENCE = {
   intro: [
     'This app is a running coach. It makes a training plan for your race. It reads your runs from Garmin. Then it changes the plan when your body or your life changes.',
+    'Running is the centre. The strength sessions, the sleep and recovery checks, and the health features for women are there for one reason: to get you to the start line healthy and to the finish line strong.',
     'Each decision in the app comes from research or from common coaching practice. This page tells you which is which. When the science is strong, we say so. When it is only good practice, we say that too.',
     'The story starts with a problem.',
   ],
@@ -167,7 +168,7 @@ export function scienceHtml(esc) {
   const tag = { strong: ['Strong evidence', 'ev-strong'], good: ['Good evidence', 'ev-good'], practice: ['Coaching practice', 'ev-prac'] };
   return `<div class="sci">
     ${SCIENCE.intro.map((x) => `<p class="sci-lead">${esc(x)}</p>`).join('')}
-    <div class="sci-key"><span class="ev ev-strong">Strong evidence</span> many trials or a review of trials <span class="ev ev-good">Good evidence</span> one or two solid studies <span class="ev ev-prac">Coaching practice</span> widely used, not tested directly</div>
+    <div class="sci-key">${[['ev-strong', 'Strong evidence', 'Many trials, or a review of trials'], ['ev-good', 'Good evidence', 'One or two solid studies'], ['ev-prac', 'Coaching practice', 'Widely used, not tested directly']].map(([c, l, d]) => `<div class="sci-kr"><span class="ev ${c}">${l}</span><span>${d}</span></div>`).join('')}</div>
     ${SCIENCE.chapters.map((c, i) => `<section class="sci-ch"><div class="sci-n">${i + 1}</div><h3>${esc(c.t)}</h3><span class="ev ${tag[c.ev][1]}">${tag[c.ev][0]}</span>
       ${c.p.map((x) => `<p>${esc(x)}</p>`).join('')}
       <div class="sci-app"><b>What the app does</b><span>${esc(c.app)}</span></div>

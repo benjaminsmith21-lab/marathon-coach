@@ -550,7 +550,8 @@ details.adjust.watch { margin-top: 10px; border-top: 0; padding-top: 0; }
 /* How this app works */
 .sci { padding-bottom: 24px; }
 .sci-lead { font-size: 16px; line-height: 1.5; color: var(--text); margin: 0 0 10px; }
-.sci-key { font-size: 12px; color: var(--muted); line-height: 2; margin: 14px 0 6px; }
+.sci-key { display: grid; gap: 10px; font-size: 13px; color: var(--muted); margin: 18px 0 14px; }
+.sci-kr { display: grid; grid-template-columns: 150px 1fr; align-items: center; gap: 12px; } .sci-kr .ev { justify-self: start; margin: 0; padding: 4px 10px; }
 .ev { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; padding: 2px 8px; border-radius: 99px; margin-right: 4px; }
 .ev-strong { background: color-mix(in srgb, var(--done) 18%, transparent); color: var(--done); }
 .ev-good { background: color-mix(in srgb, var(--blue) 18%, transparent); color: var(--blue); }
