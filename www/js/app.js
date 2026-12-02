@@ -13,7 +13,7 @@ import { band, thresholds, ageOn, bracketLabel, trend as vo2Trend, vo2Moment, TO
 import { openOnboarding, equipForm, bindEquip, GARMIN_STEPS, INTERVALS_STEPS, stepsHtml } from './onboard.js';
 import { unfilteredLine, pliLine, unlockPack, hasPack } from './unfiltered.js';
 import { LIB } from './exlib.js';
-import { PREHAB, mobilityFocus, isLegFree, strengthSession, expressSession, runWarmup, strengthWarmup, stepLoad, DB_LB, applyTime, WHY, dbLadder, stepTime } from './strength.js';
+import { PREHAB, mobilityFocus, isLegFree, strengthSession, expressSession, runWarmup, strengthWarmup, stepLoad, DB_LB, applyTime, WHY, dbLadder, stepTime, MINI, miniLabel, setMiniOwned, miniFor } from './strength.js';
 import { appReady, checkForUpdate } from './updater.js';
 import { pushToIntervals, thresholdPaceLabel } from './intervals.js';
 import { store, today, addDays, mondayOf, fmtDate, daysBetween, fmtDuration, parseHms, round1, esc, DAY_NAMES, dayIndex, tap } from './util.js';
@@ -293,14 +293,15 @@ function plannedKm(w) { return round1(weekDays(w).reduce((s, d) => s + (d.km || 
 function actualKm(w) { return round1(w.days.reduce((s, d) => s + kmOnDate(S.activities, d.date), 0)); }
 
 // ---------- Render: shared bits ----------
+function prehabEx() { setMiniOwned(equip()); return PREHAB.ex.map((e) => e.kg !== 'mini band' ? e : { ...e, kg: miniLabel(miniFor(e.id, S.loads[e.id])) }); }
 function exRows(list, progress = false) {
   return list.map((e) => {
     let prog = '';
     if (progress && e.load != null) {
-      const isKb = typeof e.load === 'number';
+      const isKb = typeof e.load === 'number'; const isMini = /^Mini /.test(e.load);
       const pre = isKb ? '' : (String(e.load).match(/^DB (2×)?/) || ['DB '])[0];
-      const opts = isKb ? kbList().map((k) => [k, `${k}kg`]) : (() => { const u = equip()?.dbUnit === 'kg' ? 'kg' : 'lb'; return dbLadder(equip()).map((k) => [`${pre}${k}${u}`, `${pre}${k}${u}`]); })();
-      prog = `<div class="ldset"><label class="small muted" style="margin:0">Set weight</label><select data-setload="${e.id}">${opts.map(([v, l]) => `<option value="${v}" ${String(v) === String(e.load) ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      const opts = isMini ? (equip()?.minis?.length ? MINI.filter((x) => equip().minis.includes(x)) : MINI).map((x) => [`Mini ${x}`, miniLabel(`Mini ${x}`)]) : isKb ? kbList().map((k) => [k, `${k}kg`]) : (() => { const u = equip()?.dbUnit === 'kg' ? 'kg' : 'lb'; return dbLadder(equip()).map((k) => [`${pre}${k}${u}`, `${pre}${k}${u}`]); })();
+      prog = `<div class="ldset"><label class="small muted" style="margin:0">${isMini ? 'Set band' : 'Set weight'}</label><select data-setload="${e.id}">${opts.map(([v, l]) => `<option value="${v}" ${String(v) === String(e.load) ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
         <div class="ldrow"><button class="pb" data-ld="-1" data-id="${e.id}" data-cur="${esc(e.load)}">Too heavy ↓</button><button class="pb" data-ld="1" data-id="${e.id}" data-cur="${esc(e.load)}">Easy: all reps, 2+ left ↑</button></div>`;
     }
     const c = LIB[e.id];
@@ -342,7 +343,7 @@ function strengthHtml(st0, prehab, niggleNote, date, hideTitle = false) {
   let h = '';
   const early = date && S.plan && date < addDays(S.plan.weeks[0].mon, 14);
   // Rebuild from the session type so improvements apply without regenerating the plan
-  const st = st0 && st0.type ? { type: st0.type, ...(strengthSession(st0.type, kbList(), S.loads, equip(), { phaseWeek: st0.phaseWeek }) || st0) } : st0;
+  const st = st0 && st0.type ? { type: st0.type, ...(withRepAdj(strengthSession(st0.type, kbList(), S.loads, equip(), { phaseWeek: st0.phaseWeek })) || st0) } : st0;
   if (st) h += `<div class="strength">${warmupHtml(strengthWarmup(st))}</div>`;
   if (st) h += `<div class="strength">${hideTitle ? '' : `<div class="st">${esc(st.title)}${st.mins ? ` <span class="muted small">· ~${st.mins} min</span>` : ''}</div>${whyHtml(st.type)}`}${early && !isLegFree(st.type) ? '<div class="note">First 2 weeks: do 2 sets of each leg exercise, not the full number. Soreness from new leg work wrecks the next run.</div>' : ''}${exRows(st.ex, true)}${date ? `<button class="btn ${S.sDone[date] ? '' : 'sec'}" data-sdone="${date}">${S.sDone[date] ? 'Strength done ✓' : 'Mark strength done'}</button>` : ''}</div>`;
   if (niggleNote) h += `<div class="note">${esc(niggleNote)}</div>`;
@@ -1069,7 +1070,7 @@ function feelPlan(snap, v) {
   if (snap.load != null) {
     const r = stepLoad(snap.load, v, kbList(), equip()?.dbUnit === 'kg' ? dbLadder(equip()) : null);
     if (!r.capped) {
-      const kg = typeof r.load === 'number' ? `${r.load} kg` : r.load.replace(/^DB /, '');
+      const kg = typeof r.load === 'number' ? `${r.load} kg` : /^Mini /.test(r.load) ? miniLabel(r.load).toLowerCase() : r.load.replace(/^DB /, '');
       return { text: `Next time: ${kg}${S.repAdj[snap.id] ? ', back to the base reps' : ''}`, apply: () => { S.loads[snap.id] = r.load; S.loadLog.push({ date: today(), id: snap.id, load: r.load }); delete S.repAdj[snap.id]; } };
     }
     return repStep() || { text: v > 0 ? 'Heaviest you own: slow the lowering to 3 s instead.' : 'Lightest you own: cut 2 reps and slow down.', apply: () => {} };
@@ -1203,7 +1204,7 @@ function renderToday() {
   if (d?.prehab && d.km && kmOnDate(S.activities, t) >= d.km * 0.6 && !S.prehabDone?.[t]) {
     html += `<div class="card prehab"><div class="row between"><div><div class="rw-k">${icon('sparkles', 13)} Coach</div><b>Runner prehab · 8 min</b></div><button class="btn ghost sm" id="phDone">Done</button></div>
       <p class="ph-why">That run put about ${(() => { const rs = S.activities.filter((a) => a.date === t && a.type === 'run'); const st = rs.reduce((n, a) => n + (a.cad && a.sec ? a.cad * a.sec / 60 : a.km * 1000), 0); return (Math.round(st / 100) * 100).toLocaleString(); })()} steps through your calves, hips and feet. Eight minutes now, while they're warm, builds the strength that keeps Achilles and shin niggles from showing up at 30 km. Cheapest injury insurance you'll buy.</p>
-      <details class="p-more"><summary>${icon('list', 15)} The ${PREHAB.ex.length} exercises</summary>${exRows(PREHAB.ex)}</details></div>`;
+      <details class="p-more"><summary>${icon('list', 15)} The ${PREHAB.ex.length} exercises</summary>${exRows(prehabEx())}</details></div>`;
   }
   // Race week
   { const rw = raceWeekRace(t); if (rw) { const dd = daysBetween(t, rw.date); const plan = racePlan(rw, {}); const kd = Object.values(S.raceKit[rw.date] || {}).filter(Boolean).length;

@@ -372,7 +372,7 @@ export const LIB = {
   "similar": true
  },
  "clamshell": {
-  "name": "Clamshell (mini band)",
+  "name": "Clamshell",
   "setup": "Lie on your side, knees bent 45°, mini band above the knees, hips stacked.",
   "cues": [
    "Open the top knee without rolling the pelvis back.",
@@ -387,7 +387,7 @@ export const LIB = {
  },
  "monster-walk": {
   "name": "Monster walk (mini band)",
-  "setup": "Mini band around ankles or above knees; quarter squat, feet hip-width.",
+  "setup": "Mini band just above the knees; quarter squat, feet hip-width. Push the knees out against it the whole time.",
   "cues": [
    "Step diagonally forward, keeping band tension.",
    "Knees track out over toes.",

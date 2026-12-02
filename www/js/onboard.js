@@ -8,6 +8,7 @@ export function equipForm(s) {
   const chip = (k, label, ic) => `<button class="eq-chip ${e[k] ? 'on' : ''}" data-eq="${k}">${icon(e[k] ? 'check' : ic, 16)} ${label}</button>`;
   const db = e.db || 'none';
   return `<div class="eq-grid">${chip('kb', 'Kettlebells', 'dumbbell')}${chip('rings', 'Gym rings', 'circle')}${chip('bands', 'Long bands', 'minus')}${chip('mini', 'Mini bands', 'minus')}</div>
+    ${e.mini ? `<label>Which mini bands?</label><div class="seg3">${['light', 'medium', 'strong'].map((m) => `<button class="pb ${(e.minis || ['light', 'medium', 'strong']).includes(m) ? 'on' : ''}" data-mini="${m}">${m[0].toUpperCase() + m.slice(1)}</button>`).join('')}</div>` : ''}
     ${e.kb ? `<label>Kettlebell weights (kg)</label><input id="eqKb" value="${esc(s.kb || '')}" placeholder="8, 12, 16" inputmode="decimal">` : ''}
     <label>Dumbbells</label>
     <div class="seg3">${[['none', 'None'], ['lb', 'Adjustable · lb'], ['kg', 'Adjustable · kg']].map(([v, l]) => `<button class="pb ${(db === 'none' ? 'none' : e.dbUnit || 'lb') === v ? 'on' : ''}" data-eqdb="${v}">${l}</button>`).join('')}</div>
@@ -18,6 +19,7 @@ export function bindEquip(root, s, save, rerender) {
   const e = (s.equip ||= { kb: false, db: 'none', dbUnit: 'kg', rings: false, bands: false, mini: false, light: true });
   root.querySelectorAll('[data-eq]').forEach((b) => b.addEventListener('click', () => { e[b.dataset.eq] = !e[b.dataset.eq]; save(); rerender(); }));
   root.querySelectorAll('[data-eqdb]').forEach((b) => b.addEventListener('click', () => { const v = b.dataset.eqdb; if (v === 'none') e.db = 'none'; else { e.db = 'adjustable'; e.dbUnit = v; } save(); rerender(); }));
+  root.querySelectorAll('[data-mini]').forEach((b) => b.addEventListener('click', () => { const all = e.minis || ['light', 'medium', 'strong']; const m = b.dataset.mini; e.minis = all.includes(m) ? (all.length > 1 ? all.filter((x) => x !== m) : all) : ['light', 'medium', 'strong'].filter((x) => all.includes(x) || x === m); save(); rerender(); }));
   root.querySelector('#eqKb')?.addEventListener('change', (ev) => { s.kb = ev.target.value.trim(); save(); });
   root.querySelector('#eqMax')?.addEventListener('change', (ev) => { e.dbMax = +ev.target.value || ''; save(); });
 }

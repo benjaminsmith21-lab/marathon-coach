@@ -17,10 +17,25 @@ export const DEFAULT_LOADS = {
   'kb-floor-press': 20, 'db-bent-row': 'DB 2×30lb', 'bottoms-up-press': 10, 'rear-delt-raise': 'DB 2×10lb',
   'bulgarian-split-squat': 'DB 2×22.5lb', 'dumbbell-floor-press': 'DB 2×30lb', 'hammer-curl': 'DB 2×22.5lb', 'floor-triceps': 'DB 2×17.5lb',
 };
-export function isLoaded(load) { return typeof load === 'number' || /^DB/.test(String(load)); }
+export function isLoaded(load) { return typeof load === 'number' || /^(DB|Mini) /.test(String(load)); }
+// Mini bands: light / medium / strong. Each exercise starts on the band that suits its lever length.
+export const MINI = ['light', 'medium', 'strong'];
+export const MINI_DEFAULT = { clamshell: 'medium', 'monster-walk': 'medium', 'side-lying-abduction': 'light' };
+let miniOwned = MINI;
+export const miniLabel = (load) => { const m = String(load).match(/^Mini (\w+)/); return m ? `${m[1][0].toUpperCase()}${m[1].slice(1)} mini band` : load; };
+export function miniFor(id, user) {
+  const want = String(user || '').match(/^Mini (\w+)/)?.[1] || MINI_DEFAULT[id] || 'medium';
+  if (miniOwned.includes(want)) return `Mini ${want}`;
+  const i = MINI.indexOf(want); // closest band you own, lighter first
+  const near = [...miniOwned].sort((a, b) => Math.abs(MINI.indexOf(a) - i) - Math.abs(MINI.indexOf(b) - i) || MINI.indexOf(a) - MINI.indexOf(b))[0];
+  return `Mini ${near || want}`;
+}
+export function setMiniOwned(eq) { miniOwned = eq?.minis?.length ? MINI.filter((x) => eq.minis.includes(x)) : MINI; }
 // Move one step up/down the kettlebell ladder or dumbbell range. Returns { load, capped }.
 export const DB_KG = [1, 2, 2.5, 3, 4, 5, 6, 7.5, 8, 10, 12.5, 15, 17.5, 20, 22.5, 25, 27.5, 30, 32.5, 35];
 export function stepLoad(load, dir, kb, ladder) {
+  const mb = String(load).match(/^Mini (\w+)$/);
+  if (mb) { const i = Math.max(0, miniOwned.indexOf(mb[1])); const j = clamp(i + dir, 0, miniOwned.length - 1); return { load: `Mini ${miniOwned[j]}`, capped: j === i }; }
   if (typeof load === 'number') {
     if (!kb?.length) return { load, capped: true };
     const list = [...kb].sort((a, b) => a - b);
@@ -57,6 +72,7 @@ function builder(kb, loads = {}, lighter = false, eq = null) {
     return m ? `DB ${m[1] || ''}${ladder.reduce((a, b) => (Math.abs(b - +m[2] / 2.2046) < Math.abs(a - +m[2] / 2.2046) ? b : a))}kg` : v;
   };
   return (id, name, sets, load, note) => {
+    if (load === 'mini band') { const L = miniFor(id, loads[id]); return { id, name, sets, kg: miniLabel(L), note, load: L }; }
     let L = load;
     if (isLoaded(load)) {
       const user = loads[id];
@@ -92,6 +108,7 @@ function withCore(sess, type) {
   return { ...sess, ex: [...sess.ex, ...core], groups: [...sizes, core.length], mins: (sess.mins || 40) + 5 };
 }
 export function strengthSession(type, kb, loads = {}, equip = null, opts = {}) {
+  setMiniOwned(equip);
   let s = baseSession(type, kb, loads, equip);
   if (s) s = withCore(s, type);
   if (s && equip) s = adaptSession(s, equip, kb);
@@ -271,7 +288,7 @@ export const isLegFree = (type) => ['Upper', 'UpperB', 'TaperU', 'Mobility'].inc
 export const PREHAB = {
   title: 'Runner prehab (8 min)',
   ex: [
-    { id: 'clamshell', name: 'Clamshell (mini band)', sets: '2×15/side', kg: 'mini band' },
+    { id: 'clamshell', name: 'Clamshell', sets: '2×15/side', kg: 'mini band' },
     { id: 'monster-walk', name: 'Monster walk', sets: '2×10 steps each way', kg: 'mini band' },
     { id: 'heel-drop', name: 'Eccentric heel drop (straight + bent knee)', sets: '2×10/side each', kg: 'BW' },
     { id: 'band-external-rotation', name: 'Band external rotation', sets: '2×12/side', kg: 'band' },
@@ -456,7 +473,7 @@ export function adaptSession(sess, eq, kb) {
       if (e.id === 'band-external-rotation') return has.db ? sub(e, 'Side-lying DB external rotation', dbFromKg(2, false)) : sub(e, 'Prone T raise', null);
       return sub(e, e.name.replace(/band\s*/i, ''), null);
     }
-    if (!has.mini && e.kg === 'mini band') return sub(e, e.name, null);
+    if (!has.mini && (e.kg === 'mini band' || /^Mini /.test(e.load))) return sub(e, e.name.replace(/\s*\(mini band\)/i, ''), null);
     if (!has.db && /on DB handles/.test(e.name)) return { ...e, name: 'Push-up' };
     return e;
   });
