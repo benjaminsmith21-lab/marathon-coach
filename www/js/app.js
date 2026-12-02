@@ -21,7 +21,7 @@ import { generatePlan, marathonFromVo2, paces, paceLabel, raceProfile, marathonE
 import { buildDebrief } from './debrief.js';
 import { scienceHtml } from './science.js';
 import { buildFocus, buildStrengthFocus } from './focus.js';
-import { sleepAlert, niggleAlert, shoeAlert, symptomAlert, ironAlert, SYMPTOMS, symLabel } from './wellness.js';
+import { sleepAlert, niggleAlert, shoeAlert, symptomAlert, ironAlert, SYMPTOMS, symLabel, pfPhysioAlert, leakTrend } from './wellness.js';
 import { fetchRunDetail, syncGarmin, syncStrava, parseCsv, mergeActivities, fitnessFrom, kmOnDate, strengthOnDate, readiness, stravaAuthUrl, stravaExchange, STRAVA_REDIRECT } from './data.js';
 
 // Defaults for a new install (setup fills in the rest)
@@ -56,6 +56,8 @@ const S = {
   setPage: null,
   drinks: store.get('drinks', {}),
   symptoms: store.get('symptoms', {}),
+  pfDone: store.get('pfDone', {}),
+  leakLog: store.get('leakLog', {}),
   hrvHist: store.get('hrvHist', {}),
   vo2Hist: store.get('vo2Hist', {}),
   pauses: store.get('pauses', []),
@@ -83,7 +85,7 @@ async function doPush(manual) {
 const save = () => {
   schedulePush();
   store.set('settings', S.settings); store.set('activities', S.activities); store.set('recovery', S.recovery);
-  store.set('plan', S.plan); store.set('overrides', S.overrides); store.set('feel', S.feel); store.set('symptoms', S.symptoms); store.set('repAdj', S.repAdj); store.set('lastSync', S.lastSync); store.set('niggles', S.niggles); store.set('weights', S.weights); store.set('loads', S.loads); store.set('loadLog', S.loadLog); store.set('exNotes', S.exNotes); store.set('exTimes', S.times); store.set('fueled', S.fueled); store.set('prehabDone', S.prehabDone); store.set('runDetail', S.runDetail); store.set('runFuel', S.runFuel); store.set('dbHist', S.dbHist); store.set('sleepHist', S.sleepHist); store.set('alertsSeen', S.alertsSeen); store.set('sleepNights', S.sleepNights); store.set('express', S.express); store.set('sDone', S.sDone); store.set('busy', S.busy); store.set('drinks', S.drinks); store.set('hrvHist', S.hrvHist); store.set('vo2Hist', S.vo2Hist); store.set('pauses', S.pauses); store.set('predHist', S.predHist); store.set('exHist', S.exHist); store.set('raceKit', S.raceKit); store.set('pbs', S.pbs); store.set('sleepHist', S.sleepHist); store.set('mobility', S.mobility);
+  store.set('plan', S.plan); store.set('overrides', S.overrides); store.set('feel', S.feel); store.set('symptoms', S.symptoms); store.set('pfDone', S.pfDone); store.set('leakLog', S.leakLog); store.set('repAdj', S.repAdj); store.set('lastSync', S.lastSync); store.set('niggles', S.niggles); store.set('weights', S.weights); store.set('loads', S.loads); store.set('loadLog', S.loadLog); store.set('exNotes', S.exNotes); store.set('exTimes', S.times); store.set('fueled', S.fueled); store.set('prehabDone', S.prehabDone); store.set('runDetail', S.runDetail); store.set('runFuel', S.runFuel); store.set('dbHist', S.dbHist); store.set('sleepHist', S.sleepHist); store.set('alertsSeen', S.alertsSeen); store.set('sleepNights', S.sleepNights); store.set('express', S.express); store.set('sDone', S.sDone); store.set('busy', S.busy); store.set('drinks', S.drinks); store.set('hrvHist', S.hrvHist); store.set('vo2Hist', S.vo2Hist); store.set('pauses', S.pauses); store.set('predHist', S.predHist); store.set('exHist', S.exHist); store.set('raceKit', S.raceKit); store.set('pbs', S.pbs); store.set('sleepHist', S.sleepHist); store.set('mobility', S.mobility);
 };
 const $ = (sel, el = document) => el.querySelector(sel);
 const view = $('#view');
@@ -105,6 +107,16 @@ function toast(msg, ms = 2600) {
 function settingsForPlan() {
   const s = S.settings;
   return { clubHills: S.settings.club?.hillAccess ?? !!S.settings.owner, oneSession: S.settings.oneSession ?? true, minRest: S.settings.minRest ?? 1, raceGain: +S.settings.raceGain || 0, raceKm: raceKm(), raceName: raceName(), hrEasy: hrCaps().easy, hrLong: hrCaps().long, raceDate: s.raceDate, goalSec: goalSeconds(), runDays: +s.runDays, strengthDays: (s.strengthDow || []).length || +s.strengthDays || 0, strengthDow: s.strengthDow, longDay: +s.longDay, kb: String(s.kb).split(/[,\s]+/).map(Number).filter(Boolean).sort((a, b) => a - b), club: s.club, bRaces: (s.bRaces || []).filter((r) => r.date && r.km && r.date < s.raceDate) };
+}
+if (S.settings.owner && !S.settings.name) S.settings.name = 'Ben';
+// The coach says your first name now and then, like a person would: about 3 cards in 10, fixed for the day so it doesn't flicker
+function named(text, slot, date = today()) {
+  const n = String(S.settings.name || '').trim().split(/\s+/)[0]; if (!n || !text) return text;
+  const h = [...`${date}|${slot}`].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+  if (h % 10 >= 3) return text;
+  const m = text.match(/^([^.!?]*?)([.!?])([\s\S]*)$/);
+  if (!m || /[,:\d]/.test(m[1]) || m[1].split(' ').length > 8) return `${n}, ${/^[A-Z][a-z]/.test(text) ? text[0].toLowerCase() + text.slice(1) : text}`;
+  return `${m[1]}, ${n}${m[2]}${m[3]}`;
 }
 if (/pliability/i.test(S.settings.mobName || '')) S.settings.mobName = 'Mobility'; // generic name, not a brand
 const mobName = () => S.settings.mobName || 'Mobility';
@@ -319,7 +331,7 @@ function exRows(list, progress = false) {
 function equip() { return S.settings.equip || null; }
 function kbList() { if (S.settings.equip && S.settings.equip.kb === false) return []; return String(S.settings.kb).split(/[,\s]+/).map(Number).filter(Boolean).sort((a, b) => a - b); }
 function warmupHtml(w) {
-  if (!w) return '';
+  if (!w) return ''; w = { ...w, ex: lowImpact(w.ex) };
   return `<details class="wu"><summary><b>${esc(w.title)}</b><span class="muted small">tap to open</span></summary><div class="small muted" style="margin:4px 0">${esc(w.note)}</div>${exRows(w.ex)}</details>`;
 }
 const DISTS = [[5, '5 km'], [10, '10 km'], [21.0975, 'Half'], [42.195, 'Marathon']];
@@ -370,7 +382,7 @@ function strengthHtml(st0, prehab, niggleNote, date, hideTitle = false) {
   let h = '';
   const early = date && S.plan && date < addDays(S.plan.weeks[0].mon, 14);
   // Rebuild from the session type so improvements apply without regenerating the plan
-  const st = st0 && st0.type ? { type: st0.type, ...(withRepAdj(strengthSession(st0.type, kbList(), S.loads, equip(), { phaseWeek: st0.phaseWeek })) || st0) } : st0;
+  const st = st0 && st0.type ? { type: st0.type, ...((x) => x && { ...x, ex: lowImpact(x.ex) })(withRepAdj(strengthSession(st0.type, kbList(), S.loads, equip(), { phaseWeek: st0.phaseWeek }))) || st0 } : st0;
   if (st) h += `<div class="strength">${warmupHtml(strengthWarmup(st))}</div>`;
   if (st) h += `<div class="strength">${hideTitle ? '' : `<div class="st">${esc(st.title)}${st.mins ? ` <span class="muted small">· ~${st.mins} min</span>` : ''}</div>${whyHtml(st.type)}`}${early && !isLegFree(st.type) ? '<div class="note">First 2 weeks: do 2 sets of each leg exercise, not the full number. Soreness from new leg work wrecks the next run.</div>' : ''}${exRows(st.ex, true)}${date ? `<button class="btn ${S.sDone[date] ? '' : 'sec'}" data-sdone="${date}">${S.sDone[date] ? 'Strength done ✓' : 'Mark strength done'}</button>` : ''}</div>`;
   if (niggleNote) h += `<div class="note">${esc(niggleNote)}</div>`;
@@ -564,8 +576,8 @@ function bodyAlertsHtml() {
   const t = today(); const seen = S.alertsSeen || {};
   (S.recovery?.sleep || []).forEach((n) => { if (n.date && n.hours && !S.sleepNights[n.date]) S.sleepNights[n.date] = { hours: n.hours, score: n.score }; });
   const ctx = { t, sleepHist: S.sleepNights, acts: S.activities, niggles: S.niggles, daysBetween, addDays, fmtDate, seen, gear: S.recovery?.gear, symptoms: symOn() ? S.symptoms : null, sensitive: ['peri', 'post'].includes(S.settings.stage), day: dayFor(t) };
-  const list = [symOn() && symptomAlert(ctx), niggleAlert(ctx), sleepAlert(ctx), symOn() && ironAlert(ctx), shoeAlert(ctx)].filter((a) => a && seen[a.key] !== t).slice(0, 2);
-  return list.map((a) => `<section class="card body-alert lv${a.level}"><div class="ba-k">${icon(a.key.startsWith('sleep') ? 'moon' : a.key.startsWith('shoe') ? 'footprints' : a.key.startsWith('sym') ? 'heart-pulse' : a.key === 'iron' ? 'droplet' : 'triangle-alert', 14)} Coach</div>
+  const list = [symOn() && symptomAlert(ctx), leaksOn() && pfPhysioAlert(ctx), niggleAlert(ctx), sleepAlert(ctx), symOn() && ironAlert(ctx), shoeAlert(ctx)].filter((a) => a && seen[a.key] !== t).slice(0, 2);
+  return list.map((a) => `<section class="card body-alert lv${a.level}"><div class="ba-k">${icon(a.key.startsWith('sleep') ? 'moon' : a.key.startsWith('shoe') ? 'footprints' : a.key.startsWith('sym') ? 'heart-pulse' : a.key === 'iron' || a.key === 'pfphysio' ? 'droplet' : 'triangle-alert', 14)} Coach</div>
     <b class="ba-t">${esc(a.title)}</b><p class="ba-b">${esc(a.body)}</p>
     <details class="ba-why"><summary>${icon('info', 15)} Why this matters</summary><p>${esc(a.why)}</p><p class="fc-src">${esc(a.src)}</p></details>
     ${a.action?.id === 'easy' ? `<div class="ba-btns"><button class="btn sm" data-symeasy="${esc(a.key)}">${esc(a.action.label)}</button><button class="btn ghost sm" data-alert="${esc(a.key)}">Keep the plan</button></div>` : `<button class="btn ghost sm" data-alert="${esc(a.key)}">${esc(a.action?.label || 'Got it')}</button>`}</section>`).join('');
@@ -577,8 +589,9 @@ function coachHtml() {
     if (d && d.km && d.kind !== 'rest' && kmOnDate(S.activities, t) < d.km * 0.6) {
       const f = buildFocus({ d, t, acts: S.activities, splits: (id) => S.runDetail[id]?.splits || null, caps: hrCaps(), cadTarget: cadenceTarget(t),
         niggles: S.niggles, readiness: readiness(S.recovery)?.level, kindOf: (dt) => dayFor(dt)?.kind, daysBetween, fuel: runFuel(d) && (d.km * longPaceSec()) >= 75 * 60 ? runFuel(d) : null });
+      if (S.settings.leaks && S.settings.sex === 'f') f.cues.push({ icon: 'droplet', title: 'Bladder', line: 'Toilet just before you leave, and drink as normal. Squeeze before steep downhills.', why: 'Cutting back on water makes urine more concentrated, which irritates the bladder and can make leaks worse, not better. Leaks are most common late in a run when the pelvic floor tires, so a quick squeeze before a downhill or a cough (the knack) helps.', src: 'Continence Foundation of Australia guidance; Dumoulin et al., Cochrane 2018.' });
       return `<section class="coach focus"><div class="coach-k">${icon('sparkles', 14)} Coach · before you run</div>
-        <div class="coach-h">${esc(f.headline)}</div>
+        <div class="coach-h">${esc(named(f.headline, 'focus'))}</div>
         ${f.cues.map((c) => `<details class="fc"><summary><span class="fc-ic">${icon(c.icon, 16)}</span><span class="fc-t"><b>${esc(c.title)}</b><span>${esc(c.line)}</span></span><span class="fc-i" aria-label="Why">${icon('info', 16)}</span></summary>
           <div class="fc-why"><p>${esc(c.why)}</p><p class="fc-src">${esc(c.src)}</p></div></details>`).join('')}</section>`;
     } }
@@ -587,7 +600,7 @@ function coachHtml() {
     if (d && d.kind === 'strength' && d.strength && !S.sDone[t]) {
       const f = buildStrengthFocus({ d, t, acts: S.activities, splits: (id) => S.runDetail[id]?.splits || null, niggles: S.niggles, daysBetween, fmtDate });
       return `<section class="coach focus"><div class="coach-k">${icon('sparkles', 14)} Coach · before you lift</div>
-        <div class="coach-h">${esc(f.headline)}</div>
+        <div class="coach-h">${esc(named(f.headline, 'lift'))}</div>
         ${f.cues.map((c) => `<details class="fc"><summary><span class="fc-ic">${icon(c.icon, 16)}</span><span class="fc-t"><b>${esc(c.title)}</b><span>${esc(c.line)}</span></span><span class="fc-i" aria-label="Why">${icon('info', 16)}</span></summary>
           <div class="fc-why"><p>${esc(c.why)}</p><p class="fc-src">${esc(c.src)}</p></div></details>`).join('')}</section>`;
     } }
@@ -618,14 +631,14 @@ function coachHtml() {
       const why = { cad: `${w} keeps your stride springy when you tire, like the slowdown at the end of your last run.`, knee: `${w} teaches your knee to track straight under load, which takes pressure off the kneecap.`, hills: `${w} builds the strength your quads need on climbs and, even more, on descents.`, econ: `${w} makes every kilometre cheaper: same pace, lower heart rate.`, upper: `${w} helps you hold your posture deep into long runs.` }[k];
       if (why && exNames) lines.push(why);
       if (tmr && tmr.km && legs) lines.push(`<b>Tomorrow:</b> your legs may feel heavy after today. That's normal. Keep it to effort, not pace${/hill/i.test(tmr.title || '') || tmr.hillSprints ? ', and walk the steep downhills: your quads did their work today' : ''}.`);
-      return `<section class="coach"><div class="coach-k">${icon('sparkles', 14)} Coach</div><div class="coach-h">${esc(head)}</div>${lines.map((l) => `<p>${l.startsWith('<b>') ? l : esc(l)}</p>`).join('')}</section>`;
+      return `<section class="coach"><div class="coach-k">${icon('sparkles', 14)} Coach</div><div class="coach-h">${esc(named(head, 'done'))}</div>${lines.map((l) => `<p>${l.startsWith('<b>') ? l : esc(l)}</p>`).join('')}</section>`;
     } }
   const n = coachNote(coachApi());
   // The run debrief belongs to the day of the run
   const lastRun = S.activities.filter((a) => a.type === 'run' && a.km && a.date === today()).sort((a, b) => b.date.localeCompare(a.date))[0];
   const db = lastRun ? debriefFor(lastRun, true) : null;
   if (db) {
-    n.headline = db.verdict;
+    n.headline = named(db.verdict, 'debrief');
     // Only flag tomorrow when it needs something from you tonight (a long run, race or hard session)
     const tmr = dayFor(addDays(today(), 1)); const prep = tmr && (['long', 'race', 'quality'].includes(tmr.kind) || rehearsalDates().has(tmr.date));
     n.lines = [...db.short.map((x) => esc(x.short)), ...n.lines.filter((l) => /^On repeat/.test(l) || (prep && /^<b>Tomorrow/.test(l)))];
@@ -640,7 +653,7 @@ function coachHtml() {
   }
   if (n.lesson) { const seen = store.get('lessonSeen', {}); const day = store.get('lessonDay', {}); if (day[n.lesson.key] !== today()) { seen[n.lesson.key] = (seen[n.lesson.key] || 0) + 1; day[n.lesson.key] = today(); store.set('lessonSeen', seen); store.set('lessonDay', day); } }
   return `<section class="coach ${n.tone}"><div class="coach-k">${icon('sparkles', 14)} Coach</div>
-    <div class="coach-h">${esc(n.headline)}</div>
+    <div class="coach-h">${esc(db ? n.headline : named(n.headline, 'note'))}</div>
     ${n.lines.map((l) => `<p>${l}</p>`).join('')}
     ${n.debrief && db?.askFuel ? fuelChips(n.debrief.date) : ''}
     ${n.debrief ? `<button class="db-open" data-debrief="${n.debrief.id}">${icon('chart-line', 15)} Full debrief${icon('chevron-right', 15)}</button>` : ''}
@@ -858,7 +871,7 @@ function runCoach(d, date) {
     if (d.km >= 14) lines.push(`<b>Fuel:</b> gel at 45 min, then every 30–40 min. You're training your gut as much as your legs. By March this needs to be automatic.`);
   }
   if (mine === 'hills') lines.push('Hard effort going up, full recovery coming down. If your form falls apart, the session\'s done.');
-  return { head, lines, hasHistory: !!last };
+  return { head: named(head, 'run', date), lines, hasHistory: !!last };
 }
 function pliDone(t) {
   S.mobility[t] = true; save(); render();
@@ -1144,6 +1157,19 @@ function applyFeel(upTo) {
   Object.keys(S.feel).filter((dt) => dt < addDays(today(), -60)).forEach((dt) => delete S.feel[dt]);
   if (n) save();
 }
+// Leaks: hops and skipping swap for low-impact moves until 3 leak-free runs in a row; heavy lifts get a breathing cue
+function leaksOn() { return S.settings.sex === 'f' && !!S.settings.leaks; }
+function lowImpact(list) {
+  if (!leaksOn() || !list) return list;
+  const free = leakTrend(S.leakLog, today(), daysBetween).leakFree;
+  return list.map((e) => {
+    if (!free && e.id === 'pogo-hops') return { ...e, id: 'fast-calf-raise', name: 'Fast calf raises (no hopping)', load: null, kg: 'BW', note: 'Quick up, slow down. Hops come back after 3 leak-free runs in a row.' };
+    if (!free && e.id === 'jump-rope') return { ...e, id: 'march-in-place', name: 'Brisk marching on the spot' };
+    if (['swings', 'goblet-squat', 'single-leg-rdl', 'reverse-lunge', 'bulgarian-split-squat', 'suitcase-carry'].includes(e.id)) return { ...e, note: [e.note, 'Squeeze your pelvic floor and breathe out as you lift.'].filter(Boolean).join(' ') };
+    return e;
+  });
+}
+const PF_EX = [{ id: 'pf-slow', name: 'Slow holds', sets: '10 × up to 10 s hold, 10 s rest', kg: '' }, { id: 'pf-quick', name: 'Quick squeezes', sets: '10 × 1 s', kg: '' }, { id: 'pf-knack', name: 'The knack', sets: '5 practice coughs', kg: '' }];
 function withRepAdj(sess) {
   if (!sess) return sess;
   return { ...sess, ex: sess.ex.map((e) => { const a = S.repAdj[e.id]; if (!a) return e; const m = String(e.sets).match(REPS_RE); if (!m) return e;
@@ -1152,10 +1178,10 @@ function withRepAdj(sess) {
 function startWorkout(date) {
   applyFeel(addDays(date, -1));
   const d = dayFor(date); if (!d?.strength) return;
-  const make = () => { const f = withRepAdj(strengthSession(d.strength.type, kbList(), S.loads, equip(), { phaseWeek: d.strength.phaseWeek })); return S.express?.[date] ? expressSession(f, S.express[date]) : f; };
+  const make = () => { const f0 = withRepAdj(strengthSession(d.strength.type, kbList(), S.loads, equip(), { phaseWeek: d.strength.phaseWeek })); const f = f0 && { ...f0, ex: lowImpact(f0.ex) }; return S.express?.[date] ? expressSession(f, S.express[date]) : f; };
   S.wo = S.wo || {}; const state = (S.wo[date] ||= { block: 0, ticks: {} });
   openWorkout({
-    date, session: make(), refresh: make, refuel: (() => { const dd = dayFor(date); const f = dd && fuelPlan(dd, latestWeight()); return f ? f.short[1].replace(/^Now: /, '') : ''; })(), times: S.times, setTime: (id, secs) => { S.times[id] = secs; save(); }, notes: S.exNotes, setNote: (id, txt) => { if (txt) S.exNotes[id] = txt; else delete S.exNotes[id]; save(); }, warmup: (() => { const w = strengthWarmup({ type: d.strength.type }); return w && S.express?.[date] ? { ...w, title: 'Warm-up · 2 min', note: 'Quick version: just enough to get moving before the first set.', ex: w.ex.filter((x) => !/jump-rope|skipping/i.test(x.id + x.name)).slice(0, 2) } : w; })(), lib: LIB, state, kb: kbList(),
+    date, session: make(), refresh: make, refuel: (() => { const dd = dayFor(date); const f = dd && fuelPlan(dd, latestWeight()); return f ? f.short[1].replace(/^Now: /, '') : ''; })(), times: S.times, setTime: (id, secs) => { S.times[id] = secs; save(); }, notes: S.exNotes, setNote: (id, txt) => { if (txt) S.exNotes[id] = txt; else delete S.exNotes[id]; save(); }, warmup: (() => { const w0 = strengthWarmup({ type: d.strength.type }); const w = w0 && { ...w0, ex: lowImpact(w0.ex) }; return w && S.express?.[date] ? { ...w, title: 'Warm-up · 2 min', note: 'Quick version: just enough to get moving before the first set.', ex: w.ex.filter((x) => !/jump-rope|skipping/i.test(x.id + x.name)).slice(0, 2) } : w; })(), lib: LIB, state, kb: kbList(),
     save: () => { store.set('wo', S.wo); },
     setLoad: (id, cur, dir) => {
       const c = /^\d+(\.\d+)?$/.test(cur) ? +cur : cur;
@@ -1261,6 +1287,16 @@ function renderToday() {
     }
   }
   html += celebrateHtml;
+  if (leaksOn()) {
+    const tr = leakTrend(S.leakLog, t, daysBetween);
+    const ranToday = S.activities.some((a) => a.type === 'run' && a.date === t && a.km >= 2);
+    if (ranToday && S.leakLog[t] == null) html += `<div class="card leak"><b>Any leaks on today's run?</b><div class="small muted" style="margin:2px 0 10px">Private, on this phone. It tracks your progress over the next few months.</div><div class="seg3">${[[0, 'None'], [1, 'A little'], [2, 'A lot']].map(([v, l]) => `<button class="pb" data-leak="${v}">${l}</button>`).join('')}</div></div>`;
+    if (!S.pfDone[t]) { let st = 0; for (let i = 1; S.pfDone[addDays(t, -i)]; i++) st++;
+      const trendLine = tr.recentN >= 3 ? (tr.olderN >= 3 && tr.recentFree > tr.olderFree ? `Leak-free runs: ${tr.recentFree} of your last ${tr.recentN}, up from ${tr.olderFree} of ${tr.olderN} before. It's working.` : `Leak-free runs: ${tr.recentFree} of your last ${tr.recentN}.`) : 'Pelvic floor training usually takes about 12 weeks to show. Daily is what counts.';
+      html += `<div class="card prehab"><div class="row between"><div><div class="rw-k">${icon('sparkles', 13)} Coach</div><b>Pelvic floor · 5 min</b></div><button class="btn ghost sm" id="pfDoneBtn">Done</button></div>
+        <p class="ph-why">${esc(trendLine)}${st >= 2 ? ` ${st} days in a row.` : ''} Lying down is easiest to start; standing is the goal, because that's how you run.</p>
+        <details class="p-more"><summary>${icon('list', 15)} The 3 exercises</summary>${exRows(PF_EX)}<p class="small muted">If your physio gave you a different routine, do theirs and tap Done.</p></details></div>`; }
+  }
   if (d?.prehab && d.km && kmOnDate(S.activities, t) >= d.km * 0.6 && !S.prehabDone?.[t]) {
     html += `<div class="card prehab"><div class="row between"><div><div class="rw-k">${icon('sparkles', 13)} Coach</div><b>Runner prehab · 8 min</b></div><button class="btn ghost sm" id="phDone">Done</button></div>
       <p class="ph-why">That run put about ${(() => { const rs = S.activities.filter((a) => a.date === t && a.type === 'run'); const st = rs.reduce((n, a) => n + (a.cad && a.sec ? a.cad * a.sec / 60 : a.km * 1000), 0); return (Math.round(st / 100) * 100).toLocaleString(); })()} steps through your calves, hips and feet. Eight minutes now, while they're warm, builds the strength that keeps Achilles and shin niggles from showing up at 30 km. Cheapest injury insurance you'll buy.</p>
@@ -1335,6 +1371,9 @@ function renderToday() {
   document.querySelectorAll('[data-symeasy]').forEach((b) => b.addEventListener('click', () => { const d = dayFor(t); (S.alertsSeen ||= {})[b.dataset.symeasy] = t;
     S.overrides[t] = { kind: 'easy', title: 'Easy run (rough-day swap)', km: round1(Math.min(d.km || 6, 8) * 0.8), pace: 'easy', paceText: paceLabel(planPaces(), 'easy'), detail: 'Swapped because of how you felt this morning. Keep it truly easy. If you feel good later in the week, move the hard session there.', strength: d.strength };
     save(); render(); if (store.get('intervalsKey')) doPush(false); toast('Today switched to easy'); }));
+  $('#pfDoneBtn')?.addEventListener('click', () => { S.pfDone[t] = true; save(); toast({ t: 'Pelvic floor done', s: 'Small daily work, big payoff' }); render(); });
+  document.querySelectorAll('[data-leak]').forEach((b) => b.addEventListener('click', () => { S.leakLog[t] = +b.dataset.leak; save(); const tr = leakTrend(S.leakLog, t, daysBetween);
+    toast(tr.recentN >= 3 ? { t: `Leak-free: ${tr.recentFree} of your last ${tr.recentN} runs`, s: tr.leakFree ? 'Hops and skipping are back in your sessions' : 'Keep up the daily routine' } : 'Logged. Trend shows after 3 runs.'); render(); }));
   $('#phDone')?.addEventListener('click', () => { (S.prehabDone ||= {})[t] = true; save(); toast({ t: 'Prehab done', s: 'Legs looked after' }); render(); });
   { const sw = $('#wkSwipe'); if (sw) sw.addEventListener('scroll', () => { const n = Math.round(sw.scrollLeft / sw.clientWidth); $('#wkTitle').textContent = n ? 'Next week' : 'This week'; document.querySelectorAll('.wk-dots i').forEach((d, k) => d.classList.toggle('on', k === n)); }, { passive: true }); }
   $('#rwOpen')?.addEventListener('click', () => racePlanSheet(S._rw));

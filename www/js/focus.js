@@ -190,6 +190,6 @@ export function buildStrengthFocus(ctx) {
     src: 'Research: Spiering BA et al., J Strength Cond Res 2021.' });
   cues.sort((a, b) => b.score - a.score);
   const top = cues.slice(0, 3);
-  const headline = top[0].k === 'cad' ? `${when} your steps slowed late. Today's calf work helps with that.` : top[0].k === 'knee' ? 'Strong hips and knees today: slow and controlled.' : top[0].k === 'hills' ? `${when}'s hills, today's legs.` : 'Strong legs run longer. Make it count.';
+  const headline = top[0].k === 'cad' ? `${when} your steps slowed late. Today's calf work helps with that.` : top[0].k === 'knee' ? 'Strong hips and knees today: slow and controlled.' : top[0].k === 'hills' ? `${when}'s hills, today's legs.` : 'Slow on the way down. Every rep counts.';
   return { headline, cues: top };
 }

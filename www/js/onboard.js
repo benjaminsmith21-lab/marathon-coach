@@ -29,10 +29,12 @@ export const MOTIVES = [['run', 'Run strong'], ['injury', 'Stay injury-free'], [
 export const STAGES = [['cycles', 'Regular periods'], ['peri', 'Perimenopause'], ['post', 'Post-menopause'], ['na', 'Rather not say']];
 export function profileForm(s) {
   const m = new Set(s.motives || []);
-  return `<label>Sex</label><div class="seg3 seg2">${[['m', 'Male'], ['f', 'Female']].map(([v, l]) => `<button class="pb ${s.sex === v ? 'on' : ''}" data-obsex="${v}">${l}</button>`).join('')}</div>
+  return `<label>First name</label><input id="pfName" value="${esc(s.name || '')}" placeholder="So the coach can use it now and then" autocomplete="given-name">
+    <label>Sex</label><div class="seg3 seg2">${[['m', 'Male'], ['f', 'Female']].map(([v, l]) => `<button class="pb ${s.sex === v ? 'on' : ''}" data-obsex="${v}">${l}</button>`).join('')}</div>
     ${s.sex === 'f' ? `<label>Stage of life</label><div class="seg4 seg2x2">${STAGES.map(([v, l]) => `<button class="pb ${s.stage === v ? 'on' : ''}" data-stage="${v}">${l}</button>`).join('')}</div>
       ${['cycles', 'peri'].includes(s.stage) ? `<button class="ob-toggle ${s.symTrack !== false ? 'on' : ''}" id="obSym">${icon(s.symTrack !== false ? 'check' : 'plus', 16)} Log cycle symptoms in the morning check-in</button>` : ''}
-      <div class="small muted" style="margin-top:6px">${s.stage === 'peri' || s.stage === 'post' ? 'Used to put more weight on strength work and sleep, and to adjust on rough days. It stays on this phone.' : 'Used to adjust on rough days. It stays on this phone.'}</div>` : ''}
+      <button class="ob-toggle ${s.leaks ? 'on' : ''}" id="obLeak">${icon(s.leaks ? 'check' : 'plus', 16)} Leaks when running or jumping</button>
+      <div class="small muted" style="margin-top:6px">${s.stage === 'peri' || s.stage === 'post' ? 'Used to put more weight on strength and sleep, adjust on rough days and, if you tick leaks, add pelvic floor training. It all stays on this phone.' : 'Used to adjust on rough days and, if you tick leaks, add pelvic floor training. It all stays on this phone.'}</div>` : ''}
     <label>What matters most? <span class="muted small">(pick any)</span></label>
     <div class="eq-grid">${MOTIVES.map(([v, l]) => `<button class="eq-chip ${m.has(v) ? 'on' : ''}" data-motive="${v}">${icon(m.has(v) ? 'check' : 'plus', 16)} ${l}</button>`).join('')}</div>
     <div class="small muted" style="margin-top:6px">Changes how the coach explains each session, not the training itself.</div>`;
@@ -40,6 +42,8 @@ export function profileForm(s) {
 export function bindProfile(root, s, save, rerender, before = () => {}) {
   root.querySelectorAll('[data-obsex]').forEach((b) => b.addEventListener('click', () => { before(); s.sex = b.dataset.obsex; if (s.sex !== 'f') delete s.stage; save(); rerender(); }));
   root.querySelectorAll('[data-stage]').forEach((b) => b.addEventListener('click', () => { before(); s.stage = b.dataset.stage; save(); rerender(); }));
+  root.querySelector('#pfName')?.addEventListener('change', (ev) => { s.name = ev.target.value.trim(); save(); });
+  root.querySelector('#obLeak')?.addEventListener('click', () => { before(); s.leaks = !s.leaks; save(); rerender(); });
   root.querySelector('#obSym')?.addEventListener('click', () => { before(); s.symTrack = s.symTrack === false; save(); rerender(); });
   root.querySelectorAll('[data-motive]').forEach((b) => b.addEventListener('click', () => { before(); const m = new Set(s.motives || []); const v = b.dataset.motive; m.has(v) ? m.delete(v) : m.add(v); s.motives = [...m]; save(); rerender(); }));
 }
@@ -114,7 +118,7 @@ export function openOnboarding(ctx) {
   const grab = () => {
     if (step === 'race') { s.raceName = $('#obName').value.trim(); s.raceDate = $('#obDate').value; s.goal = $('#obGoal').value.trim(); }
     if (step === 'week' && s.club?.on) s.club.name = $('#obClubName')?.value.trim() || 'Run club';
-    if (step === 'you') { s.age = +$('#obAge').value || ''; s.maxHr = +$('#obMax').value || ''; s.weeklyOverride = $('#obWk').value.trim(); s.longOverride = $('#obLong').value.trim(); }
+    if (step === 'you') { if ($('#pfName')) s.name = $('#pfName').value.trim(); s.age = +$('#obAge').value || ''; s.maxHr = +$('#obMax').value || ''; s.weeklyOverride = $('#obWk').value.trim(); s.longOverride = $('#obLong').value.trim(); }
     save();
   };
   root.querySelectorAll('[data-obkm]').forEach((b) => b.addEventListener('click', () => { grab(); s.raceKm = +b.dataset.obkm; save(); rerender(); }));

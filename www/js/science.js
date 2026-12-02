@@ -144,6 +144,17 @@ export const SCIENCE = {
       app: 'Women who choose to can log symptoms in the morning check-in. On a rough morning before a hard session, the coach offers an easy run instead. You decide. In perimenopause and after menopause, the strength sessions explain the bone benefit, and the sleep warning comes one night sooner. Heavy periods logged on 3 or more days in 2 months bring a prompt to ask your GP about an iron test.',
       src: ['McNulty KL et al. The effects of menstrual cycle phase on exercise performance in eumenorrheic women. Sports Med 2020;50:1813–1827.', 'Watson SL et al. High-intensity resistance and impact training improves bone mineral density and physical function in postmenopausal women with osteopenia and osteoporosis: the LIFTMOR randomized controlled trial. J Bone Miner Res 2018;33:211–220.'],
     },
+    {
+      t: 'Leaks when running',
+      ev: 'strong',
+      p: [
+        'Many women leak urine when they run, cough or jump. In one survey at a marathon, about 3 in 10 women runners said they had leaks. Half of those leaked during the run itself, often near the end, when the muscles are tired. Giving birth is one of the biggest risk factors.',
+        'It is very treatable. A Cochrane review combined 31 trials with 1,817 women. Women with stress leaks who did pelvic floor muscle training were about eight times more likely to report being cured than women who did not. Most programmes ran for about 12 weeks.',
+        'Technique matters. Many women squeeze the wrong way from written instructions alone. Some women have muscles that are too tight, not too weak. A pelvic health physio can check this in one visit.',
+      ],
+      app: 'If you tick "Leaks when running or jumping" in Settings, the app first suggests a pelvic health physio. Then it adds a 5-minute daily pelvic floor routine, a breathing cue on heavy lifts, and low-impact swaps for hops and skipping. After each run you can log leaks. Hops and skipping come back after 3 leak-free runs in a row.',
+      src: ['Dumoulin C, Cacciari LP, Hay-Smith EJC. Pelvic floor muscle training versus no treatment for urinary incontinence in women. Cochrane Database Syst Rev 2018;CD005654.', 'Prog Urol 2015;25(11):636–641 (urinary incontinence in 517 female marathon and relay runners).'],
+    },
   ],
   limits: [
     'This app is not a doctor or a physiotherapist. It cannot examine you.',

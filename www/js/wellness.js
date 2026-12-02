@@ -105,3 +105,18 @@ export function ironAlert(ctx) {
     why: 'Iron carries oxygen in your blood. Women who run lose iron through periods, sweat and foot strike, so low iron is common in female runners. Heavy menstrual bleeding is one of the strongest risk factors. Perimenopause often brings heavier or longer periods. Only a blood test can tell you if your levels are low.',
     src: 'Clinical guidance (e.g. Sim M et al., Eur J Appl Physiol 2019, on iron in athletes). Not a diagnosis.', action: { id: 'booked', label: 'Got it' } };
 }
+
+// ---------- Leaks when running (stress urinary incontinence) ----------
+export function pfPhysioAlert(ctx) {
+  if (ctx.seen.pfphysio) return null;
+  return { key: 'pfphysio', level: 1, title: 'Start with a pelvic health physio', body: 'Leaks when running are very common, especially after giving birth, and very treatable. A pelvic health physio can check that you are squeezing the right muscles and whether they need strengthening or relaxing. The daily routine in this app works best once you know your technique is right.',
+    why: 'In a Cochrane review of 31 trials (1,817 women), women with stress leaks who did pelvic floor training were about eight times more likely to report being cured than women who did not. But many women squeeze the wrong way from written instructions alone, and some have muscles that are too tight rather than too weak, which more squeezing makes worse. A physio check sorts that out quickly.',
+    src: 'Dumoulin C et al. Cochrane Database Syst Rev 2018;CD005654. Bump RC et al. Am J Obstet Gynecol 1991 (technique from verbal instruction).', action: { id: 'booked', label: 'Got it' } };
+}
+// Trend over the last logged runs: 0 = no leaks, 1 = a little, 2 = a lot
+export function leakTrend(log, t, daysBetween) {
+  const e = Object.entries(log || {}).filter(([d]) => daysBetween(d, t) >= 0).sort((a, b) => b[0].localeCompare(a[0]));
+  const recent = e.slice(0, 5), older = e.slice(5, 10);
+  const free = (a) => a.filter(([, v]) => v === 0).length;
+  return { n: e.length, recentFree: free(recent), recentN: recent.length, olderFree: free(older), olderN: older.length, leakFree: recent.length >= 3 && recent.slice(0, 3).every(([, v]) => v === 0) };
+}

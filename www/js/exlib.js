@@ -1,5 +1,53 @@
 // Exercise library: coaching cues. Images: free-exercise-db (public domain, Unlicense).
 export const LIB = {
+ "pf-slow": {
+  "name": "Pelvic floor: slow holds",
+  "setup": "Lie, sit or stand with your thighs, buttocks and tummy relaxed. Breathe normally the whole time.",
+  "cues": [
+   "Squeeze and lift as if you're stopping wind and the flow of urine at the same time.",
+   "Hold for up to 10 seconds, then let go fully and rest for 10 seconds.",
+   "Start with what you can hold well (even 3 seconds) and build up."
+  ],
+  "mistakes": [
+   "Holding your breath.",
+   "Squeezing your buttocks or thighs instead.",
+   "Bearing down or pushing out instead of lifting."
+  ]
+ },
+ "pf-quick": {
+  "name": "Pelvic floor: quick squeezes",
+  "setup": "Same position, everything else relaxed.",
+  "cues": [
+   "Squeeze and lift quickly, then let go straight away.",
+   "About one second each, with a full release between.",
+   "These train the fast reaction you need when your foot lands."
+  ],
+  "mistakes": [
+   "Not letting go fully between squeezes.",
+   "Tensing your stomach hard."
+  ]
+ },
+ "pf-knack": {
+  "name": "The knack",
+  "setup": "Standing.",
+  "cues": [
+   "Squeeze and lift your pelvic floor just before a cough, sneeze, lift or jump.",
+   "Practise it now: squeeze, then give a small cough, then let go.",
+   "Use it before a downhill or a lift so it becomes automatic."
+  ],
+  "mistakes": [
+   "Squeezing after the cough instead of just before it."
+  ]
+ },
+ "march-in-place": {
+  "name": "Brisk marching on the spot",
+  "setup": "Stand tall.",
+  "cues": [
+   "Lift your knees to hip height and swing your arms.",
+   "Build to a brisk pace to warm up without jumping."
+  ],
+  "mistakes": []
+ },
  "suitcase-carry": {
   "name": "Suitcase Carry",
   "setup": "Hold one bell at side like a suitcase; stand tall before walking.",
