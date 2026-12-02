@@ -78,11 +78,12 @@ export function openOnboarding(ctx) {
   if (step === 'welcome') body = `<div class="ob-hero"><div class="ob-k">Welcome</div><h1>Train for your race. Get strong doing it.</h1>
       <p>A running plan built around your race, your week and the kit you own, with strength sessions and a coach who tells you the truth. Setup takes about two minutes.</p></div>`;
   if (step === 'race') body = `<div class="ob-k">1 · Your race</div><h1>What are you training for?</h1>
-      <label>Race name</label><input id="obName" value="${esc(s.raceName || '')}" placeholder="e.g. Melbourne Half">
+      <button class="ob-toggle ${s.noRace ? 'on' : ''}" id="obNoRace">${icon(s.noRace ? 'check' : 'plus', 16)} No race yet</button>
+      ${s.noRace ? '<div class="small muted" style="margin-top:8px">You\'ll get a rolling base plan: easy runs, a long run that builds towards 90 minutes, strength, and an easier week every fourth week. Add a race whenever you\'re ready.</div>' : `<label>Race name</label><input id="obName" value="${esc(s.raceName || '')}" placeholder="e.g. Melbourne Half">
       <label>Distance</label><div class="seg3">${[[42.195, 'Marathon'], [21.0975, 'Half'], [10, '10 km']].map(([k, l]) => `<button class="pb ${Math.abs(dist - k) < 0.5 ? 'on' : ''}" data-obkm="${k}">${l}</button>`).join('')}</div>
       <label>Race date</label><input type="date" id="obDate" value="${esc(s.raceDate || '')}">
       <label>Goal time (${dist < 15 ? 'mm:ss' : 'h:mm'})</label><input id="obGoal" value="${esc(s.goal || '')}" placeholder="${dist < 15 ? '55:00' : dist < 30 ? '2:00' : '4:30'}">
-      <div class="small muted" style="margin-top:6px">Not sure? Pick something realistic. You can change it any time.</div>`;
+      <div class="small muted" style="margin-top:6px">Not sure? Pick something realistic. You can change it any time.</div>`}`;
   if (step === 'week') {
     const club = s.club || { name: '', days: {} };
     const sd = new Set(s.strengthDow || []);
@@ -116,11 +117,12 @@ export function openOnboarding(ctx) {
   const rerender = () => openOnboarding(ctx);
   const $ = (q) => root.querySelector(q);
   const grab = () => {
-    if (step === 'race') { s.raceName = $('#obName').value.trim(); s.raceDate = $('#obDate').value; s.goal = $('#obGoal').value.trim(); }
+    if (step === 'race' && !s.noRace) { s.raceName = $('#obName').value.trim(); s.raceDate = $('#obDate').value; s.goal = $('#obGoal').value.trim(); }
     if (step === 'week' && s.club?.on) s.club.name = $('#obClubName')?.value.trim() || 'Run club';
     if (step === 'you') { if ($('#pfName')) s.name = $('#pfName').value.trim(); s.age = +$('#obAge').value || ''; s.maxHr = +$('#obMax').value || ''; s.weeklyOverride = $('#obWk').value.trim(); s.longOverride = $('#obLong').value.trim(); }
     save();
   };
+  $('#obNoRace')?.addEventListener('click', () => { grab(); s.noRace = !s.noRace; save(); rerender(); });
   root.querySelectorAll('[data-obkm]').forEach((b) => b.addEventListener('click', () => { grab(); s.raceKm = +b.dataset.obkm; save(); rerender(); }));
   root.querySelectorAll('[data-obrun]').forEach((b) => b.addEventListener('click', () => { s.runDays = +b.dataset.obrun; save(); rerender(); }));
   root.querySelectorAll('[data-oblong]').forEach((b) => b.addEventListener('click', () => { s.longDay = +b.dataset.oblong; save(); rerender(); }));
@@ -142,8 +144,8 @@ export function openOnboarding(ctx) {
   root.querySelector('[data-ob="skip"]')?.addEventListener('click', () => { $('#obG').value = ''; $('#obI').value = ''; finish(); });
   root.querySelector('[data-ob="next"]').addEventListener('click', () => {
     grab();
-    if (step === 'race') {
-      if (!s.raceDate) return toast('Add your race date');
+    if (step === 'race' && !s.noRace) {
+      if (!s.raceDate) return toast('Add your race date, or tap No race yet');
       if (!/^\d+:\d{2}(:\d{2})?$/.test(s.goal)) return toast(`Goal time should look like ${dist < 15 ? '55:00' : '2:00'}`);
     }
     if (step === 'week' && !(+s.runDays)) s.runDays = 4;

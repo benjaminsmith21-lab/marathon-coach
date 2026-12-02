@@ -104,9 +104,20 @@ function toast(msg, ms = 2600) {
 }
 
 // ---------- Plan helpers ----------
+// Half-marathon-equivalent goal from recent easy runs (easy pace ≈ 1.23 × marathon-equivalent pace), else 2:15
+function noRaceGoal() {
+  const cap = hrCaps().easy;
+  const ps = S.activities.filter((a) => a.type === 'run' && a.km >= 3 && a.sec && daysBetween(a.date, today()) <= 42 && (!a.hr || a.hr <= cap + 3)).map((a) => a.sec / a.km).sort((a, b) => a - b);
+  if (ps.length < 3) return 2 * 3600 + 15 * 60;
+  const easy = ps[Math.floor(ps.length / 2)]; const marEq = easy / 1.23 * 42.195;
+  return Math.round(marEq / Math.pow(42.195 / 21.0975, 1.06));
+}
 function settingsForPlan() {
   const s = S.settings;
-  return { clubHills: S.settings.club?.hillAccess ?? !!S.settings.owner, oneSession: S.settings.oneSession ?? true, minRest: S.settings.minRest ?? 1, raceGain: +S.settings.raceGain || 0, raceKm: raceKm(), raceName: raceName(), hrEasy: hrCaps().easy, hrLong: hrCaps().long, raceDate: s.raceDate, goalSec: goalSeconds(), runDays: +s.runDays, strengthDays: (s.strengthDow || []).length || +s.strengthDays || 0, strengthDow: s.strengthDow, longDay: +s.longDay, kb: String(s.kb).split(/[,\s]+/).map(Number).filter(Boolean).sort((a, b) => a - b), club: s.club, bRaces: (s.bRaces || []).filter((r) => r.date && r.km && r.date < s.raceDate) };
+  const out = { clubHills: S.settings.club?.hillAccess ?? !!S.settings.owner, oneSession: S.settings.oneSession ?? true, minRest: S.settings.minRest ?? 1, raceGain: +S.settings.raceGain || 0, raceKm: raceKm(), raceName: raceName(), hrEasy: hrCaps().easy, hrLong: hrCaps().long, raceDate: s.raceDate, goalSec: goalSeconds(), runDays: +s.runDays, strengthDays: (s.strengthDow || []).length || +s.strengthDays || 0, strengthDow: s.strengthDow, longDay: +s.longDay, kb: String(s.kb).split(/[,\s]+/).map(Number).filter(Boolean).sort((a, b) => a - b), club: s.club, bRaces: (s.bRaces || []).filter((r) => r.date && r.km && r.date < s.raceDate) };
+  // No race yet: a rolling 12-week base block, paced from your own recent easy running
+  if (s.noRace) Object.assign(out, { noRace: true, raceDate: addDays(mondayOf(today()), 12 * 7 - 1), raceKm: 21.0975, goalSec: noRaceGoal(), raceName: 'Base', raceGain: 0, bRaces: (s.bRaces || []).filter((r) => r.date && r.km) });
+  return out;
 }
 if (S.settings.owner && !S.settings.name) S.settings.name = 'Ben';
 // The coach says your first name now and then, like a person would: about 3 cards in 10, fixed for the day so it doesn't flicker
@@ -394,6 +405,7 @@ function readinessChip(r) {
   return `<span class="chip ${r.level}"><span class="dot"></span>${label}</span>`;
 }
 function countdownText() {
+  if (S.settings.noRace) { const b = (S.settings.bRaces || []).filter((r) => r.date >= today()).sort((a, c) => a.date.localeCompare(c.date))[0]; return b ? `${daysBetween(today(), b.date)} days to ${b.name || 'your race'}` : 'No race yet · building your base'; }
   if (!S.settings.raceDate) return '';
   const races = [...(S.settings.bRaces || []).map((r) => ({ ...r, b: true })), { date: S.settings.raceDate, name: raceName() }]
     .filter((r) => r.date && r.date >= today()).sort((a, b) => a.date.localeCompare(b.date));
@@ -671,7 +683,7 @@ function checkinText(mon) {
   const sun = addDays(mon, 6);
   const L = [];
   L.push(`MARATHON COACH CHECK-IN · Week ${w.week}/${S.plan.weeks.length} (${w.phase}${w.cutback ? ', cutback' : ''}${S.busy[mon] ? ', BUSY WEEK' : ''}) · ${fmtDate(mon, { day: 'numeric', month: 'short' })}–${fmtDate(sun, { day: 'numeric', month: 'short' })}`);
-  L.push(`Goal: ${raceName()} ${S.settings.goal} on ${S.settings.raceDate}. Planned ${plannedKm(w)} km, done ${actualKm(w)} km.`);
+  L.push(S.settings.noRace ? `Goal: no race yet (base building). Planned ${plannedKm(w)} km, done ${actualKm(w)} km.` : `Goal: ${raceName()} ${S.settings.goal} on ${S.settings.raceDate}. Planned ${plannedKm(w)} km, done ${actualKm(w)} km.`);
   L.push('(Drinks are logged the morning after; they are shown against the night they were drunk.)');
   L.push('');
   weekDays(w).forEach((d, i) => {
@@ -770,7 +782,7 @@ function ringSvg(parts, size = 64) {
 }
 function streak(fn) { let n = 0; const t = today(); for (let i = fn(t) ? 0 : 1; i < 400 && fn(addDays(t, -i)); i++) n++; return n; }
 function raceProgressHtml() {
-  if (!S.plan) return '';
+  if (!S.plan || S.settings.noRace) return '';
   const t = today(); const W = S.plan.weeks; const start = W[0].mon; const end = S.settings.raceDate;
   const span = Math.max(1, daysBetween(start, end)); const pos = Math.min(1, Math.max(0, daysBetween(start, t) / span));
   const pastWeeks = W.filter((w) => addDays(w.mon, 6) < t);
@@ -868,7 +880,7 @@ function runCoach(d, date) {
   if (mine === 'long') {
     const longest = Math.max(0, ...runs.map((a) => a.km));
     if (longest && d.km > longest) lines.push(`<b>New ground:</b> ${d.km} km beats anything in your recent history (${longest} km). The last 3 km will feel long; that's the adaptation happening.`);
-    if (d.km >= 14) lines.push(`<b>Fuel:</b> gel at 45 min, then every 30–40 min. You're training your gut as much as your legs. By March this needs to be automatic.`);
+    if (d.km >= 14) lines.push(`<b>Fuel:</b> gel at 45 min, then every 30–40 min. You're training your gut as much as your legs. By race day this needs to be automatic.`);
   }
   if (mine === 'hills') lines.push('Hard effort going up, full recovery coming down. If your form falls apart, the session\'s done.');
   return { head: named(head, 'run', date), lines, hasHistory: !!last };
@@ -1813,7 +1825,9 @@ function renderSettings() {
       const vo2Goal = marathonFromVo2(S.recovery?.vo2max);
       const rk = raceKm();
       const vo2For = vo2Goal ? Math.round(vo2Goal / Math.pow(42.195 / rk, 1.06)) : null;
-      body += `<div class="card"><b>Main race</b><div class="small muted">The whole plan builds to this one. When it's done, put your next race here and rebuild.</div>
+      body += `<div class="card"><button class="ob-toggle ${s.noRace ? 'on' : ''}" id="noRace" style="margin-top:0">${icon(s.noRace ? 'check' : 'plus', 16)} No race yet</button>
+        <div class="small muted" style="margin-top:6px">${s.noRace ? 'Your plan is a rolling base block: easy runs, a long run that builds towards 90 minutes, strength, and an easier week every fourth week. When you pick a race, untick this, add it below and rebuild. The base you\'ve built carries straight into the race plan.' : 'Between races or just keeping fit? This builds and holds your base until you choose one.'}</div></div>
+        ${s.noRace ? '' : `<div class="card"><b>Main race</b><div class="small muted">The whole plan builds to this one. When it's done, put your next race here and rebuild.</div>
         <label>Name</label><input id="raceName" value="${esc(s.raceName || '')}" placeholder="e.g. Melbourne Half">
         <label>Distance</label>${distPicker(rk, 'a', S._distOther?.a)}
         <label>Date</label><input type="date" id="raceDate" value="${esc(s.raceDate)}">
@@ -1821,7 +1835,7 @@ function renderSettings() {
         <div class="grid2"><div><label>Start time</label><input type="time" id="raceStart" value="${esc(s.raceStart || '07:00')}"></div><div><label>Elevation gain (m)</label><input id="raceGain" inputmode="numeric" value="${esc(s.raceGain || '')}" placeholder="optional"></div></div>
         <div class="small muted" style="margin-top:6px">Hilly courses get hilly long runs; trail courses get trail long runs in the last 5 weeks. Rebuild the plan after changing it.</div>
         ${s.raceDate ? raceSetupPicker('main', allRaces().find((r) => !r.isB) || { name: s.raceName, gain: +s.raceGain || 0 }) : ''}
-        ${vo2For ? `<div class="small muted" style="margin-top:6px">VO2 max ${S.recovery.vo2max} suggests ~${fmtDuration(vo2For).replace(/:\d\d$/, '')} if fully trained (upper bound).</div>` : ''}</div>
+        ${vo2For ? `<div class="small muted" style="margin-top:6px">VO2 max ${S.recovery.vo2max} suggests ~${fmtDuration(vo2For).replace(/:\d\d$/, '')} if fully trained (upper bound).</div>` : ''}</div>`}
         <div class="card"><b>B races</b><div class="small muted">Tapered for, used as that week's long run, recovery built in.</div>
         ${(s.bRaces || []).map((r, i) => `<div class="subcard"><div class="grid2"><div><label>Name</label><input data-b="${i}" data-f="name" value="${esc(r.name)}"></div><div><label>Date</label><input type="date" data-b="${i}" data-f="date" value="${esc(r.date)}"></div>
           </div>
@@ -1933,12 +1947,13 @@ function renderSettings() {
     save(); renderSettings();
   }));
   $('#gelCarbs')?.addEventListener('change', (e) => { const v = Math.round(+e.target.value); if (v >= 10 && v <= 120) { S.settings.gelCarbs = v; save(); toast(`${v} g per gel`); } });
+  $('#noRace')?.addEventListener('click', () => { saveSettings(); S.settings.noRace = !S.settings.noRace; save(); renderSettings(); toast(S.settings.noRace ? 'Rebuild the plan to switch to base building' : 'Add your race, then rebuild the plan'); });
   view.querySelectorAll('[data-b]').forEach((el) => el.addEventListener('change', () => { S.settings.bRaces[+el.dataset.b][el.dataset.f] = el.value.trim(); save(); }));
   view.querySelectorAll('[data-brm]').forEach((el) => el.addEventListener('click', () => { S.settings.bRaces.splice(+el.dataset.brm, 1); save(); renderSettings(); }));
   $('#bAdd')?.addEventListener('click', () => { saveSettings(); (S.settings.bRaces ||= []).push({ name: '', date: '', km: '', gain: '' }); save(); renderSettings(); });
   $('#gen')?.addEventListener('click', () => {
-    if (!S.settings.raceDate) { S.setPage = 'races'; renderSettings(); return toast('Set your race date first'); }
-    if (!/^\d+:\d{2}(:\d{2})?$/.test(S.settings.goal)) return toast('Goal time should look like 4:20');
+    if (!S.settings.raceDate && !S.settings.noRace) { S.setPage = 'races'; renderSettings(); return toast('Set your race date, or choose No race yet'); }
+    if (!S.settings.noRace && !/^\d+:\d{2}(:\d{2})?$/.test(S.settings.goal)) return toast('Goal time should look like 4:20');
     const run = () => { try { $('#sheet').classList.add('hidden'); buildPlan({ keepHistory: !!S.plan }); S.openWeek = null; toast('Plan ready'); go('plan'); } catch (e) { toast(e.message, 5000); } };
     if (!S.plan) return run();
     const moved = Object.keys(S.overrides).filter((d) => d >= mondayOf(today())).length;
@@ -2117,10 +2132,12 @@ $('#sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') { $(
   card.addEventListener('touchcancel', () => { if (dragging) reset(); y0 = null; });
 })();
 
-if (!S.plan) S.tab = S.settings.raceDate ? 'today' : 'settings';
+if (!S.plan) S.tab = S.settings.raceDate || S.settings.noRace ? 'today' : 'settings';
+// No race yet: keep the base block rolling. With 4 weeks left, rebuild from this Monday (history kept, volume from your latest running).
+if (S.plan?.noRace && S.settings.noRace && daysBetween(today(), S.plan.weeks[S.plan.weeks.length - 1].mon) < 28) { try { buildPlan({ keepHistory: true }); } catch (e) { console.warn(e); } }
 if (!S.settings.profileV) openOnboarding({ S, save, store, toast, finish: async ({ garmin }) => {
   if (garmin) { toast('Syncing Garmin…'); try { await doSync('garmin'); } catch {} }
-  try { buildPlan(); toast({ t: 'Plan ready', s: `${S.plan.weeks.length} weeks to ${raceName()}` }); } catch (e) { toast(e.message, 5000); }
+  try { buildPlan(); toast({ t: 'Plan ready', s: S.plan.noRace ? 'Base building. Add a race any time.' : `${S.plan.weeks.length} weeks to ${raceName()}` }); } catch (e) { toast(e.message, 5000); }
   go('today');
 } });
 Object.entries(S.sleepHist).forEach(([d, v]) => { if (v && typeof v === 'object') { S.sleepNights[d] ||= v; if (v.score != null) S.sleepHist[d] = v.score; else delete S.sleepHist[d]; } });

@@ -122,20 +122,22 @@ export function generatePlan(settings, fitness, startDate) {
   const weeks = Math.min(nWeeks, 30);
   const firstWeekMon = addDays(raceMon, -(weeks - 1) * 7);
 
-  const taperWeeks = R.kind === 'marathon' ? (weeks >= 12 ? 3 : 2) : R.kind === 'half' ? 2 : (weeks >= 8 ? 2 : 1);
+  const noRace = !!settings.noRace; // rolling base block: no taper, no race week, modest ceiling
+  const taperWeeks = noRace ? 0 : R.kind === 'marathon' ? (weeks >= 12 ? 3 : 2) : R.kind === 'half' ? 2 : (weeks >= 8 ? 2 : 1);
   const trainWeeks = weeks - taperWeeks;
-  const baseW = Math.max(1, Math.round(trainWeeks * 0.4));
-  const buildW = Math.max(1, Math.round(trainWeeks * 0.35));
-  const peakW = Math.max(1, trainWeeks - baseW - buildW);
+  const baseW = noRace ? trainWeeks : Math.max(1, Math.round(trainWeeks * 0.4));
+  const buildW = noRace ? 0 : Math.max(1, Math.round(trainWeeks * 0.35));
+  const peakW = noRace ? 0 : Math.max(1, trainWeeks - baseW - buildW);
 
-  const peak = Math.max(peakTarget(marathonEquivalent(goalSec, R.km), runDays) * R.peakScale, R.kind === '10k' ? 20 : 26);
+  let peak = Math.max(peakTarget(marathonEquivalent(goalSec, R.km), runDays) * R.peakScale, R.kind === '10k' ? 20 : 26);
+  if (noRace) peak = Math.min(peak, Math.max((fitness.weeklyKm || 20) * 1.3, 20));
   const hasClub = !!(settings.club && Object.values(settings.club.days || {}).some((c) => c?.type && c.type !== 'none'));
   // With club runs there's a floor (each club run >= ~4-6 km), so start from max(recent average, that floor)
   const startKm = clamp(hasClub ? Math.max(fitness.weeklyKm || 20, Math.min(28, peak * 0.75)) : (fitness.weeklyKm || 20), 12, peak);
   const longPct = { 3: 0.42, 4: 0.36, 5: 0.31, 6: 0.28 }[runDays];
   const longPaceSec = (p.long[0] + p.long[1]) / 2;
   const maxLongByTime = ((hasClub ? R.timeCapClub : R.timeCap) * 60) / longPaceSec; // time cap per distance
-  const maxLong = Math.min(hasClub ? R.longCapClub : R.longCap, maxLongByTime);
+  const maxLong = Math.min(hasClub ? R.longCapClub : R.longCap, maxLongByTime, noRace ? 16 : 99);
   // First long run: no more than your recent longest, and no more than ~75% of a normal week
   let longBase = clamp(Math.min(fitness.longestKm || 99, Math.max(10, (fitness.weeklyKm || 20) * 0.75)), 8, maxLong);
 
@@ -153,7 +155,7 @@ export function generatePlan(settings, fitness, startDate) {
     else if (w < baseW + buildW) phase = 'Build';
     else if (w < trainWeeks) phase = 'Peak';
     else { phase = 'Taper'; taperStep = w - trainWeeks; }
-    const isRaceWeek = w === weeks - 1;
+    const isRaceWeek = !noRace && w === weeks - 1;
 
     // Volume
     const cutback = phase !== 'Taper' && w > 0 && (w + 1) % 4 === 0 && w < trainWeeks - 1;
@@ -281,7 +283,7 @@ export function generatePlan(settings, fitness, startDate) {
     // Race week: the total excludes the race itself for distribution
     const budget = isRaceWeek ? weekKm : weekKm;
     const remaining = Math.max(0, budget - fixedKm);
-    const per = easyIdx.length ? Math.max(isRaceWeek ? 4 : 5, remaining / easyIdx.length) : 0;
+    const per = easyIdx.length ? Math.max(isRaceWeek ? 4 : weekKm < 20 ? 3 : 5, remaining / easyIdx.length) : 0;
     easyIdx.forEach((i) => { days[i].km = round1(Math.min(per, isRaceWeek ? 6 : 16)); });
     if (isRaceWeek) {
       const raceIdx = days.findIndex((d) => d.kind === 'race');
@@ -300,8 +302,10 @@ export function generatePlan(settings, fitness, startDate) {
         if (cut > 0 && R.kind !== '10k') { const mpKm = Math.round(mpDay.km - cut - WU - CD); mpDay.km = WU + CD + mpKm; mpDay.detail = `${WU} km easy, ${mpKm} km @ ${R.paceName}, ${CD} km easy`; over -= cut; }
       }
       const longDay = days.find((d) => d.kind === 'long');
-      if (over > 0 && longDay && !clubDays.length) { const cut = Math.min(over, longDay.km * 0.15); longDay.km = round1(longDay.km - cut); over -= cut; }
+      if (over > 0 && longDay && !clubDays.length) { const floor = Math.max(0, ...days.filter((d) => d !== longDay && d.kind !== 'easy').map((d) => d.km || 0)); const cut = Math.max(0, Math.min(over, longDay.km * 0.15, longDay.km - floor)); longDay.km = round1(longDay.km - cut); over -= cut; }
     }
+    // The long run is the longest run of the week: low-volume weeks shorten the easy runs rather than the long one
+    { const L = days.find((d) => d.kind === 'long'); if (L && !isRaceWeek) days.forEach((d) => { if (d.kind === 'easy' && !d.club && d.km > L.km - 1) d.km = round1(Math.max(3, L.km - 1)); }); }
 
     // Strength (Athlete OS-based hybrid) + runner prehab
     const sessions = weekSessions(phase, taperStep, isRaceWeek, strengthDays).slice();
@@ -354,8 +358,8 @@ export function generatePlan(settings, fitness, startDate) {
   applyBRaces(out, settings.bRaces || [], p, aName);
   hillyEasyBefore(out, settings.bRaces || [], !!settings.clubHills);
   out.flatMap((w) => w.days).forEach((d) => { if (d.hillSprints && !/hill sprints/.test(d.title)) delete d.hillSprints; if (d.hillyEasy && !/over the hill/.test(d.title)) delete d.hillyEasy; });
-  applyCourse(out, raceDate, R.km, +settings.raceGain || 0, settings.raceName || '');
-  return { generatedAt: new Date().toISOString(), start: firstWeekMon, raceDate, goalSec, raceKm: R.km, raceName: aName, weeks: out, paces: p, inputs: { settings, fitness } };
+  if (!noRace) applyCourse(out, raceDate, R.km, +settings.raceGain || 0, settings.raceName || '');
+  return { generatedAt: new Date().toISOString(), start: firstWeekMon, raceDate: noRace ? '' : raceDate, noRace, goalSec, raceKm: R.km, raceName: noRace ? 'Base' : aName, weeks: out, paces: p, inputs: { settings, fitness } };
 }
 
 
