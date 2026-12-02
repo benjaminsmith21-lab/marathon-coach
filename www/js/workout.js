@@ -67,6 +67,16 @@ function startRest(sec) {
   timer.iv = setInterval(tick, 250); tick();
 }
 
+// Subtle rating once every set is ticked: feeds next session's weight, reps or time
+function feelHtml(e, blk, ticks, setsTxt) {
+  if (blk.warm || !ctx.setFeel || !Array.from({ length: e.n }, (_, k) => ticks[k]).every(Boolean)) return '';
+  const loaded = e.load != null; const f = ctx.feel?.[e.id]; const v = f?.v;
+  if (f?.done) return `<div class="wo-feel"><span class="wo-feel-note">${esc(ctx.feelText(f, v))}</span></div>`;
+  const snap = { id: e.id, load: e.load, sets: setsTxt };
+  const b = (val, lbl) => `<button class="${v === val ? 'on' : ''}" data-wo="feel" data-id="${e.id}" data-v="${val}" data-load="${esc(e.load ?? '')}" data-sets="${esc(setsTxt)}">${lbl}</button>`;
+  return `<div class="wo-feel"><div class="wo-feel-row">${b(1, loaded ? 'Too light' : 'Too easy')}${b(0, 'Right')}${b(-1, loaded ? 'Too heavy' : 'Too hard')}</div>
+    <span class="wo-feel-note">${v == null ? 'Target: 2–3 reps left at the end of each set.' : esc(ctx.feelText(snap, v))}</span></div>`;
+}
 function render() {
   const B = blocks();
   const st = ctx.state;
@@ -119,7 +129,7 @@ function render() {
       ? `<div class="wo-noteedit"><textarea id="woNoteTa" placeholder="e.g. 10 kg for press until shoulder settles; seat height 3">${esc(note || '')}</textarea><div class="btns"><button class="btn ghost" data-wo="notecancel">Cancel</button><button class="btn" data-wo="notesave" data-id="${e.id}">Save note</button></div></div>`
       : note ? `<button class="wo-mynote" data-wo="noteedit" data-id="${e.id}">${icon('pencil', 13)} ${esc(note)}</button>` : '';
     return `<div class="wo-ex ${blk.warm ? 'warm' : ''}"><div class="wo-exh"><div><div class="wo-name">${esc(e.name)}${blk.warm || note || editing ? '' : ` <button class="wo-pencil" data-wo="noteedit" data-id="${e.id}" aria-label="Add note">${icon('pencil', 15)}</button>`}</div><div class="muted">${esc(setsTxt)}</div>${(() => { const l = !blk.warm && ctx.last ? ctx.last(e.id) : null; return l ? `<div class="wo-last">Last: ${esc(l.load && l.load !== 'BW' ? l.load + ' · ' : '')}${l.done}/${l.n} sets${l.secs ? ` · ${l.secs} s` : ''} · ${fmtShort(l.date)}</div>` : ''; })()}</div>${loadCtl}</div>${noteHtml}
-      ${e.note ? `<div class="wo-note">${esc(e.note)}</div>` : ''}${e.waveHint ? `<div class="wo-wave">${icon('trending-up', 14)} ${esc(e.waveHint)}</div>` : ''}<div class="wo-sets">${dots}</div>${tctl}${cues}</div>`;
+      ${e.note ? `<div class="wo-note">${esc(e.note)}</div>` : ''}${e.waveHint ? `<div class="wo-wave">${icon('trending-up', 14)} ${esc(e.waveHint)}</div>` : ''}<div class="wo-sets">${dots}</div>${tctl}${feelHtml(e, blk, ticks, setsTxt)}${cues}</div>`;
   }).join('');
   root.innerHTML = `${top}<div class="wo-body" id="woBody">
     <div class="wo-kicker">${blk.warm ? 'Warm-up' : blk.items.every((x) => x.core) ? 'Core finisher · 5 min' : `Block ${st.block + (ctx.warmup ? 0 : 1)} of ${B.length - (ctx.warmup ? 1 : 0)}`}</div>
@@ -143,7 +153,7 @@ function maybeAdvance() {
     const B2 = blocks(); const b2 = B2[ctx.state.block];
     if (ctx.state.block !== bi || !b2.items.every((e) => { const t = ctx.state.ticks[e.key] || []; return Array.from({ length: e.n }, (_, k) => t[k]).every(Boolean); })) return;
     ctx.state.block = Math.min(B2.length, bi + 1); ctx.save(); render(); window.scrollTo?.(0, 0);
-  }, 900);
+  }, blk.warm || blk.items.every((e) => ctx.feel?.[e.id]) ? 900 : 4000); // a few seconds to rate it
 }
 function finishSet(key, k) {
   const st = ctx.state; const B = blocks(); const blk = B[st.block];
@@ -213,6 +223,7 @@ function onClick(ev) {
     }
     if (arr[k]) maybeAdvance();
   }
+  if (a === 'feel') { const ld = b.dataset.load; ctx.setFeel({ id: b.dataset.id, load: ld === '' ? null : /^\d+(\.\d+)?$/.test(ld) ? +ld : ld, sets: b.dataset.sets }, +b.dataset.v); render(); maybeAdvance(); return; }
   if (a === 'tm') { ctx.setTime(b.dataset.id, stepTime(+b.dataset.cur, +b.dataset.dir)); }
   if (a === 'ld') {
     const res = ctx.setLoad(b.dataset.id, b.dataset.cur, +b.dataset.dir);

@@ -654,3 +654,10 @@ details.adjust.watch { margin-top: 10px; border-top: 0; padding-top: 0; }
 .wo-timer.pre .wo-tbig { color: var(--act); animation: wo-pulse .9s ease-out; }
 .wo-timer.pre .wo-tlab { color: var(--act); }
 @keyframes wo-pulse { 0% { transform: scale(1.15); opacity: 1; } 100% { transform: scale(1); opacity: .85; } }
+
+/* How-did-it-feel: quiet until you need it */
+.wo-feel { margin-top: 10px; }
+.wo-feel-row { display: flex; gap: 6px; }
+.wo-feel-row button { flex: 1; padding: 7px 0; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--muted); font-size: 13px; font-weight: 600; }
+.wo-feel-row button.on { border-color: var(--strength); color: var(--strength); background: rgba(45,212,191,.08); }
+.wo-feel-note { display: block; margin-top: 6px; font-size: 12px; color: var(--muted); text-align: center; }

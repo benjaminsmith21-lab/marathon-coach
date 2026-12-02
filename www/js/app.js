@@ -13,7 +13,7 @@ import { band, thresholds, ageOn, bracketLabel, trend as vo2Trend, vo2Moment, TO
 import { openOnboarding, equipForm, bindEquip, GARMIN_STEPS, INTERVALS_STEPS, stepsHtml } from './onboard.js';
 import { unfilteredLine, pliLine, unlockPack, hasPack } from './unfiltered.js';
 import { LIB } from './exlib.js';
-import { PREHAB, mobilityFocus, isLegFree, strengthSession, expressSession, runWarmup, strengthWarmup, stepLoad, DB_LB, applyTime, WHY, dbLadder } from './strength.js';
+import { PREHAB, mobilityFocus, isLegFree, strengthSession, expressSession, runWarmup, strengthWarmup, stepLoad, DB_LB, applyTime, WHY, dbLadder, stepTime } from './strength.js';
 import { appReady, checkForUpdate } from './updater.js';
 import { pushToIntervals, thresholdPaceLabel } from './intervals.js';
 import { store, today, addDays, mondayOf, fmtDate, daysBetween, fmtDuration, parseHms, round1, esc, DAY_NAMES, dayIndex, tap } from './util.js';
@@ -51,6 +51,8 @@ const S = {
   busy: store.get('busy', {}),
   milestones: store.get('milestones', {}),
   wo: store.get('wo', {}),
+  feel: store.get('feel', {}),
+  repAdj: store.get('repAdj', {}),
   setPage: null,
   drinks: store.get('drinks', {}),
   hrvHist: store.get('hrvHist', {}),
@@ -80,7 +82,7 @@ async function doPush(manual) {
 const save = () => {
   schedulePush();
   store.set('settings', S.settings); store.set('activities', S.activities); store.set('recovery', S.recovery);
-  store.set('plan', S.plan); store.set('overrides', S.overrides); store.set('lastSync', S.lastSync); store.set('niggles', S.niggles); store.set('weights', S.weights); store.set('loads', S.loads); store.set('loadLog', S.loadLog); store.set('exNotes', S.exNotes); store.set('exTimes', S.times); store.set('fueled', S.fueled); store.set('prehabDone', S.prehabDone); store.set('runDetail', S.runDetail); store.set('runFuel', S.runFuel); store.set('dbHist', S.dbHist); store.set('sleepHist', S.sleepHist); store.set('alertsSeen', S.alertsSeen); store.set('sleepNights', S.sleepNights); store.set('express', S.express); store.set('sDone', S.sDone); store.set('busy', S.busy); store.set('drinks', S.drinks); store.set('hrvHist', S.hrvHist); store.set('vo2Hist', S.vo2Hist); store.set('pauses', S.pauses); store.set('predHist', S.predHist); store.set('exHist', S.exHist); store.set('raceKit', S.raceKit); store.set('pbs', S.pbs); store.set('sleepHist', S.sleepHist); store.set('mobility', S.mobility);
+  store.set('plan', S.plan); store.set('overrides', S.overrides); store.set('feel', S.feel); store.set('repAdj', S.repAdj); store.set('lastSync', S.lastSync); store.set('niggles', S.niggles); store.set('weights', S.weights); store.set('loads', S.loads); store.set('loadLog', S.loadLog); store.set('exNotes', S.exNotes); store.set('exTimes', S.times); store.set('fueled', S.fueled); store.set('prehabDone', S.prehabDone); store.set('runDetail', S.runDetail); store.set('runFuel', S.runFuel); store.set('dbHist', S.dbHist); store.set('sleepHist', S.sleepHist); store.set('alertsSeen', S.alertsSeen); store.set('sleepNights', S.sleepNights); store.set('express', S.express); store.set('sDone', S.sDone); store.set('busy', S.busy); store.set('drinks', S.drinks); store.set('hrvHist', S.hrvHist); store.set('vo2Hist', S.vo2Hist); store.set('pauses', S.pauses); store.set('predHist', S.predHist); store.set('exHist', S.exHist); store.set('raceKit', S.raceKit); store.set('pbs', S.pbs); store.set('sleepHist', S.sleepHist); store.set('mobility', S.mobility);
 };
 const $ = (sel, el = document) => el.querySelector(sel);
 const view = $('#view');
@@ -1047,9 +1049,49 @@ function warmupSheet(w) {
 }
 
 // ---------- Workout mode ----------
+// "How did it feel?" after the last set. Target is 2–3 reps left in the tank (RIR-based autoregulation).
+// Too light: up one weight next time (or +2 reps / more time if there's nowhere to go). Too heavy: the reverse.
+const REPS_RE = /^(\d+)×(\d+)(?:[–-](\d+))?/;
+const TIME_RX = /(\d+)(?:[–-]\d+)?\s*(s|min)\b/;
+function feelPlan(snap, v) {
+  if (!v) return { text: 'Staying here. That’s the target.', apply: () => {} };
+  const tm = String(snap.sets).match(TIME_RX);
+  if (tm) {
+    const cur = S.times[snap.id] || (tm[2] === 'min' ? +tm[1] * 60 : +tm[1]); const nx = stepTime(cur, v);
+    return { text: `Next time: ${nx >= 60 && nx % 60 === 0 ? nx / 60 + ' min' : nx + ' s'}`, apply: () => { S.times[snap.id] = nx; } };
+  }
+  const repStep = () => {
+    const m = String(snap.sets).match(REPS_RE); if (!m) return null;
+    const cur = S.repAdj[snap.id] || 0; const nx = Math.max(-4, Math.min(6, cur + 2 * v));
+    if (nx === cur || +m[2] + nx < 3) return null;
+    return { text: `Next time: ${v > 0 ? '2 more' : '2 fewer'} reps a set`, apply: () => { if (nx) S.repAdj[snap.id] = nx; else delete S.repAdj[snap.id]; } };
+  };
+  if (snap.load != null) {
+    const r = stepLoad(snap.load, v, kbList(), equip()?.dbUnit === 'kg' ? dbLadder(equip()) : null);
+    if (!r.capped) {
+      const kg = typeof r.load === 'number' ? `${r.load} kg` : r.load.replace(/^DB /, '');
+      return { text: `Next time: ${kg}${S.repAdj[snap.id] ? ', back to the base reps' : ''}`, apply: () => { S.loads[snap.id] = r.load; S.loadLog.push({ date: today(), id: snap.id, load: r.load }); delete S.repAdj[snap.id]; } };
+    }
+    return repStep() || { text: v > 0 ? 'Heaviest you own: slow the lowering to 3 s instead.' : 'Lightest you own: cut 2 reps and slow down.', apply: () => {} };
+  }
+  return repStep() || { text: v > 0 ? 'Slow the lowering to 3 s next time.' : 'Shorter range or fewer reps next time.', apply: () => {} };
+}
+// Apply ratings once the session is over (on finish, or when a later session starts)
+function applyFeel(upTo) {
+  let n = 0;
+  Object.entries(S.feel).forEach(([dt, m]) => { if (dt > upTo) return; Object.values(m).forEach((f) => { if (f.done) return; feelPlan(f, f.v).apply(); f.done = true; n++; }); });
+  Object.keys(S.feel).filter((dt) => dt < addDays(today(), -60)).forEach((dt) => delete S.feel[dt]);
+  if (n) save();
+}
+function withRepAdj(sess) {
+  if (!sess) return sess;
+  return { ...sess, ex: sess.ex.map((e) => { const a = S.repAdj[e.id]; if (!a) return e; const m = String(e.sets).match(REPS_RE); if (!m) return e;
+    return { ...e, sets: String(e.sets).replace(REPS_RE, `${m[1]}×${Math.max(3, +m[2] + a)}${m[3] ? '–' + Math.max(3, +m[3] + a) : ''}`) }; }) };
+}
 function startWorkout(date) {
+  applyFeel(addDays(date, -1));
   const d = dayFor(date); if (!d?.strength) return;
-  const make = () => { const f = strengthSession(d.strength.type, kbList(), S.loads, equip(), { phaseWeek: d.strength.phaseWeek }); return S.express?.[date] ? expressSession(f, S.express[date]) : f; };
+  const make = () => { const f = withRepAdj(strengthSession(d.strength.type, kbList(), S.loads, equip(), { phaseWeek: d.strength.phaseWeek })); return S.express?.[date] ? expressSession(f, S.express[date]) : f; };
   S.wo = S.wo || {}; const state = (S.wo[date] ||= { block: 0, ticks: {} });
   openWorkout({
     date, session: make(), refresh: make, refuel: (() => { const dd = dayFor(date); const f = dd && fuelPlan(dd, latestWeight()); return f ? f.short[1].replace(/^Now: /, '') : ''; })(), times: S.times, setTime: (id, secs) => { S.times[id] = secs; save(); }, notes: S.exNotes, setNote: (id, txt) => { if (txt) S.exNotes[id] = txt; else delete S.exNotes[id]; save(); }, warmup: (() => { const w = strengthWarmup({ type: d.strength.type }); return w && S.express?.[date] ? { ...w, title: 'Warm-up · 2 min', note: 'Quick version: just enough to get moving before the first set.', ex: w.ex.filter((x) => !/jump-rope|skipping/i.test(x.id + x.name)).slice(0, 2) } : w; })(), lib: LIB, state, kb: kbList(),
@@ -1060,6 +1102,9 @@ function startWorkout(date) {
       if (capped) { toast(dir > 0 ? 'Heaviest option: add a set, a pause, or slower lowering instead.' : 'Already the lightest option.', 3500); return false; }
       S.loads[id] = load; S.loadLog.push({ date: today(), id, load }); save(); return true;
     },
+    feel: (S.feel[date] ||= {}),
+    feelText: (snap, v) => feelPlan(snap, v).text,
+    setFeel: (snap, v) => { const m = (S.feel[date] ||= {}); if (m[snap.id]?.v === v && !m[snap.id].done) delete m[snap.id]; else if (!m[snap.id]?.done) m[snap.id] = { ...snap, v }; save(); },
     last: (id) => lastTime(S.exHist, id, date),
     previewPBs: (session, ticks) => findPBs(S.exHist, sessionEntries(session, ticks, date, S.times)),
     onFinish: (_st, session, ticks) => {
@@ -1067,7 +1112,7 @@ function startWorkout(date) {
       const pbs = findPBs(S.exHist, entries);
       record(S.exHist, entries);
       pbs.forEach((p) => { S.pbs = S.pbs.filter((x) => !(x.id === p.id && x.date === date)); S.pbs.push({ id: p.id, name: p.name, load: p.entry.load, date }); });
-      S.sDone[date] = true; save();
+      S.sDone[date] = true; save(); applyFeel(date);
       toast(pbs.length ? { t: `${pbs.length} new best${pbs.length > 1 ? 's' : ''}`, s: pbs.map((p) => `${p.name} ${p.entry.load}`).join(' · '), ic: 'trophy' } : 'Strength logged. Nice work.');
     },
     onClose: () => render(),
