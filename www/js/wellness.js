@@ -4,16 +4,19 @@
 const SHORT_H = 6.5;
 
 export function sleepAlert(ctx) {
-  const { t, sleepHist, acts, daysBetween, addDays, niggles } = ctx;
-  const nights = (n) => Array.from({ length: n }, (_, i) => addDays(t, -i)).map((d) => ({ d, ...(sleepHist[d] || {}) })).filter((x) => x.hours);
+  const { t, sleepHist, acts, daysBetween, addDays, niggles, sensitive, symptoms } = ctx;
+  // Perimenopause: a night logged as broken sleep or night sweats counts as short even if the watch says otherwise
+  const nights = (n) => Array.from({ length: n }, (_, i) => addDays(t, -i)).map((d) => ({ d, ...(sleepHist[d] || {}) }))
+    .map((x) => (symptoms?.[x.d] || []).some((k) => k === 'sleep' || k === 'flush') ? { ...x, hours: Math.min(x.hours || SHORT_H - 0.1, SHORT_H - 0.1) } : x).filter((x) => x.hours);
   const last5 = nights(5), last7 = nights(7), last14 = nights(14);
   if (last5.length < 3) return null;
   const short = (a) => a.filter((x) => x.hours < SHORT_H);
   const avg = (a) => Math.round(a.reduce((s, x) => s + x.hours, 0) / a.length * 10) / 10;
   const s5 = short(last5).length, s7 = short(last7).length, s14 = short(last14).length;
   let level = 0;
-  if (s5 >= 3) level = 1;
-  if (s7 >= 5) level = 2;
+  const k = sensitive ? 1 : 0; // perimenopause / post-menopause: flag one night sooner
+  if (s5 >= 3 - k) level = 1;
+  if (s7 >= 5 - k) level = 2;
   // Ramp up: a second short week, or short sleep while the training load is climbing or a niggle is active
   const runs = (acts || []).filter((a) => a.type === 'run');
   const km = (from, to) => Math.round(runs.filter((a) => a.date > from && a.date <= to).reduce((s, a) => s + (a.km || 0), 0));
@@ -72,4 +75,33 @@ export function shoeAlert(ctx) {
       src: 'Research: Int J Sports Phys Ther 2017 (midsole cushioning after 480–640 km); expert reviews note the injury link is unproven.', action: { id: 'checked', label: 'Checked them' } };
   }
   return null;
+}
+
+// ---------- Cycle and perimenopause symptoms ----------
+export const SYMPTOMS = [['period', 'Period'], ['heavy', 'Heavy flow'], ['cramps', 'Cramps'], ['flush', 'Hot flushes / night sweats'], ['sleep', 'Broken sleep'], ['tired', 'Low energy'], ['mood', 'Low mood'], ['head', 'Headache']];
+const ROUGH = ['heavy', 'cramps', 'flush', 'sleep', 'tired', 'mood', 'head'];
+export const symLabel = (k) => (SYMPTOMS.find(([x]) => x === k) || [k, k])[1].toLowerCase();
+// A rough morning (2+ symptoms) on a hard day: offer to make it easy. Never changes the plan on its own.
+export function symptomAlert(ctx) {
+  const { t, symptoms, day, seen } = ctx;
+  const today = (symptoms?.[t] || []).filter((k) => ROUGH.includes(k));
+  if (today.length < 2 || !day || seen[`sym:${t}`]) return null;
+  const hard = ['quality', 'mp', 'long'].includes(day.kind) || /hill/i.test(day.title || '');
+  const list = today.slice(0, 3).map(symLabel); const said = list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}` : list[0];
+  if (hard && !day.overridden) return { key: `sym:${t}`, level: 2, title: 'Rough morning? Today can be easy', body: `You logged ${said}. Today's ${day.title.toLowerCase()} can become an easy run, and the hard session can move later in the week if you feel better. Your call: if you feel fine once you're moving, go ahead.`,
+    why: 'A large 2020 review of 78 studies found performance changes across the menstrual cycle are small on average, but vary a lot between women. The researchers recommend adjusting to how you actually feel, not to a calendar. In perimenopause, cycles are irregular, so how you feel on the day is the most reliable guide.',
+    src: 'McNulty KL et al. Sports Med 2020;50:1813–1827 (systematic review and meta-analysis).', action: { id: 'easy', label: 'Make today easy' } };
+  if (day.strength) return { key: `sym:${t}`, level: 1, title: 'Lift, but keep it comfortable', body: `You logged ${said}. Lift as planned, but stop each set two reps short and skip anything that feels grindy. Strength work often helps on a flat day.`,
+    why: 'Strength gains come from consistent sessions over months, not from one heavy day. Doing a lighter session keeps the habit and the progress going.', src: 'Common coaching practice.' };
+  return null;
+}
+// Heavy periods are a common cause of low iron, which makes running feel much harder.
+export function ironAlert(ctx) {
+  const { t, symptoms, daysBetween, seen } = ctx;
+  const heavy = Object.entries(symptoms || {}).filter(([d, ks]) => ks.includes('heavy') && daysBetween(d, t) <= 60 && daysBetween(d, t) >= 0);
+  if (heavy.length < 3) return null;
+  if (seen.iron && daysBetween(seen.iron, t) < 90) return null;
+  return { key: 'iron', level: 2, title: 'Worth asking your GP about iron', body: `You've logged heavy flow on ${heavy.length} days in the last two months. Heavy periods are a common cause of low iron, and low iron makes easy runs feel hard and recovery slow. A simple blood test (ferritin) checks it. Don't start iron tablets without a test: too much is harmful too.`,
+    why: 'Iron carries oxygen in your blood. Women who run lose iron through periods, sweat and foot strike, so low iron is common in female runners. Heavy menstrual bleeding is one of the strongest risk factors. Perimenopause often brings heavier or longer periods. Only a blood test can tell you if your levels are low.',
+    src: 'Clinical guidance (e.g. Sim M et al., Eur J Appl Physiol 2019, on iron in athletes). Not a diagnosis.', action: { id: 'booked', label: 'Got it' } };
 }

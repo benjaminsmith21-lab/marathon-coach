@@ -670,3 +670,7 @@ details.adjust.watch { margin-top: 10px; border-top: 0; padding-top: 0; }
 .wo-seg.cur { outline: 2px solid rgba(45,212,191,.45); outline-offset: 2px; }
 .wo-seg::after { content: ''; position: absolute; inset: -10px 0; } /* bigger tap target */
 .wo-togo { font-size: 13px; color: var(--soft); font-weight: 600; white-space: nowrap; }
+.seg4.seg2x2 { grid-template-columns: 1fr 1fr; }
+.sym-grid { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.sym-grid .pb { flex: 0 0 auto; padding: 9px 14px; }
+.ba-btns { display: flex; gap: 8px; } .ba-btns .btn { flex: 1; }

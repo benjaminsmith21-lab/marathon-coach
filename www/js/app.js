@@ -10,7 +10,7 @@ import { racePlan, fmtClock } from './raceweek.js';
 import { DEFAULT_NOTIFY, TYPES as NOTIFY_TYPES, reschedule, ensurePermission, sendTest, available as notifyAvailable } from './notify.js';
 import { lastTime, sessionEntries, findPBs, record, loadKg } from './history.js';
 import { band, thresholds, ageOn, bracketLabel, trend as vo2Trend, vo2Moment, TOP } from './vo2.js';
-import { openOnboarding, equipForm, bindEquip, GARMIN_STEPS, INTERVALS_STEPS, stepsHtml } from './onboard.js';
+import { openOnboarding, equipForm, bindEquip, GARMIN_STEPS, INTERVALS_STEPS, stepsHtml, profileForm, bindProfile } from './onboard.js';
 import { unfilteredLine, pliLine, unlockPack, hasPack } from './unfiltered.js';
 import { LIB } from './exlib.js';
 import { PREHAB, mobilityFocus, isLegFree, strengthSession, expressSession, runWarmup, strengthWarmup, stepLoad, DB_LB, applyTime, WHY, dbLadder, stepTime, MINI, miniLabel, setMiniOwned, miniFor } from './strength.js';
@@ -21,7 +21,7 @@ import { generatePlan, marathonFromVo2, paces, paceLabel, raceProfile, marathonE
 import { buildDebrief } from './debrief.js';
 import { scienceHtml } from './science.js';
 import { buildFocus, buildStrengthFocus } from './focus.js';
-import { sleepAlert, niggleAlert, shoeAlert } from './wellness.js';
+import { sleepAlert, niggleAlert, shoeAlert, symptomAlert, ironAlert, SYMPTOMS, symLabel } from './wellness.js';
 import { fetchRunDetail, syncGarmin, syncStrava, parseCsv, mergeActivities, fitnessFrom, kmOnDate, strengthOnDate, readiness, stravaAuthUrl, stravaExchange, STRAVA_REDIRECT } from './data.js';
 
 // Defaults for a new install (setup fills in the rest)
@@ -55,6 +55,7 @@ const S = {
   repAdj: store.get('repAdj', {}),
   setPage: null,
   drinks: store.get('drinks', {}),
+  symptoms: store.get('symptoms', {}),
   hrvHist: store.get('hrvHist', {}),
   vo2Hist: store.get('vo2Hist', {}),
   pauses: store.get('pauses', []),
@@ -82,7 +83,7 @@ async function doPush(manual) {
 const save = () => {
   schedulePush();
   store.set('settings', S.settings); store.set('activities', S.activities); store.set('recovery', S.recovery);
-  store.set('plan', S.plan); store.set('overrides', S.overrides); store.set('feel', S.feel); store.set('repAdj', S.repAdj); store.set('lastSync', S.lastSync); store.set('niggles', S.niggles); store.set('weights', S.weights); store.set('loads', S.loads); store.set('loadLog', S.loadLog); store.set('exNotes', S.exNotes); store.set('exTimes', S.times); store.set('fueled', S.fueled); store.set('prehabDone', S.prehabDone); store.set('runDetail', S.runDetail); store.set('runFuel', S.runFuel); store.set('dbHist', S.dbHist); store.set('sleepHist', S.sleepHist); store.set('alertsSeen', S.alertsSeen); store.set('sleepNights', S.sleepNights); store.set('express', S.express); store.set('sDone', S.sDone); store.set('busy', S.busy); store.set('drinks', S.drinks); store.set('hrvHist', S.hrvHist); store.set('vo2Hist', S.vo2Hist); store.set('pauses', S.pauses); store.set('predHist', S.predHist); store.set('exHist', S.exHist); store.set('raceKit', S.raceKit); store.set('pbs', S.pbs); store.set('sleepHist', S.sleepHist); store.set('mobility', S.mobility);
+  store.set('plan', S.plan); store.set('overrides', S.overrides); store.set('feel', S.feel); store.set('symptoms', S.symptoms); store.set('repAdj', S.repAdj); store.set('lastSync', S.lastSync); store.set('niggles', S.niggles); store.set('weights', S.weights); store.set('loads', S.loads); store.set('loadLog', S.loadLog); store.set('exNotes', S.exNotes); store.set('exTimes', S.times); store.set('fueled', S.fueled); store.set('prehabDone', S.prehabDone); store.set('runDetail', S.runDetail); store.set('runFuel', S.runFuel); store.set('dbHist', S.dbHist); store.set('sleepHist', S.sleepHist); store.set('alertsSeen', S.alertsSeen); store.set('sleepNights', S.sleepNights); store.set('express', S.express); store.set('sDone', S.sDone); store.set('busy', S.busy); store.set('drinks', S.drinks); store.set('hrvHist', S.hrvHist); store.set('vo2Hist', S.vo2Hist); store.set('pauses', S.pauses); store.set('predHist', S.predHist); store.set('exHist', S.exHist); store.set('raceKit', S.raceKit); store.set('pbs', S.pbs); store.set('sleepHist', S.sleepHist); store.set('mobility', S.mobility);
 };
 const $ = (sel, el = document) => el.querySelector(sel);
 const view = $('#view');
@@ -331,13 +332,38 @@ function distPicker(km, key, other) {
     ${isOther ? `<input class="dist-other" data-distin="${key}" inputmode="decimal" placeholder="Distance in km, e.g. 28" value="${k && !known ? k : ''}" style="margin-top:8px">` : ''}
     ${k > 50 ? `<p class="inline-warn">${icon('triangle-alert', 15)} ${k} km is beyond what this app plans well. Training tops out at marathon level (long runs to 32 km, no back-to-back long days). Up to ~50 km that's workable; beyond it, use an ultra-specific plan.</p>` : k > 0 && k < 5 ? `<p class="inline-warn">${icon('triangle-alert', 15)} Under 5 km trains like a 10 km plan: plenty of endurance, less of the short, sharp speed work a ${k} km race rewards.</p>` : ''}`;
 }
+// Alternative "why" lines: neutral wording, bone health (perimenopause/post-menopause or picked), everyday strength
+const WHY_ALT = {
+  head: { BaseA: 'Legs that last. A strong back.', Upper: 'Build real strength up top.', TaperU: 'Stay strong while you rest.' },
+  looks: { BaseA: 'Rows and presses build a strong, defined back and shoulders.', BaseB: 'Glutes and hamstrings first, then chest and arms. Strong from top to bottom.',
+    BuildA: 'Heavy rows and presses keep building strength up top.', BuildB: 'Curls and pushdowns at the end for strong, toned arms.',
+    PeakM: 'Your upper body keeps getting stronger while the mileage peaks.', UpperB: 'Rows and rear delts build a strong back and shoulders; curls and close-grip push-ups finish the arms.',
+    TaperU: 'A quick session keeps you feeling strong while the running backs off.' },
+  bones: { BaseA: 'Loaded squats tell your hips and spine to hold their density as oestrogen drops.', BaseB: 'Swings and single-leg work load the hips, where bone strength matters most later in life.',
+    BuildA: 'Heavy squats and pogo hops: load and impact, the two things bone responds to best.', BuildB: 'Step-ups and split squats load each hip on its own. Good for bone and for balance.',
+    PeakM: 'Even two heavy sets keep the bone signal going while the mileage peaks.', C: 'Swings add the quick, jolting load that bone responds to, without extra km.',
+    Upper: 'Presses and rows load the wrists, arms and spine, common fracture sites later in life.', UpperB: 'Heavy rows and presses keep the upper spine and wrists strong for decades.' },
+  life: { BaseA: 'Carry the shopping, the bags or the kids up the stairs without thinking about it.', Upper: 'Lift the suitcase into the overhead locker without a second thought.', UpperB: 'Strong arms and back make lifting kids, bags and furniture easy.',
+    BuildA: 'Getting up off the floor, carrying, climbing: everyday things stay easy.', BuildB: 'Stairs, hills and carrying loads feel lighter.', BaseB: 'Strong hips protect your lower back when you lift and twist.', PeakM: 'Stay strong for everything outside running too.', TaperU: 'Nothing heavy. Just enough to keep the habit.' },
+  energy: 'Lifting is one of the most reliable mood lifts there is, and it helps you sleep.',
+};
 function whyHtml(type) {
   const w0 = WHY[type]; if (!w0) return '';
   const trail = (S.settings.bRaces || []).find((r) => r.date >= today() && (+r.gain > 300 || /trail/i.test(r.name || '')));
   const swap = (x) => x.replace('{CLIMBS}', trail ? `the ${trail.name} climbs` : 'the hills').replace('{HILLS}', trail ? `the ${trail.name} hills` : 'hill running')
     .replace('{FRAME}', S.settings.owner ? 'The 40-year-old who obviously lifts.' : 'Look like you train.')
     .replace('{KIDS}', S.settings.owner ? 'on the rings and when you\'re throwing the kids around' : 'and under load');
-  const w = { h: w0.h, pts: w0.pts.map(([k, l]) => [k, swap(l)]) };
+  const st = S.settings; const half = (S.plan?.raceKm || st.raceKm || 42.2) < 30;
+  const fem = st.sex === 'f' && !st.owner; const mot = st.motives?.length ? new Set(st.motives) : null;
+  const bones = ['peri', 'post'].includes(st.stage) || mot?.has('bones');
+  const race = (x) => half ? x.replace(/km 35/g, 'km 18').replace('about 40,000 landings in a marathon', 'about 20,000 landings in a half marathon') : x;
+  let pts = w0.pts.map(([k, l]) => [k, race(swap(fem && k === 'Looks' && WHY_ALT.looks[type] ? WHY_ALT.looks[type] : l))]);
+  if (fem) pts = pts.map(([k, l]) => [k, l.replace('Look like you train.', 'Strong, defined shoulders and arms.')]);
+  // Swap in what this person said matters: bone health first, then "Looks" only if they picked it
+  const bi = pts.findIndex(([k]) => k === 'Looks' && mot && !mot.has('looks'));
+  if (bones && WHY_ALT.bones[type]) { const i = bi >= 0 ? bi : pts.findIndex(([k]) => k === 'Looks'); pts[i >= 0 ? i : pts.length - 1] = ['Bones', WHY_ALT.bones[type]]; }
+  else if (bi >= 0) pts[bi] = mot.has('energy') ? ['Energy', WHY_ALT.energy] : ['Life', WHY_ALT.life[type] || WHY_ALT.life.BaseA];
+  const w = { h: fem && WHY_ALT.head[type] ? WHY_ALT.head[type] : w0.h, pts };
   return `<div class="why"><div class="why-h">${esc(w.h)}</div>${w.pts.map(([k, l]) => `<div class="why-r"><span class="why-k">${esc(k)}</span><span>${esc(l)}</span></div>`).join('')}</div>`;
 }
 function strengthHtml(st0, prehab, niggleNote, date, hideTitle = false) {
@@ -537,12 +563,12 @@ async function syncRunDetails(log = () => {}) {
 function bodyAlertsHtml() {
   const t = today(); const seen = S.alertsSeen || {};
   (S.recovery?.sleep || []).forEach((n) => { if (n.date && n.hours && !S.sleepNights[n.date]) S.sleepNights[n.date] = { hours: n.hours, score: n.score }; });
-  const ctx = { t, sleepHist: S.sleepNights, acts: S.activities, niggles: S.niggles, daysBetween, addDays, fmtDate, seen, gear: S.recovery?.gear };
-  const list = [niggleAlert(ctx), sleepAlert(ctx), shoeAlert(ctx)].filter((a) => a && seen[a.key] !== t).slice(0, 2);
-  return list.map((a) => `<section class="card body-alert lv${a.level}"><div class="ba-k">${icon(a.key.startsWith('sleep') ? 'moon' : a.key.startsWith('shoe') ? 'footprints' : 'triangle-alert', 14)} Coach</div>
+  const ctx = { t, sleepHist: S.sleepNights, acts: S.activities, niggles: S.niggles, daysBetween, addDays, fmtDate, seen, gear: S.recovery?.gear, symptoms: symOn() ? S.symptoms : null, sensitive: ['peri', 'post'].includes(S.settings.stage), day: dayFor(t) };
+  const list = [symOn() && symptomAlert(ctx), niggleAlert(ctx), sleepAlert(ctx), symOn() && ironAlert(ctx), shoeAlert(ctx)].filter((a) => a && seen[a.key] !== t).slice(0, 2);
+  return list.map((a) => `<section class="card body-alert lv${a.level}"><div class="ba-k">${icon(a.key.startsWith('sleep') ? 'moon' : a.key.startsWith('shoe') ? 'footprints' : a.key.startsWith('sym') ? 'heart-pulse' : a.key === 'iron' ? 'droplet' : 'triangle-alert', 14)} Coach</div>
     <b class="ba-t">${esc(a.title)}</b><p class="ba-b">${esc(a.body)}</p>
     <details class="ba-why"><summary>${icon('info', 15)} Why this matters</summary><p>${esc(a.why)}</p><p class="fc-src">${esc(a.src)}</p></details>
-    <button class="btn ghost sm" data-alert="${esc(a.key)}">${esc(a.action?.label || 'Got it')}</button></section>`).join('');
+    ${a.action?.id === 'easy' ? `<div class="ba-btns"><button class="btn sm" data-symeasy="${esc(a.key)}">${esc(a.action.label)}</button><button class="btn ghost sm" data-alert="${esc(a.key)}">Keep the plan</button></div>` : `<button class="btn ghost sm" data-alert="${esc(a.key)}">${esc(a.action?.label || 'Got it')}</button>`}</section>`).join('');
 }
 function coachHtml() {
   if (!S.plan) return '';
@@ -649,6 +675,7 @@ function checkinText(mon) {
   const ws = Object.entries(S.weights).filter(([d]) => d >= mon && d <= sun).map(([, v]) => v);
   const st = weightStats();
   if (ws.length) L.push(`Weight: ${ws.length}/7 weigh-ins, week avg ${(ws.reduce((a, b) => a + b, 0) / ws.length).toFixed(1)} kg${st.delta != null ? `, ${st.delta > 0 ? '+' : ''}${st.delta.toFixed(1)} vs previous week` : ''}`);
+  if (symOn()) { const sy = Object.entries(S.symptoms).filter(([d, v]) => d >= mon && d <= sun && v.length); if (sy.length) L.push(`Symptoms: ${sy.map(([d, v]) => `${d.slice(5)} ${v.map(symLabel).join('/')}`).join(', ')}`); }
   const hrv = Object.entries(S.hrvHist).filter(([d]) => d >= mon && d <= sun).map(([, v]) => v);
   if (hrv.length) L.push(`HRV (last night avg): ${Math.round(hrv.reduce((a, b) => a + b, 0) / hrv.length)} ms over ${hrv.length} nights`);
   const sl = Object.entries(S.sleepHist).filter(([d]) => d >= mon && d <= sun).map(([, v]) => v);
@@ -943,9 +970,10 @@ function morningLogSheet(t) {
     <div class="rs-list" style="margin-top:12px">
       <button class="rs-row" data-ml="w" style="--c:var(--blue)"><span class="rs-ic">${icon('scale', 18)}</span><span class="rs-t"><b>Weight</b><span>${tw != null ? tw.toFixed(1) + ' kg' : 'Not logged'}</span></span>${icon('chevron-right', 16)}</button>
       <button class="rs-row" data-ml="b" style="--c:var(--blue)"><span class="rs-ic">${icon('heart-pulse', 18)}</span><span class="rs-t"><b>Body</b><span>${tn.pain ? `${esc(tn.area)} ${tn.pain}/10` : 'All good'}</span></span>${icon('chevron-right', 16)}</button>
+      ${symOn() ? `<button class="rs-row" data-ml="s" style="--c:var(--long)"><span class="rs-ic">${icon('droplet', 18)}</span><span class="rs-t"><b>${S.settings.stage === 'post' ? 'Symptoms' : 'Cycle & symptoms'}</b><span>${S.symptoms[t] ? (S.symptoms[t].length ? S.symptoms[t].map(symLabel).join(', ').replace(/^./, (c) => c.toUpperCase()) : 'All good') : 'Not logged'}</span></span>${icon('chevron-right', 16)}</button>` : ''}
       <button class="rs-row" data-ml="d" style="--c:var(--blue)"><span class="rs-ic">${icon('wine', 18)}</span><span class="rs-t"><b>Drinks last night</b><span>${td === 0 ? 'None' : td === 1 ? '1–2' : td >= 2 ? '3+' : 'Not logged'}</span></span>${icon('chevron-right', 16)}</button>
     </div>`, () => {
-    document.querySelectorAll('[data-ml]').forEach((b) => b.addEventListener('click', () => { const k = b.dataset.ml; $('#sheet').classList.add('hidden'); if (k === 'w') weightSheet(); if (k === 'b') bodySheet(); if (k === 'd') drinksSheet(); }));
+    document.querySelectorAll('[data-ml]').forEach((b) => b.addEventListener('click', () => { const k = b.dataset.ml; $('#sheet').classList.add('hidden'); if (k === 'w') weightSheet(); if (k === 'b') bodySheet(); if (k === 'd') drinksSheet(); if (k === 's') symptomSheet(); }));
   });
 }
 function ringSheet(t, d) {
@@ -967,7 +995,7 @@ function ringSheet(t, d) {
       const a = b.dataset.rs; $('#sheet').classList.add('hidden');
       if (b.classList.contains('ok') && a === 'session') return;
       if (a === 'session') { if (d?.strength && !S.sDone[t] && d.kind === 'strength') startWorkout(t); else openDay(t); }
-      if (a === 'checkin') { if (S.weights[t] == null) weightSheet(); else if (S.niggles[t] == null) bodySheet(); else if (S.drinks[t] == null) drinksSheet(); else morningLogSheet(t); }
+      if (a === 'checkin') { if (S.weights[t] == null) weightSheet(); else if (S.niggles[t] == null) bodySheet(); else if (S.drinks[t] == null) drinksSheet(); else if (symOn() && !S.symptoms[t]) symptomSheet(); else morningLogSheet(t); }
       if (a === 'pli') { if (S.mobility[t]) { delete S.mobility[t]; save(); render(); } else pliDone(t); }
     }));
   });
@@ -1037,6 +1065,21 @@ function bodySheet() {
       if (pain >= 4) toast('Logged. Hard sessions for the next 3 days are now easy.', 4000);
     });
   });
+}
+// Cycle / perimenopause symptoms: only shown for women who turned it on in Settings → You
+function symOn() { const st = S.settings; return st.sex === 'f' && st.symTrack !== false && ['cycles', 'peri', 'post'].includes(st.stage); }
+function symptomSheet() {
+  const t = today(); let cur = new Set(S.symptoms[t] || []);
+  const opts = SYMPTOMS.filter(([k]) => S.settings.stage !== 'post' || !['period', 'heavy', 'cramps'].includes(k));
+  const draw = () => {
+    sheet(`<div class="sh-h">How's your body today?</div><div class="muted small">Tap any that apply. Two or more on a hard day and the coach offers to make it easy.</div>
+      <div class="sym-grid">${opts.map(([k, l]) => `<button class="pb ${cur.has(k) ? 'on' : ''}" data-sym="${k}">${l}</button>`).join('')}</div>
+      <button class="btn" id="symSave">${cur.size ? 'Save' : 'All good'}</button>`, () => {
+      document.querySelectorAll('[data-sym]').forEach((b) => b.addEventListener('click', () => { const k = b.dataset.sym; cur.has(k) ? cur.delete(k) : cur.add(k); if (k === 'heavy' && cur.has('heavy')) cur.add('period'); draw(); }));
+      $('#symSave').addEventListener('click', () => { S.symptoms[t] = [...cur]; save(); closeSheet(); });
+    });
+  };
+  draw();
 }
 function drinksSheet() {
   const t = today();
@@ -1273,6 +1316,9 @@ function renderToday() {
   $('#backBtn')?.addEventListener('click', endPause);
   bindFuelChips(render);
   document.querySelectorAll('[data-alert]').forEach((b) => b.addEventListener('click', () => { (S.alertsSeen ||= {})[b.dataset.alert] = today(); save(); render(); }));
+  document.querySelectorAll('[data-symeasy]').forEach((b) => b.addEventListener('click', () => { const d = dayFor(t); (S.alertsSeen ||= {})[b.dataset.symeasy] = t;
+    S.overrides[t] = { kind: 'easy', title: 'Easy run (rough-day swap)', km: round1(Math.min(d.km || 6, 8) * 0.8), pace: 'easy', paceText: paceLabel(planPaces(), 'easy'), detail: 'Swapped because of how you felt this morning. Keep it truly easy. If you feel good later in the week, move the hard session there.', strength: d.strength };
+    save(); render(); if (store.get('intervalsKey')) doPush(false); toast('Today switched to easy'); }));
   $('#phDone')?.addEventListener('click', () => { (S.prehabDone ||= {})[t] = true; save(); toast({ t: 'Prehab done', s: 'Legs looked after' }); render(); });
   { const sw = $('#wkSwipe'); if (sw) sw.addEventListener('scroll', () => { const n = Math.round(sw.scrollLeft / sw.clientWidth); $('#wkTitle').textContent = n ? 'Next week' : 'This week'; document.querySelectorAll('.wk-dots i').forEach((d, k) => d.classList.toggle('on', k === n)); }, { passive: true }); }
   $('#rwOpen')?.addEventListener('click', () => racePlanSheet(S._rw));
@@ -1685,6 +1731,7 @@ async function doSync(src, log = () => {}, quiet = false) {
 // ---------- Settings (short pages) ----------
 const SET_PAGES = [
   ['science', 'How this app works', 'The science behind your plan'],
+  ['profile', 'You', 'Sex, stage of life, what matters'],
   ['races', 'Races', 'Main race and B races'],
   ['schedule', 'Schedule', 'Run days, club runs, strength days'],
   ['equipment', 'Equipment', 'Kettlebells'],
@@ -1745,6 +1792,7 @@ function renderSettings() {
         <div class="small muted">Adds short hill sprints to one easy club run a week from the Build phase, and easy runs over the hill before a trail race. They switch off when you log pain at 3/10 or more. Rebuild the plan after changing.</div>
         ${DAY_NAMES.map((dn, i) => { const c = s.club?.days?.[i] || { type: 'none' }; return `<div class="grid2" style="align-items:end"><div><label>${dn}</label><select data-cd="${i}" data-cf="type"><option value="none" ${c.type === 'none' ? 'selected' : ''}>None</option><option value="easy" ${c.type === 'easy' ? 'selected' : ''}>Flat run (km)</option><option value="hills" ${c.type === 'hills' ? 'selected' : ''}>Hills (min)</option></select></div><div>${c.type === 'easy' ? `<input data-cd="${i}" data-cf="km" inputmode="decimal" value="${esc(c.km ?? 7)}">` : c.type === 'hills' ? `<input data-cd="${i}" data-cf="min" inputmode="numeric" value="${esc(c.min ?? 45)}">` : ''}</div></div>`; }).join('')}</div>`;
     }
+    if (pg === 'profile') body += `<div class="card">${profileForm(s)}</div>`;
     if (pg === 'equipment') body += `<div class="card">${equipForm(s)}</div><div class="small muted" style="padding:0 4px">Missing kit gets swapped for the closest alternative automatically.</div>`;
     if (pg === 'fitness') body += `<div class="card"><b>Heart rate</b><div class="small muted">Easy runs stay under your cap: ${hrCaps().easy} (long runs ${hrCaps().long}).</div>
         <label>Sex (for VO2 max ratings)</label><div class="seg3 seg2">${[['m', 'Male'], ['f', 'Female']].map(([v, l]) => `<button class="pb ${s.sex === v ? 'on' : ''}" data-sex="${v}">${l}</button>`).join('')}</div>
@@ -1886,6 +1934,7 @@ function renderSettings() {
     e.target.value = '';
   });
   if (S.setPage === 'equipment') bindEquip(view, S.settings, save, renderSettings);
+  if (S.setPage === 'profile') bindProfile(view, S.settings, save, renderSettings);
   [['fAge', 'age'], ['fMax', 'maxHr'], ['fCap', 'hrEasy']].forEach(([id, k]) => $('#' + id)?.addEventListener('change', (e) => { S.settings[k] = +e.target.value || ''; if (k === 'hrEasy') S.settings.hrLong = S.settings.hrEasy ? S.settings.hrEasy + 5 : ''; save(); renderSettings(); }));
   const ncfg = () => (S.settings.notify = { ...DEFAULT_NOTIFY, ...(S.settings.notify || {}) });
   $('#ntOn')?.addEventListener('click', async () => { const n = ncfg(); if (!n.on && notifyAvailable() && !(await ensurePermission())) return toast({ t: 'Notifications are blocked', s: 'Allow them for Hard Yards in Android settings', tone: 'bad' }); n.on = !n.on; save(); renderSettings(); toast(n.on ? { t: 'Reminders on', s: 'Scheduled for the next 7 days' } : 'Reminders off'); });

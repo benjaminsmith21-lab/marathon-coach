@@ -24,6 +24,26 @@ export function bindEquip(root, s, save, rerender) {
   root.querySelector('#eqMax')?.addEventListener('change', (ev) => { e.dbMax = +ev.target.value || ''; save(); });
 }
 
+// ---------- Profile: sex, life stage, what matters (shared with Settings) ----------
+export const MOTIVES = [['run', 'Run strong'], ['injury', 'Stay injury-free'], ['strong', 'Get stronger'], ['looks', 'Look fit'], ['bones', 'Bones & long-term health'], ['energy', 'Energy & mood']];
+export const STAGES = [['cycles', 'Regular periods'], ['peri', 'Perimenopause'], ['post', 'Post-menopause'], ['na', 'Rather not say']];
+export function profileForm(s) {
+  const m = new Set(s.motives || []);
+  return `<label>Sex</label><div class="seg3 seg2">${[['m', 'Male'], ['f', 'Female']].map(([v, l]) => `<button class="pb ${s.sex === v ? 'on' : ''}" data-obsex="${v}">${l}</button>`).join('')}</div>
+    ${s.sex === 'f' ? `<label>Stage of life</label><div class="seg4 seg2x2">${STAGES.map(([v, l]) => `<button class="pb ${s.stage === v ? 'on' : ''}" data-stage="${v}">${l}</button>`).join('')}</div>
+      ${['cycles', 'peri'].includes(s.stage) ? `<button class="ob-toggle ${s.symTrack !== false ? 'on' : ''}" id="obSym">${icon(s.symTrack !== false ? 'check' : 'plus', 16)} Log cycle symptoms in the morning check-in</button>` : ''}
+      <div class="small muted" style="margin-top:6px">${s.stage === 'peri' || s.stage === 'post' ? 'Used to put more weight on strength work and sleep, and to adjust on rough days. It stays on this phone.' : 'Used to adjust on rough days. It stays on this phone.'}</div>` : ''}
+    <label>What matters most? <span class="muted small">(pick any)</span></label>
+    <div class="eq-grid">${MOTIVES.map(([v, l]) => `<button class="eq-chip ${m.has(v) ? 'on' : ''}" data-motive="${v}">${icon(m.has(v) ? 'check' : 'plus', 16)} ${l}</button>`).join('')}</div>
+    <div class="small muted" style="margin-top:6px">Changes how the coach explains each session, not the training itself.</div>`;
+}
+export function bindProfile(root, s, save, rerender, before = () => {}) {
+  root.querySelectorAll('[data-obsex]').forEach((b) => b.addEventListener('click', () => { before(); s.sex = b.dataset.obsex; if (s.sex !== 'f') delete s.stage; save(); rerender(); }));
+  root.querySelectorAll('[data-stage]').forEach((b) => b.addEventListener('click', () => { before(); s.stage = b.dataset.stage; save(); rerender(); }));
+  root.querySelector('#obSym')?.addEventListener('click', () => { before(); s.symTrack = s.symTrack === false; save(); rerender(); });
+  root.querySelectorAll('[data-motive]').forEach((b) => b.addEventListener('click', () => { before(); const m = new Set(s.motives || []); const v = b.dataset.motive; m.has(v) ? m.delete(v) : m.add(v); s.motives = [...m]; save(); rerender(); }));
+}
+
 // ---------- Connection guides (shared with Settings) ----------
 export const GARMIN_STEPS = [
   'On a computer or your phone\'s browser, sign in at <b>connect.garmin.com</b>.',
@@ -72,7 +92,7 @@ export function openOnboarding(ctx) {
   }
   if (step === 'kit') body = `<div class="ob-k">3 · Your kit</div><h1>What can you lift at home?</h1>${equipForm(s)}`;
   if (step === 'you') body = `<div class="ob-k">4 · You</div><h1>A few numbers.</h1>
-      <label>Sex</label><div class="seg3 seg2">${[['m', 'Male'], ['f', 'Female']].map(([v, l]) => `<button class="pb ${s.sex === v ? 'on' : ''}" data-obsex="${v}">${l}</button>`).join('')}</div>
+      ${profileForm(s)}
       <div class="grid2"><div><label>Age</label><input id="obAge" inputmode="numeric" value="${esc(s.age || '')}"></div><div><label>Max HR (if known)</label><input id="obMax" inputmode="numeric" value="${esc(s.maxHr || '')}" placeholder="optional"></div></div>
       <div class="grid2"><div><label>Running now (km/week)</label><input id="obWk" inputmode="decimal" value="${esc(s.weeklyOverride || '')}" placeholder="e.g. 15"></div><div><label>Longest recent run (km)</label><input id="obLong" inputmode="decimal" value="${esc(s.longOverride || '')}" placeholder="e.g. 8"></div></div>
       <label>Before early sessions you usually…</label>
@@ -103,7 +123,7 @@ export function openOnboarding(ctx) {
   root.querySelectorAll('[data-obstr]').forEach((b) => b.addEventListener('click', () => { const set = new Set(s.strengthDow || []); const i = +b.dataset.obstr; set.has(i) ? set.delete(i) : set.add(i); s.strengthDow = [...set].sort(); s.strengthDays = s.strengthDow.length; save(); rerender(); }));
   $('#obClub')?.addEventListener('click', () => { s.club = { ...(s.club || { name: '', days: {} }), on: !s.club?.on }; if (!s.club.on) s.club.days = {}; save(); rerender(); });
   root.querySelectorAll('[data-obcd]').forEach((el) => el.addEventListener('change', () => { const i = el.dataset.obcd; s.club.days ||= {}; s.club.days[i] = el.value === 'none' ? { type: 'none' } : el.value === 'hills' ? { type: 'hills', min: 45 } : { type: 'easy', km: 6 }; save(); }));
-  root.querySelectorAll('[data-obsex]').forEach((b) => b.addEventListener('click', () => { grab(); s.sex = b.dataset.obsex; save(); rerender(); }));
+  if (step === 'you') bindProfile(root, s, save, rerender, grab);
   root.querySelectorAll('[data-obfast]').forEach((b) => b.addEventListener('click', () => { grab(); s.fasted = b.dataset.obfast === 'fasted'; save(); rerender(); }));
   if (step === 'kit') bindEquip(root, s, save, rerender);
   root.querySelector('[data-ob="back"]')?.addEventListener('click', () => { grab(); st.step = Math.max(0, st.step - 1); rerender(); });

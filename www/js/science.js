@@ -133,6 +133,17 @@ export const SCIENCE = {
       app: 'The run debrief uses your Garmin splits to show drift, pacing, hills and cadence. It compares the run with a similar run from a few weeks before. It gives you one thing to do better next time.',
       src: ['Wingo JE et al. Cardiovascular drift is related to reduced maximal oxygen uptake during heat stress. Med Sci Sports Exerc 2005.'],
     },
+    {
+      t: 'Periods, perimenopause and training',
+      ev: 'good',
+      p: [
+        'Some apps plan hard sessions around the menstrual cycle. The research does not support this. A 2020 review combined 78 studies. On average, performance was only very slightly lower in the first days of a period. The difference between women was much bigger than the difference between phases. The authors said general rules cannot be made.',
+        'In perimenopause, cycles become irregular. A plan based on cycle phase would be based on dates you cannot predict.',
+        'Strength training is a different story. Bone loss speeds up when oestrogen falls. In the LIFTMOR trial, women after menopause with low bone mass did heavy lifting and impact training twice a week for 8 months. Their bone density at the spine and hip improved. The control group lost bone.',
+      ],
+      app: 'Women who choose to can log symptoms in the morning check-in. On a rough morning before a hard session, the coach offers an easy run instead. You decide. In perimenopause and after menopause, the strength sessions explain the bone benefit, and the sleep warning comes one night sooner. Heavy periods logged on 3 or more days in 2 months bring a prompt to ask your GP about an iron test.',
+      src: ['McNulty KL et al. The effects of menstrual cycle phase on exercise performance in eumenorrheic women. Sports Med 2020;50:1813–1827.', 'Watson SL et al. High-intensity resistance and impact training improves bone mineral density and physical function in postmenopausal women with osteopenia and osteoporosis: the LIFTMOR randomized controlled trial. J Bone Miner Res 2018;33:211–220.'],
+    },
   ],
   limits: [
     'This app is not a doctor or a physiotherapist. It cannot examine you.',
