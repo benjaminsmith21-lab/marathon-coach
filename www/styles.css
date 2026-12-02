@@ -650,3 +650,7 @@ details.adjust.watch { margin-top: 10px; border-top: 0; padding-top: 0; }
 .wd-ticks i.w::before { height: 36px; background: var(--muted); }
 .wd-ticks i span { position: absolute; top: 44px; left: 50%; transform: translateX(-50%); font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .wd-needle { position: absolute; left: 50%; top: -4px; width: 4px; margin-left: -2px; height: 44px; border-radius: 2px; background: var(--act); box-shadow: 0 0 12px rgba(255,107,44,.55); pointer-events: none; }
+/* Count-in: warm colour + pulse each second so it reads as "not started yet" */
+.wo-timer.pre .wo-tbig { color: var(--act); animation: wo-pulse .9s ease-out; }
+.wo-timer.pre .wo-tlab { color: var(--act); }
+@keyframes wo-pulse { 0% { transform: scale(1.15); opacity: 1; } 100% { transform: scale(1); opacity: .85; } }

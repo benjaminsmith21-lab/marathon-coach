@@ -16,7 +16,7 @@ import { LIB } from './exlib.js';
 import { PREHAB, mobilityFocus, isLegFree, strengthSession, expressSession, runWarmup, strengthWarmup, stepLoad, DB_LB, applyTime, WHY, dbLadder } from './strength.js';
 import { appReady, checkForUpdate } from './updater.js';
 import { pushToIntervals, thresholdPaceLabel } from './intervals.js';
-import { store, today, addDays, mondayOf, fmtDate, daysBetween, fmtDuration, parseHms, round1, esc, DAY_NAMES, dayIndex } from './util.js';
+import { store, today, addDays, mondayOf, fmtDate, daysBetween, fmtDuration, parseHms, round1, esc, DAY_NAMES, dayIndex, tap } from './util.js';
 import { generatePlan, marathonFromVo2, paces, paceLabel, raceProfile, marathonEquivalent } from './plan.js';
 import { buildDebrief } from './debrief.js';
 import { scienceHtml } from './science.js';
@@ -1004,7 +1004,7 @@ function weightSheet() {
     sc.addEventListener('scroll', () => {
       val = Math.round((lo + Math.round(sc.scrollLeft / STEP) / 10) * 10) / 10;
       val = Math.min(hi, Math.max(lo, val));
-      if (val !== last) { last = val; show(); try { navigator.vibrate?.(4); } catch {} }
+      if (val !== last) { last = val; show(); tap(); }
     }, { passive: true });
     document.querySelectorAll('.wd-nudge').forEach((b) => b.addEventListener('click', () => {
       val = Math.min(hi, Math.max(lo, Math.round((val + +b.dataset.n / 10) * 10) / 10)); sc.scrollTo({ left: toX(val), behavior: 'smooth' });

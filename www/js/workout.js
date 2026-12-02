@@ -1,6 +1,6 @@
 // Full-screen strength workout mode: one block (warm-up, or a superset pair) at a time,
 // set checkboxes, auto rest timer, inline weight changes, summary at the end.
-import { esc } from './util.js';
+import { esc, tap, buzz, keepAwake } from './util.js';
 import { icon } from './icons.js';
 import { applyTime, stepTime } from './strength.js';
 
@@ -26,7 +26,6 @@ function beep(freq = 880, ms = 160) {
     o.start(); o.stop(actx.currentTime + ms / 1000);
   } catch {}
 }
-function buzz(p) { try { navigator.vibrate?.(p); } catch {} }
 
 const setCount = (sets) => { const m = String(sets).match(/^(\d+)\s*×/); return m ? Math.min(8, +m[1]) : 1; };
 
@@ -61,7 +60,7 @@ function startRest(sec) {
     }
     if (left <= 0) {
       clearInterval(timer.iv); timer = null;
-      try { navigator.vibrate?.([200, 100, 200]); } catch {}
+      buzz([200, 100, 200]);
       if (el) { el.querySelector('b').textContent = 'Go'; setTimeout(() => el.classList.add('hidden'), 1500); }
     }
   };
@@ -106,7 +105,7 @@ function render() {
     if (spec) {
       const nextK = Array.from({ length: e.n }, (_, k) => k).find((k) => !ticks[k]);
       if (work && work.key === e.key) {
-        tctl = `<div class="wo-timer"><div class="wo-tbig">${fmt(work.left)}</div><div class="wo-tlab">${work.sides > 1 ? `Side ${work.side} of 2` : 'Go'}${e.n > 1 ? ` · set ${work.k + 1}` : ''}</div>
+        tctl = `<div class="wo-timer ${work.pre > 0 ? 'pre' : ''}"><div class="wo-tbig">${work.pre > 0 ? Math.ceil(work.pre) : fmt(work.left)}</div><div class="wo-tlab">${work.pre > 0 ? (work.side > 1 ? 'Switch sides' : 'Get ready') : work.sides > 1 ? `Side ${work.side} of 2` : 'Go'}${e.n > 1 ? ` · set ${work.k + 1}` : ''}</div>
           <div class="wo-tbtns"><button class="pb" data-wo="wpause">${work.running ? 'Pause' : 'Resume'}</button><button class="pb" data-wo="wstop">Stop</button></div></div>`;
       } else if (nextK != null) {
         tctl = `<div class="wo-trow"><div class="wo-load wo-time"><button class="icon" data-wo="tm" data-dir="-1" data-id="${e.id}" data-cur="${spec.secs}" aria-label="Less time">${icon('minus', 18)}</button><b>${fmt(spec.secs)}</b><button class="icon" data-wo="tm" data-dir="1" data-id="${e.id}" data-cur="${spec.secs}" aria-label="More time">${icon('plus', 18)}</button></div><button class="btn ghost wo-tstart" data-wo="wstart" data-key="${e.key}" data-k="${nextK}" data-secs="${spec.secs}" data-sides="${spec.sides}">${icon('timer', 16)} Start${e.n > 1 ? ` set ${nextK + 1}` : ''}${spec.sides > 1 ? ' · each side' : ''}</button></div>`;
@@ -158,21 +157,31 @@ function finishSet(key, k) {
 }
 function workTick() {
   if (!work || !work.running) return;
-  const now = Date.now(); work.left = Math.max(0, work.left - (now - work.last) / 1000); work.last = now;
+  const now = Date.now(), dt = (now - work.last) / 1000; work.last = now;
+  // 3-second count-in before the clock starts (and before the second side), so every second counts
+  if (work.pre > 0) {
+    work.pre = Math.max(0, work.pre - dt);
+    const n = Math.ceil(work.pre);
+    const el = document.querySelector('.wo-tbig'); if (el) el.textContent = n || 'Go';
+    if (n > 0 && n !== work.beeped) { work.beeped = n; beep(520, 110); tap('MEDIUM'); if (el) { el.style.animation = 'none'; void el.offsetWidth; el.style.animation = ''; } }
+    if (work.pre <= 0) { work.beeped = null; beep(880, 220); buzz(180); render(); }
+    return;
+  }
+  work.left = Math.max(0, work.left - dt);
   const el = document.querySelector('.wo-tbig'); if (el) el.textContent = fmt(work.left);
   const sec = Math.ceil(work.left);
-  if (sec <= 3 && sec > 0 && sec !== work.beeped) { work.beeped = sec; beep(660, 90); }
+  if (sec <= 3 && sec > 0 && sec !== work.beeped) { work.beeped = sec; beep(660, 90); tap(); }
   if (work.left <= 0) {
-    if (work.side < work.sides) { work.side++; work.left = work.total; work.beeped = null; beep(990, 250); buzz([150, 80, 150]); render(); return; }
+    if (work.side < work.sides) { work.side++; work.left = work.total; work.pre = 3; work.beeped = null; beep(990, 250); buzz([150, 80, 150]); render(); return; }
     clearInterval(work.iv); const { key, k } = work; work = null; beep(1100, 400); buzz([300, 100, 300]);
     finishSet(key, k); render();
   }
 }
 function startWork(key, k, secs, sides) {
   clearInterval(work?.iv); clearInterval(timer?.iv); timer = null;
-  work = { key, k, total: secs, left: secs, side: 1, sides, running: true, last: Date.now(), beeped: null };
-  beep(880, 120);
-  work.iv = setInterval(workTick, 200);
+  work = { key, k, total: secs, left: secs, side: 1, sides, running: true, last: Date.now(), beeped: null, pre: 3 };
+  keepAwake(true);
+  work.iv = setInterval(workTick, 100); workTick();
 }
 
 function onClick(ev) {
@@ -237,11 +246,13 @@ export function openWorkout(c) {
   }
   root.classList.remove('hidden');
   document.body.classList.add('wo-open');
+  keepAwake(true);
   render();
 }
 function close() {
   clearInterval(timer?.iv); timer = null; clearInterval(work?.iv); work = null;
   document.getElementById('wo')?.classList.add('hidden');
   document.body.classList.remove('wo-open');
+  keepAwake(false);
   ctx?.onClose?.();
 }

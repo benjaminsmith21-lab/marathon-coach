@@ -59,3 +59,21 @@ export const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { console.warn('store', e); } },
   del(k) { try { localStorage.removeItem(k); } catch {} },
 };
+
+// Haptics: native plugin on the phone (needs app build 5+), browser vibrate as a fallback
+const HP = () => window.Capacitor?.Plugins?.Haptics;
+export function tap(style = 'LIGHT') { try { const h = HP(); if (h) h.impact({ style }); else navigator.vibrate?.(style === 'LIGHT' ? 5 : 15); } catch {} }
+export function buzz(pattern) {
+  try {
+    const h = HP(); if (!h) return navigator.vibrate?.(pattern);
+    const ps = Array.isArray(pattern) ? pattern : [pattern]; let t = 0;
+    ps.forEach((ms, i) => { if (i % 2 === 0) setTimeout(() => h.vibrate({ duration: ms }), t); t += ms; });
+  } catch {}
+}
+// Keep the screen on during timed work (Screen Wake Lock API, supported by the Android WebView)
+let wl = null, wantWake = false;
+export async function keepAwake(on) {
+  wantWake = on;
+  try { if (on && !wl && navigator.wakeLock) { wl = await navigator.wakeLock.request('screen'); wl.addEventListener('release', () => { wl = null; }); } else if (!on && wl) { await wl.release(); wl = null; } } catch {}
+}
+document.addEventListener('visibilitychange', () => { if (wantWake && document.visibilityState === 'visible') keepAwake(true); });
