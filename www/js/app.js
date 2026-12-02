@@ -976,15 +976,40 @@ function sheet(html, after) {
 function closeSheet() { $('#sheet').classList.add('hidden'); render(); }
 function weightSheet() {
   const t = today(); const st = weightStats();
+  const prevKey = Object.keys(S.weights).filter((k) => k < t).sort().pop();
+  const prev = prevKey ? S.weights[prevKey] : null;
+  const init = S.weights[t] ?? prev ?? 80;
+  const lo = Math.max(30, Math.floor(init) - 20), hi = Math.min(250, Math.ceil(init) + 20), STEP = 12; // px per 0.1 kg
+  let ticks = '';
+  for (let i = 0, n = Math.round((hi - lo) * 10); i <= n; i++) {
+    const v = lo + i / 10, whole = i % 10 === 0, half = i % 5 === 0;
+    ticks += `<i class="${whole ? 'w' : half ? 'h' : ''}">${whole ? `<span>${Math.round(v)}</span>` : ''}</i>`;
+  }
+  const prevLbl = prevKey ? (addDays(t, -1) === prevKey ? 'yesterday' : new Date(prevKey + 'T00:00').toLocaleDateString('en-AU', { weekday: 'short' })) : '';
   sheet(`<div class="sh-h">Morning weigh-in</div><div class="muted small">After the toilet, before food or drink. The 7-day average is what counts.</div>
-    <div class="row" style="margin-top:12px"><input id="wIn" inputmode="decimal" placeholder="kg" value="${S.weights[t] ?? ''}" style="flex:1;font-size:22px;font-weight:800"><button class="btn" id="wSave" style="width:auto;margin:0">Save</button></div>
-    ${st.a7 != null ? `<div class="muted small" style="margin-top:10px">7-day avg ${st.a7.toFixed(1)} kg${st.delta != null ? ` · ${st.delta > 0 ? '+' : ''}${st.delta.toFixed(1)} vs last week` : ''} · ${st.streak}-day streak</div>` : ''}`, () => {
-    $('#wIn').focus();
-    $('#wSave').addEventListener('click', () => {
-      const v = parseFloat(String($('#wIn').value).replace(',', '.'));
-      if (!(v > 30 && v < 250)) return toast('Enter your weight in kg, e.g. 102.3');
-      S.weights[t] = Math.round(v * 10) / 10; save(); closeSheet();
-    });
+    <div class="wd">
+      <div class="wd-read"><button class="wd-nudge" data-n="-1" aria-label="Down 0.1 kg">−</button><div><b id="wdV">${init.toFixed(1)}</b><span>kg</span></div><button class="wd-nudge" data-n="1" aria-label="Up 0.1 kg">+</button></div>
+      <div class="wd-diff small muted" id="wdD">&nbsp;</div>
+      <div class="wd-tape"><div class="wd-scroll" id="wdS"><div class="wd-ticks" style="--s:${STEP}px">${ticks}</div></div><div class="wd-needle"></div></div>
+    </div>
+    <button class="btn" id="wSave">${S.weights[t] != null ? 'Update' : 'Save'}</button>
+    ${st.a7 != null ? `<div class="muted small" style="margin-top:10px;text-align:center">7-day avg ${st.a7.toFixed(1)} kg${st.delta != null ? ` · ${st.delta > 0 ? '+' : ''}${st.delta.toFixed(1)} vs last week` : ''} · ${st.streak}-day streak</div>` : ''}`, () => {
+    const sc = $('#wdS'); let val = init, last = init;
+    const show = () => {
+      $('#wdV').textContent = val.toFixed(1);
+      if (prev != null) { const d = Math.round((val - prev) * 10) / 10; $('#wdD').textContent = d === 0 ? `Same as ${prevLbl}` : `${d > 0 ? '+' : '−'}${Math.abs(d).toFixed(1)} vs ${prevLbl}`; }
+    };
+    const toX = (v) => Math.round((v - lo) * 10) * STEP;
+    sc.scrollLeft = toX(init); show();
+    sc.addEventListener('scroll', () => {
+      val = Math.round((lo + Math.round(sc.scrollLeft / STEP) / 10) * 10) / 10;
+      val = Math.min(hi, Math.max(lo, val));
+      if (val !== last) { last = val; show(); try { navigator.vibrate?.(4); } catch {} }
+    }, { passive: true });
+    document.querySelectorAll('.wd-nudge').forEach((b) => b.addEventListener('click', () => {
+      val = Math.min(hi, Math.max(lo, Math.round((val + +b.dataset.n / 10) * 10) / 10)); sc.scrollTo({ left: toX(val), behavior: 'smooth' });
+    }));
+    $('#wSave').addEventListener('click', () => { S.weights[t] = val; save(); closeSheet(); });
   });
 }
 function bodySheet() {
@@ -1917,7 +1942,7 @@ $('#sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') { $(
   const wrap = $('#sheet'), card = $('#sheet-card'); let y0 = null, t0 = 0, dy = 0, dragging = false, fromGrab = false;
   const reset = () => { card.style.transition = 'transform .2s ease-out'; card.style.transform = ''; wrap.style.background = ''; };
   card.addEventListener('touchstart', (e) => {
-    if (e.touches.length !== 1) return;
+    if (e.touches.length !== 1 || e.target.closest?.('.wd-tape')) { y0 = null; return; }
     const r = card.getBoundingClientRect(); fromGrab = e.touches[0].clientY - r.top < 44;
     if (card.scrollTop > 0 && !fromGrab) { y0 = null; return; }
     y0 = e.touches[0].clientY; t0 = Date.now(); dy = 0; dragging = false; card.style.transition = 'none';
