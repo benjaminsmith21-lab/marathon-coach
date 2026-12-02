@@ -821,18 +821,34 @@ function runCoach(d, date) {
     }
     if (['easy', 'long'].includes(mine)) {
       const lo = mine === 'long' ? P.long[0] : P.easy[0];
-      if (pace < lo - 10) bits.push(`pace ${fmtPaceStr(pace)}/km, faster than it needed to be`);
+      // Heart rate is the brief. Faster at the right heart rate is fitness, not a mistake: only flag pace when there's no HR.
+      if (pace < lo - 10 && !last.hr) bits.push(`pace ${fmtPaceStr(pace)}/km, faster than it needed to be`);
+      else if (pace < lo - 10 && last.hr <= cap + 2) bits.push(`and ${fmtPaceStr(pace)}/km at that heart rate, a good sign your fitness is building`);
     }
     const tgt = cadenceTarget(last.date);
     if (last.cad && last.cad < tgt - 3) bits.push(`cadence ${last.cad} against a target of ${tgt}`);
-    lines.push(`<b>Last ${label}</b> (${esc(when)}, ${last.km} km): ${bits.length ? esc(bits.join('; ')) + '.' : 'solid.'}`);
+    lines.push(`<b>Last ${label}</b> (${esc(when)}, ${last.km} km): ${bits.length ? esc(bits.join('; ').replace('; and ', ', and ')) + '.' : 'solid.'}`);
     // What to do differently
     if (last.hr && last.hr > cap + 2 && ['easy', 'long'].includes(mine)) lines.push(`<b>Today:</b> start a full 20–30 s/km slower than feels right and walk any steep hill. The first 5 km decide your heart rate for the rest.`);
     else if (last.cad && last.cad < tgt - 3) lines.push(`<b>Today:</b> quicker, shorter steps, especially in the second half when you tire and start to overstride. Aim for ${cadenceTarget(date)}.`);
     else if (last.hr && last.hr <= cap) lines.push(`<b>Today:</b> repeat that. Boring and disciplined is exactly how races are built.`);
-    // Repeat offences across the last few
-    const hot = same.slice(0, 4).filter((a) => a.hr && a.hr > cap + 2).length;
-    if (['easy', 'long'].includes(mine) && hot >= 2) lines.push(`That's ${hot} of your last ${Math.min(4, same.length)} ${label}s over the cap. This is the habit I keep calling out.`);
+    // Trend, not a tally: read the runs newest first. A run of good ones after bad ones is progress and gets said as progress.
+    if (['easy', 'long'].includes(mine)) {
+      const withHr = same.filter((a) => a.hr).slice(0, 6);
+      const isHot = (a) => a.hr > cap + 2;
+      let streak = 0; while (streak < withHr.length && !isHot(withHr[streak])) streak++;
+      const before = withHr.slice(streak, streak + 4); const hotBefore = before.filter(isHot).length;
+      const plural = (n) => `${n} ${label}${n > 1 ? 's' : ''}`;
+      if (streak >= 1 && hotBefore >= 2) {
+        head = streak >= 2 ? 'Easy is sticking. Keep it there.' : 'That\'s the fix. Do it again.';
+        lines.push(`<b>Progress:</b> your last ${streak > 1 ? plural(streak) : label} ${streak > 1 ? 'were' : 'was'} under the cap, after ${hotBefore === before.length ? `all ${before.length}` : `${hotBefore} of the ${before.length}`} before ${streak > 1 ? 'them' : 'it'} went over. That's the habit changing. ${streak >= 2 ? 'Keep stacking them.' : 'One more makes it a pattern.'}`);
+      } else if (streak >= 3) {
+        lines.push(`${streak} ${label}s in a row under the cap. This is what builds the engine for race day.`);
+      } else if (streak === 0) {
+        const hot = withHr.slice(0, 4).filter(isHot).length;
+        if (hot >= 2) lines.push(`That's ${hot} of your last ${Math.min(4, withHr.length)} ${label}s over the cap. Slowing down early is the whole fix.`);
+      }
+    }
   } else if (mine === 'long') {
     lines.push('No recent long run to compare against. Treat this one as the baseline.');
   }
