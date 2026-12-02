@@ -83,10 +83,10 @@ function render() {
   st.block = Math.min(st.block || 0, B.length); // B.length = summary screen
   const root = document.getElementById('wo');
   const s = stats();
-  const mins = Math.round((Date.now() - st.start) / 60000);
   const top = `<div class="wo-top"><button class="icon" data-wo="close" aria-label="Close">${icon('x', 20)}</button>
-    <div class="wo-prog"><i style="width:${(Math.min(st.block, B.length) / B.length) * 100}%"></i></div>
-    <span class="small muted">${s.done}/${s.total} sets · ${mins} min</span></div>
+    <div class="wo-segs">${B.map((b, i) => { const n = b.items.reduce((a, e) => a + e.n, 0); const d = b.items.reduce((a, e) => a + (st.ticks[e.key] || []).slice(0, e.n).filter(Boolean).length, 0);
+      const f = n ? d / n : 0; return `<button class="wo-seg ${i === st.block ? 'cur' : ''} ${b.warm ? 'warm' : ''}" data-wo="jump" data-b="${i}" aria-label="Block ${i + 1}"><i style="width:${Math.round(f * 100)}%"></i></button>`; }).join('')}</div>
+    <span class="wo-togo">${(() => { const left = B.filter((b) => !b.warm && !b.items.every((e) => (st.ticks[e.key] || []).slice(0, e.n).filter(Boolean).length >= e.n)).length; return left === 0 ? 'All done' : left === 1 ? 'Last one' : `${left} to go`; })()}</span></div>
     <div id="woRest" class="wo-rest ${timer ? '' : 'hidden'}"><span>Rest</span><b>0:00</b><div class="wo-bar"><i></i></div><button class="pb" data-wo="skiprest">Skip</button></div>`;
 
   if (st.block >= B.length) {
@@ -94,7 +94,7 @@ function render() {
     root.innerHTML = `${top}<div class="wo-body wo-done">
       <div class="wo-burst">${icon('trophy', 64)}</div>
       <div class="wo-h">Session done</div>
-      <div class="wo-sum"><div><b>${s.done}</b><span>of ${s.total} sets</span></div><div><b>${mins}</b><span>minutes</span></div><div><b>${changed}</b><span>weights changed</span></div></div>
+      <div class="wo-sum"><div><b>${s.done}</b><span>of ${s.total} sets</span></div><div><b>${B.length - (ctx.warmup ? 1 : 0)}</b><span>blocks</span></div><div><b>${changed}</b><span>weights changed</span></div></div>
       ${s.done < s.total * 0.6 ? '<p class="muted">Shorter session than planned. That still counts; consistency beats perfection.</p>' : '<p class="muted">Logged as done. That counts towards today\'s ring.</p>'}
       ${(() => { const pb = ctx.previewPBs ? ctx.previewPBs(ctx.session, st.ticks) : []; return pb.length ? `<div class="wo-pb">${icon('trophy', 18)}<div><b>New best${pb.length > 1 ? 's' : ''}</b><span>${pb.map((p) => `${esc(p.name)}: ${esc(p.entry.load)}`).join('<br>')}</span></div></div>` : ''; })()}
       ${ctx.refuel ? `<div class="wo-refuel">${icon('utensils', 18)}<div><b>Refuel</b><span>${esc(ctx.refuel)}</span></div></div>` : ''}
@@ -206,6 +206,7 @@ function onClick(ev) {
   if (a === 'wpause' && work) { work.running = !work.running; work.last = Date.now(); render(); return; }
   if (a === 'wstop' && work) { clearInterval(work.iv); work = null; render(); return; }
   if (a === 'skiprest') { clearInterval(timer?.iv); timer = null; document.getElementById('woRest')?.classList.add('hidden'); return; }
+  if (a === 'jump') { st.block = +b.dataset.b; clearInterval(work?.iv); work = null; ctx.save(); render(); window.scrollTo?.(0, 0); return; }
   if (a === 'prev') { st.block = Math.max(0, st.block - 1); }
   if (a === 'next') { st.block = Math.min(B.length, st.block + 1); clearInterval(work?.iv); work = null; }
   if (a === 'prev') { clearInterval(work?.iv); work = null; }
