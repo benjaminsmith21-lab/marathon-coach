@@ -105,6 +105,7 @@ function settingsForPlan() {
   const s = S.settings;
   return { clubHills: S.settings.club?.hillAccess ?? !!S.settings.owner, oneSession: S.settings.oneSession ?? true, minRest: S.settings.minRest ?? 1, raceGain: +S.settings.raceGain || 0, raceKm: raceKm(), raceName: raceName(), hrEasy: hrCaps().easy, hrLong: hrCaps().long, raceDate: s.raceDate, goalSec: goalSeconds(), runDays: +s.runDays, strengthDays: (s.strengthDow || []).length || +s.strengthDays || 0, strengthDow: s.strengthDow, longDay: +s.longDay, kb: String(s.kb).split(/[,\s]+/).map(Number).filter(Boolean).sort((a, b) => a - b), club: s.club, bRaces: (s.bRaces || []).filter((r) => r.date && r.km && r.date < s.raceDate) };
 }
+if (/pliability/i.test(S.settings.mobName || '')) S.settings.mobName = 'Mobility'; // generic name, not a brand
 const mobName = () => S.settings.mobName || 'Mobility';
 const fuelStyle = () => S.settings.fuelStyle || (S.settings.owner ? 'diy' : 'gels');
 const gelG = () => +S.settings.gelCarbs || 25;
@@ -1230,7 +1231,7 @@ function renderToday() {
   html += bodyAlertsHtml();
   html += coachHtml();
   // This week
-  // Pliability
+  // Mobility
   if (!S.mobility[t]) {
   const pStreak = streak((x) => S.mobility[x]);
   html += `<div class="line-item"><div><b>${esc(mobName())}</b>${unfilteredOn() && !S.mobility[t] ? `<div class="pli-uf">${esc(pliLine(t))}</div>` : ''}<div class="small muted">Focus on ${esc(mobilityFocus(d))}${pStreak ? ` · ${icon('flame', 13, 'flame')} ${pStreak} days` : ''}</div></div><button class="btn ${S.mobility[t] ? 'done' : 'ghost'}" id="mobDone">${S.mobility[t] ? icon('check', 16) + ' Done' : 'Mark done'}</button></div>`;
