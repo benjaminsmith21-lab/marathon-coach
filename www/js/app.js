@@ -145,19 +145,19 @@ function trainStatusLine() {
   for (let i = 0; i < 120; i++) { const v = hist[addDays(today(), -i)]; if (v === undefined) continue; if (v !== k) break; streak = i; }
   const wks = Math.floor(streak / 7);
   const vh = (S.recovery?.vo2hist || []).filter((x) => daysBetween(x.date, today()) <= 35); const v0 = vh[0]?.v, v1 = vh[vh.length - 1]?.v;
-  const vo2 = v0 && v1 && vh.length > 3 ? ` VO2 max ${v0} → ${v1} over the last month.` : '';
+  const vo2 = v0 && v1 && vh.length > 3 ? ` VO2 max ${v0} → ${v1} this month.` : '';
   const wk = S.plan?.weeks.find((w) => w.mon <= today() && addDays(w.mon, 6) >= today()); const phase = wk?.phase || ''; const cut = !!wk?.cutback;
   const unlogged = Object.keys(S.sDone).some((d) => S.sDone[d] && daysBetween(d, today()) <= 7 && daysBetween(d, today()) >= 0) && !S.activities.some((a) => /strength|training/i.test(a.type || '') && daysBetween(a.date, today()) <= 7);
   const bal = String(ts.balance || '').toUpperCase();
-  const focus = /AEROBIC_HIGH.*SHORT|HIGH_AEROBIC.*SHORT/.test(bal) ? (phase === 'Base' || !phase ? ' Its load focus wants more moderate-to-hard running. In base, your hill session is the only source of that, by design. Build adds tempo and threshold runs.' : ' Its load focus wants more moderate-to-hard running: make the tempo and hill sessions count.')
-    : /ANAEROBIC.*SHORT/.test(bal) ? ' Its load focus wants more short, very hard efforts. Strides and hill sprints cover that, and a marathon doesn’t need much of it.'
-      : /AEROBIC_LOW.*SHORT|LOW_AEROBIC.*SHORT/.test(bal) ? ' Its load focus wants more easy volume. That’s the easy runs and the long run.' : '';
+  const focus = /AEROBIC_HIGH.*SHORT|HIGH_AEROBIC.*SHORT/.test(bal) ? (phase === 'Base' || !phase ? ' It wants more moderate-to-hard running: your hill session covers that until Build adds tempo runs.' : ' It wants more moderate-to-hard running: make the tempo and hill sessions count.')
+    : /ANAEROBIC.*SHORT/.test(bal) ? ' It wants more very hard efforts. A marathon needs little of that; strides cover it.'
+      : /AEROBIC_LOW.*SHORT|LOW_AEROBIC.*SHORT/.test(bal) ? ' It wants more easy volume: that’s the easy runs and the long run.' : '';
   const note = unlogged ? ' It also can’t see strength you don’t record on the watch.' : '';
   const dur = wks >= 1 ? ` for ${wks} week${wks > 1 ? 's' : ''}` : '';
   const L = {
     MAINTAINING: phase === 'Build' || phase === 'Peak'
       ? (wks >= 4 ? `Garmin has said Maintaining${dur}, well into ${phase}.${vo2} That’s a real signal: check that easy runs are easy and the hard sessions are actually happening.${focus}` : (ts.acwr || 0) > 1.05 ? `Garmin says Maintaining${dur}. Your load is rising, and fitness usually follows 3 to 6 weeks after load.${vo2}${focus}` : `Garmin says Maintaining${dur}: load has been flat lately.${vo2} The coming weeks in the plan add to it.${focus}`)
-      : `Garmin says Maintaining${dur}. That fits base weeks: easy runs and slow km growth keep load steady on purpose.${vo2}${focus}${note}`,
+      : `Garmin says Maintaining${dur}. Expected in base: load stays steady on purpose.${vo2}${focus || note}`,
     PRODUCTIVE: `Garmin says Productive: load and fitness are both going up.${vo2} This is the plan working.`,
     UNPRODUCTIVE: `Garmin says Unproductive${dur}: load is up but fitness isn’t following.${vo2} Usual causes are short sleep, stress, or easy runs creeping too hard. Protect the easy days this week.`,
     RECOVERY: cut ? 'Garmin says Recovery. Lighter load this week, which is what a cutback week is for.' : `Garmin says Recovery${dur}: your load has dropped. Fine for a few days, not for weeks.`,
