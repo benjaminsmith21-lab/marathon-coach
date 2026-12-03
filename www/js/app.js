@@ -132,21 +132,36 @@ function bdayLine() {
   const what = d?.kind === 'race' ? 'and you get to race on it' : d?.kind === 'rest' ? 'and the plan gives you the day off. Enjoy it' : d?.strength && !d.km ? 'and you\'re marking it by getting stronger' : d?.km ? 'and you\'re marking it with a run' : '';
   return `${age ? `${ORD(age)} today` : 'Your birthday today'}${what ? `, ${what}` : ''}.`;
 }
-// Garmin training status, read back in plain words: what it means for where you are in the plan. No spin.
+// Garmin training status, read back in plain words against where you are in the plan. No spin.
+// Shown when the status changes, then at most weekly (bad statuses every 3 days) so it never becomes wallpaper.
 function trainStatusLine() {
   const ts = S.recovery?.trainStatus; if (!ts?.phrase || daysBetween(ts.date, today()) > 1) return '';
-  const k = ts.phrase.split('_')[0].toUpperCase(); const wk = S.plan?.weeks.find((w) => w.mon <= today() && addDays(w.mon, 6) >= today());
-  const phase = wk?.phase || ''; const cut = !!wk?.cutback;
+  const k = ts.phrase.split('_')[0].toUpperCase(); if (!k || k === 'NO') return '';
+  const seen = store.get('tsShown', null); const bad = ['UNPRODUCTIVE', 'STRAINED', 'OVERREACHING', 'DETRAINING'].includes(k);
+  if (seen && seen.k === k && seen.date !== today() && daysBetween(seen.date, today()) < (bad ? 3 : 7)) return '';
+  if (!seen || seen.date !== today()) store.set('tsShown', { k, date: today() });
+  // How long it's been like this, and whether VO2 max agrees
+  const hist = store.get('tsHist', {}); let streak = 0;
+  for (let i = 0; i < 120; i++) { const v = hist[addDays(today(), -i)]; if (v === undefined) continue; if (v !== k) break; streak = i; }
+  const wks = Math.floor(streak / 7);
+  const vh = (S.recovery?.vo2hist || []).filter((x) => daysBetween(x.date, today()) <= 35); const v0 = vh[0]?.v, v1 = vh[vh.length - 1]?.v;
+  const vo2 = v0 && v1 && vh.length > 3 ? ` VO2 max ${v0} → ${v1} over the last month.` : '';
+  const wk = S.plan?.weeks.find((w) => w.mon <= today() && addDays(w.mon, 6) >= today()); const phase = wk?.phase || ''; const cut = !!wk?.cutback;
   const unlogged = Object.keys(S.sDone).some((d) => S.sDone[d] && daysBetween(d, today()) <= 7 && daysBetween(d, today()) >= 0) && !S.activities.some((a) => /strength|training/i.test(a.type || '') && daysBetween(a.date, today()) <= 7);
-  const note = unlogged ? ' Garmin only counts what the watch records, so your strength sessions aren’t in it.' : '';
+  const bal = String(ts.balance || '').toUpperCase();
+  const focus = /AEROBIC_HIGH.*SHORT|HIGH_AEROBIC.*SHORT/.test(bal) ? (phase === 'Base' || !phase ? ' Its load focus wants more moderate-to-hard running. In base, your hill session is the only source of that, by design. Build adds tempo and threshold runs.' : ' Its load focus wants more moderate-to-hard running: make the tempo and hill sessions count.')
+    : /ANAEROBIC.*SHORT/.test(bal) ? ' Its load focus wants more short, very hard efforts. Strides and hill sprints cover that, and a marathon doesn’t need much of it.'
+      : /AEROBIC_LOW.*SHORT|LOW_AEROBIC.*SHORT/.test(bal) ? ' Its load focus wants more easy volume. That’s the easy runs and the long run.' : '';
+  const note = unlogged ? ' It also can’t see strength you don’t record on the watch.' : '';
+  const dur = wks >= 1 ? ` for ${wks} week${wks > 1 ? 's' : ''}` : '';
   const L = {
-    MAINTAINING: phase === 'Base' || !phase ? `Garmin says Maintaining. Expected in base weeks: easy runs and slow km growth keep load steady by design. It should move once Build adds load.${note}`
-      : (ts.acwr || 0) > 1.05 ? `Garmin says Maintaining. Your load is rising, but fitness shows up 3 to 6 weeks after load does. Worth watching, not worrying about yet.${note}`
-        : `Garmin says Maintaining: load has been flat lately. The coming weeks in the plan add to it.${note}`,
-    PRODUCTIVE: 'Garmin says Productive: load and fitness are both going up. This is the plan working.',
-    UNPRODUCTIVE: 'Garmin says Unproductive: load is up but fitness isn’t following. Usual causes are short sleep, stress, or easy runs creeping too hard. Protect the easy days this week.',
-    RECOVERY: cut ? 'Garmin says Recovery. Lighter load this week, which is what a cutback week is for.' : 'Garmin says Recovery: your load has dropped. Fine for a few days, not for weeks.',
-    DETRAINING: `Garmin says Detraining: your load has dropped enough to start losing fitness. Getting the planned runs in fixes it.${note}`,
+    MAINTAINING: phase === 'Build' || phase === 'Peak'
+      ? (wks >= 4 ? `Garmin has said Maintaining${dur}, well into ${phase}.${vo2} That’s a real signal: check that easy runs are easy and the hard sessions are actually happening.${focus}` : (ts.acwr || 0) > 1.05 ? `Garmin says Maintaining${dur}. Your load is rising, and fitness usually follows 3 to 6 weeks after load.${vo2}${focus}` : `Garmin says Maintaining${dur}: load has been flat lately.${vo2} The coming weeks in the plan add to it.${focus}`)
+      : `Garmin says Maintaining${dur}. That fits base weeks: easy runs and slow km growth keep load steady on purpose.${vo2}${focus}${note}`,
+    PRODUCTIVE: `Garmin says Productive: load and fitness are both going up.${vo2} This is the plan working.`,
+    UNPRODUCTIVE: `Garmin says Unproductive${dur}: load is up but fitness isn’t following.${vo2} Usual causes are short sleep, stress, or easy runs creeping too hard. Protect the easy days this week.`,
+    RECOVERY: cut ? 'Garmin says Recovery. Lighter load this week, which is what a cutback week is for.' : `Garmin says Recovery${dur}: your load has dropped. Fine for a few days, not for weeks.`,
+    DETRAINING: `Garmin says Detraining${dur}: load has dropped enough to start losing fitness.${vo2} Getting the planned runs in fixes it.${note}`,
     PEAKING: 'Garmin says Peaking: fitness is high and fatigue is dropping. That’s what a taper is for.',
     OVERREACHING: 'Garmin says Overreaching: your load is very high for you right now. Keep the next few days genuinely easy.',
     STRAINED: 'Garmin says Strained: training isn’t landing, often from fatigue, illness or poor sleep. An easy day or rest is the right call.',
@@ -696,7 +711,7 @@ function coachHtml() {
     const seen = store.get('vo2Seen', {}); if (!seen[m.key]) { seen[m.key] = today(); store.set('vo2Seen', seen); }
     if (daysBetween(seen[m.key], today()) <= 2) { if (m.big) { n.headline = m.head; n.lines.unshift(m.line); } else n.lines.splice(1, 0, m.line); n.lines = n.lines.slice(0, 4); }
   }
-  if (db && trainStatusLine()) n.lines.push(esc(trainStatusLine()));
+  { const tl = db ? trainStatusLine() : ''; if (tl) n.lines.push(esc(tl)); }
   if (isBirthday() && !db) { n.headline = bdayHead(); n.lines.unshift(esc(bdayLine())); n.lines = n.lines.slice(0, 3); n.bday = true; }
   else if (isBirthday() && db) n.lines.unshift(esc(`${bdayHead()} ${bdayLine()}`));
   if (n.lesson) { const seen = store.get('lessonSeen', {}); const day = store.get('lessonDay', {}); if (day[n.lesson.key] !== today()) { seen[n.lesson.key] = (seen[n.lesson.key] || 0) + 1; day[n.lesson.key] = today(); store.set('lessonSeen', seen); store.set('lessonDay', day); } }
@@ -1831,6 +1846,7 @@ async function doSync(src, log = () => {}, quiet = false) {
     const fresh = S.activities.filter((a) => a.type === 'run' && a.date >= addDays(today(), -1) && !before.has(`${a.date}|${a.km}|${a.type}`));
     if (res.recovery) {
       S.recovery = { ...(S.recovery || {}), ...res.recovery };
+      if (res.recovery?.trainStatus?.phrase) { const h = store.get('tsHist', {}); h[res.recovery.trainStatus.date] = res.recovery.trainStatus.phrase.split('_')[0].toUpperCase(); Object.keys(h).filter((d) => daysBetween(d, today()) > 120).forEach((d) => delete h[d]); store.set('tsHist', h); }
       (res.recovery?.sleep || []).forEach((n) => { if (n.date && (n.hours || n.score)) S.sleepNights[n.date] = { hours: n.hours, score: n.score }; });
       (res.recovery.vo2hist || []).forEach((x) => { S.vo2Hist[x.date] = x.v; });
       if (res.recovery.vo2max && !(res.recovery.vo2hist || []).length) S.vo2Hist[today()] = res.recovery.vo2max;
