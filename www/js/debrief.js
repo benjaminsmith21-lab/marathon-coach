@@ -189,9 +189,18 @@ export function buildDebrief(ctx) {
   const days = (d) => ctx.daysBetween(r.date, d);
   const nextB = (ctx.bRaces || []).filter((b) => b.date > r.date).sort((a, b) => a.date.localeCompare(b.date))[0];
   const ctxOpts = [];
-  if (ctx.raceDate && ctx.birthday && ctx.birthday.slice(5) === ctx.raceDate.slice(5)) {
-    const wk = Math.ceil(days(ctx.raceDate) / 7);
-    ctxOpts.push({ k: 'bday', short: kind === 'long' ? `${wk} weeks until you turn 40 running ${ctx.raceKm >= 40 ? '42.2 km' : ctx.raceName}. This is how you get there.` : `${wk} weeks to a 40th birthday most people won't have: a marathon finish.`, long: '' });
+  // Birthday: race on (or within a week of) it, the day itself, a milestone coming up, or one in the next fortnight
+  if (ctx.birthday) {
+    const ord = (n) => n + (['th', 'st', 'nd', 'rd'][(n % 100 - 20) % 10] || ['th', 'st', 'nd', 'rd'][n % 100] || 'th');
+    const ageOnD = (d) => { const b = ctx.birthday; let a = +d.slice(0, 4) - +b.slice(0, 4); if (d.slice(5) < b.slice(5)) a--; return a; };
+    const nextBday = (() => { let y = +r.date.slice(0, 4); let d = `${y}${ctx.birthday.slice(4)}`; if (d < r.date) d = `${y + 1}${ctx.birthday.slice(4)}`; return d; })();
+    const turning = ageOnD(nextBday) ; const toB = days(nextBday);
+    const race = ctx.raceKm >= 40 ? 'a marathon' : ctx.raceKm >= 20 ? 'a half marathon' : ctx.raceName || 'your race';
+    const raceNear = ctx.raceDate && Math.abs(ctx.daysBetween(nextBday, ctx.raceDate)) <= 7;
+    if (r.date.slice(5) === ctx.birthday.slice(5)) ctxOpts.push({ k: 'bday', short: `Happy birthday. ${ord(ageOnD(r.date))} birthday, ${r.km} km before the cake.`, long: '' });
+    else if (raceNear) { const wk = Math.ceil(days(ctx.raceDate) / 7); ctxOpts.push({ k: 'bday', short: kind === 'long' ? `${wk} weeks until you turn ${turning} running ${race}. This is how you get there.` : turning % 10 === 0 ? `${wk} weeks to a ${ord(turning)} birthday most people won't have: ${race} finish.` : `${wk} weeks to ${race} on your ${ord(turning)} birthday.`, long: '' }); }
+    else if (turning % 10 === 0 && toB <= 120) ctxOpts.push({ k: 'bday', short: `${Math.ceil(toB / 7)} weeks until you turn ${turning}. Runs like this one decide how fit you arrive.`, long: '' });
+    else if (toB <= 14) ctxOpts.push({ k: 'bday', short: `${toB} day${toB === 1 ? '' : 's'} until you turn ${turning}. Good way to head into it.`, long: '' });
   }
   if (nextB && days(nextB.date) <= 60) ctxOpts.push({ k: 'brace', short: kind === 'long' ? `${days(nextB.date)} days to ${nextB.name || 'your B race'}. About ${Math.max(1, Math.floor((days(nextB.date) - 10) / 7))} long runs left before you ease off.` : `${days(nextB.date)} days to ${nextB.name || 'your B race'}.`, long: '' });
   const dow = new Date(r.date + 'T12:00').getDay();

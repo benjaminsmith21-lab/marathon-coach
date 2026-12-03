@@ -30,6 +30,7 @@ export const STAGES = [['cycles', 'Regular periods'], ['peri', 'Perimenopause'],
 export function profileForm(s) {
   const m = new Set(s.motives || []);
   return `<label>First name</label><input id="pfName" value="${esc(s.name || '')}" placeholder="So the coach can use it now and then" autocomplete="given-name">
+    <label>Date of birth</label><input type="date" id="obDob" data-pk-title="Date of birth" data-ph="Choose your birthday" max="${new Date(Date.now() - 10 * 365.25 * 864e5).toISOString().slice(0, 10)}" value="${esc(s.birthday || '')}">
     <label>Sex</label><div class="seg3 seg2">${[['m', 'Male'], ['f', 'Female']].map(([v, l]) => `<button class="pb ${s.sex === v ? 'on' : ''}" data-obsex="${v}">${l}</button>`).join('')}</div>
     ${s.sex === 'f' ? `<label>Stage of life</label><div class="seg4 seg2x2">${STAGES.map(([v, l]) => `<button class="pb ${s.stage === v ? 'on' : ''}" data-stage="${v}">${l}</button>`).join('')}</div>
       ${['cycles', 'peri'].includes(s.stage) ? `<button class="ob-toggle ${s.symTrack !== false ? 'on' : ''}" id="obSym">${icon(s.symTrack !== false ? 'check' : 'plus', 16)} Log cycle symptoms in the morning check-in</button>` : ''}
@@ -39,10 +40,12 @@ export function profileForm(s) {
     <div class="eq-grid">${MOTIVES.map(([v, l]) => `<button class="eq-chip ${m.has(v) ? 'on' : ''}" data-motive="${v}">${icon(m.has(v) ? 'check' : 'plus', 16)} ${l}</button>`).join('')}</div>
     <div class="small muted" style="margin-top:6px">Changes how the coach explains each session, not the training itself.</div>`;
 }
+export function ageFrom(b0) { const b = new Date(b0 + 'T12:00'), n = new Date(); return n.getFullYear() - b.getFullYear() - ((n.getMonth() < b.getMonth() || (n.getMonth() === b.getMonth() && n.getDate() < b.getDate())) ? 1 : 0); }
 export function bindProfile(root, s, save, rerender, before = () => {}) {
   root.querySelectorAll('[data-obsex]').forEach((b) => b.addEventListener('click', () => { before(); s.sex = b.dataset.obsex; if (s.sex !== 'f') delete s.stage; save(); rerender(); }));
   root.querySelectorAll('[data-stage]').forEach((b) => b.addEventListener('click', () => { before(); s.stage = b.dataset.stage; save(); rerender(); }));
   root.querySelector('#pfName')?.addEventListener('change', (ev) => { s.name = ev.target.value.trim(); save(); });
+  root.querySelector('#obDob')?.addEventListener('change', (ev) => { s.birthday = ev.target.value; if (s.birthday) s.age = ageFrom(s.birthday); save(); });
   root.querySelector('#obLeak')?.addEventListener('click', () => { before(); s.leaks = !s.leaks; save(); rerender(); });
   root.querySelector('#obSym')?.addEventListener('click', () => { before(); s.symTrack = s.symTrack === false; save(); rerender(); });
   root.querySelectorAll('[data-motive]').forEach((b) => b.addEventListener('click', () => { before(); const m = new Set(s.motives || []); const v = b.dataset.motive; m.has(v) ? m.delete(v) : m.add(v); s.motives = [...m]; save(); rerender(); }));
@@ -79,9 +82,9 @@ export function openOnboarding(ctx) {
       <p>A running plan built around your race, your week and the kit you own, with strength sessions and a coach who tells you the truth. Setup takes about two minutes.</p></div>`;
   if (step === 'race') body = `<div class="ob-k">1 · Your race</div><h1>What are you training for?</h1>
       <button class="ob-toggle ${s.noRace ? 'on' : ''}" id="obNoRace">${icon(s.noRace ? 'check' : 'plus', 16)} No race yet</button>
-      ${s.noRace ? '<div class="small muted" style="margin-top:8px">You\'ll get a rolling base plan: easy runs, a long run that builds towards 90 minutes, strength, and an easier week every fourth week. Add a race whenever you\'re ready.</div>' : `<label>Race name</label><input id="obName" value="${esc(s.raceName || '')}" placeholder="e.g. Melbourne Half">
+      ${s.noRace ? '<div class="small muted" style="margin-top:8px">You\'ll get a rolling base plan: easy runs, a long run that builds towards 90 minutes, strength, and an easier week every fourth week. Add a race whenever you\'re ready.</div>' : `<label>Race name</label><input id="obName" value="${esc(s.raceName || '')}" placeholder="e.g. Melbourne Half"><button type="button" class="find-race" data-findrace="#obName">${icon('search', 14)} Look up the date and course</button>
       <label>Distance</label><div class="seg3">${[[42.195, 'Marathon'], [21.0975, 'Half'], [10, '10 km']].map(([k, l]) => `<button class="pb ${Math.abs(dist - k) < 0.5 ? 'on' : ''}" data-obkm="${k}">${l}</button>`).join('')}</div>
-      <label>Race date</label><input type="date" id="obDate" value="${esc(s.raceDate || '')}">
+      <label>Race date</label><input type="date" id="obDate" min="${new Date().toISOString().slice(0, 10)}" value="${esc(s.raceDate || '')}">
       <label>Goal time (${dist < 15 ? 'mm:ss' : 'h:mm'})</label><input id="obGoal" value="${esc(s.goal || '')}" placeholder="${dist < 15 ? '55:00' : dist < 30 ? '2:00' : '4:30'}">
       <div class="small muted" style="margin-top:6px">Not sure? Pick something realistic. You can change it any time.</div>`}`;
   if (step === 'week') {
@@ -98,11 +101,11 @@ export function openOnboarding(ctx) {
   if (step === 'kit') body = `<div class="ob-k">3 · Your kit</div><h1>What can you lift at home?</h1>${equipForm(s)}`;
   if (step === 'you') body = `<div class="ob-k">4 · You</div><h1>A few numbers.</h1>
       ${profileForm(s)}
-      <div class="grid2"><div><label>Age</label><input id="obAge" inputmode="numeric" value="${esc(s.age || '')}"></div><div><label>Max HR (if known)</label><input id="obMax" inputmode="numeric" value="${esc(s.maxHr || '')}" placeholder="optional"></div></div>
+      <div class="grid2"><div style="display:none"><input id="obAge" value="${esc(s.age || '')}"></div><div><label>Max HR (if known)</label><input id="obMax" inputmode="numeric" value="${esc(s.maxHr || '')}" placeholder="optional"></div></div>
       <div class="grid2"><div><label>Running now (km/week)</label><input id="obWk" inputmode="decimal" value="${esc(s.weeklyOverride || '')}" placeholder="e.g. 15"></div><div><label>Longest recent run (km)</label><input id="obLong" inputmode="decimal" value="${esc(s.longOverride || '')}" placeholder="e.g. 8"></div></div>
       <label>Before early sessions you usually…</label>
       <div class="seg3 seg2">${[['fasted', 'Just coffee or nothing'], ['eat', 'Eat something']].map(([v, l]) => `<button class="pb ${(s.fasted ? 'fasted' : 'eat') === v ? 'on' : ''}" data-obfast="${v}">${l}</button>`).join('')}</div>
-      <div class="small muted" style="margin-top:8px">Age sets your easy heart-rate cap; age and sex rate your VO2 max. If Garmin connects next, your real running history replaces the km guesses.</div>`;
+      <div class="small muted" style="margin-top:8px">Your age sets your easy heart-rate cap, and the coach marks your birthday. Age and sex rate your VO2 max. If Garmin connects next, your real running history replaces the km guesses.</div>`;
   if (step === 'connect') body = `<div class="ob-k">5 · Connect</div><h1>Link your watch.</h1>
       <div class="ob-card"><b>${icon('watch', 16)} Garmin: reads your runs</b>${stepsHtml(GARMIN_STEPS)}
         <input id="obG" type="password" placeholder="${store.get('garminKey') ? '•••••• saved' : 'Garmin Personal API key'}"></div>
@@ -119,7 +122,7 @@ export function openOnboarding(ctx) {
   const grab = () => {
     if (step === 'race' && !s.noRace) { s.raceName = $('#obName').value.trim(); s.raceDate = $('#obDate').value; s.goal = $('#obGoal').value.trim(); }
     if (step === 'week' && s.club?.on) s.club.name = $('#obClubName')?.value.trim() || 'Run club';
-    if (step === 'you') { if ($('#pfName')) s.name = $('#pfName').value.trim(); s.age = +$('#obAge').value || ''; s.maxHr = +$('#obMax').value || ''; s.weeklyOverride = $('#obWk').value.trim(); s.longOverride = $('#obLong').value.trim(); }
+    if (step === 'you') { if ($('#pfName')) s.name = $('#pfName').value.trim(); s.birthday = $('#obDob')?.value || s.birthday || ''; if (s.birthday) s.age = ageFrom(s.birthday); else s.age = +$('#obAge').value || ''; s.maxHr = +$('#obMax').value || ''; s.weeklyOverride = $('#obWk').value.trim(); s.longOverride = $('#obLong').value.trim(); }
     save();
   };
   $('#obNoRace')?.addEventListener('click', () => { grab(); s.noRace = !s.noRace; save(); rerender(); });

@@ -14,15 +14,16 @@ import { openOnboarding, equipForm, bindEquip, GARMIN_STEPS, INTERVALS_STEPS, st
 import { unfilteredLine, pliLine, unlockPack, hasPack } from './unfiltered.js';
 import { LIB } from './exlib.js';
 import { PREHAB, mobilityFocus, isLegFree, strengthSession, expressSession, runWarmup, strengthWarmup, stepLoad, DB_LB, applyTime, WHY, dbLadder, stepTime, MINI, miniLabel, setMiniOwned, miniFor } from './strength.js';
-import { appReady, checkForUpdate } from './updater.js';
+import { appReady, checkForUpdate, nativeVersion } from './updater.js';
 import { pushToIntervals, thresholdPaceLabel } from './intervals.js';
-import { store, today, addDays, mondayOf, fmtDate, daysBetween, fmtDuration, parseHms, round1, esc, DAY_NAMES, dayIndex, tap } from './util.js';
+import { store, today, addDays, mondayOf, fmtDate, daysBetween, fmtDuration, parseHms, round1, esc, DAY_NAMES, dayIndex, tap, buzz } from './util.js';
 import { generatePlan, marathonFromVo2, paces, paceLabel, raceProfile, marathonEquivalent } from './plan.js';
 import { buildDebrief } from './debrief.js';
 import { scienceHtml } from './science.js';
 import { buildFocus, buildStrengthFocus } from './focus.js';
 import { sleepAlert, niggleAlert, shoeAlert, symptomAlert, ironAlert, SYMPTOMS, symLabel, pfPhysioAlert, leakTrend } from './wellness.js';
 import { fetchRunDetail, syncGarmin, syncStrava, parseCsv, mergeActivities, fitnessFrom, kmOnDate, strengthOnDate, readiness, stravaAuthUrl, stravaExchange, STRAVA_REDIRECT } from './data.js';
+import { startPickers } from './picker.js';
 
 // Defaults for a new install (setup fills in the rest)
 const DEFAULTS = { strengthDow: [1, 3], dryTarget: 5, club: { name: '', days: {} }, bRaces: [], raceDate: '', goal: '', raceKm: 21.0975, runDays: 4, strengthDays: 2, longDay: 6, kb: '', weeklyOverride: '', longOverride: '' };
@@ -121,6 +122,16 @@ function settingsForPlan() {
 }
 if (S.settings.owner && !S.settings.name) S.settings.name = 'Ben';
 // The coach says your first name now and then, like a person would: about 3 cards in 10, fixed for the day so it doesn't flicker
+// Birthday: a short line on the day itself, for anyone who gave a date of birth
+const ORD = (n) => n + (['th', 'st', 'nd', 'rd'][(n % 100 - 20) % 10] || ['th', 'st', 'nd', 'rd'][n % 100] || 'th');
+function isBirthday(d = today()) { return !!S.settings.birthday && S.settings.birthday.slice(5) === d.slice(5); }
+function bdayHead() { const n = String(S.settings.name || '').trim().split(/\s+/)[0]; return `Happy birthday${n ? `, ${n}` : ''}.`; }
+function bdayLine() {
+  if (!isBirthday()) return '';
+  const age = ageOn(today(), S.settings); const d = dayFor(today());
+  const what = d?.kind === 'race' ? 'and you get to race on it' : d?.kind === 'rest' ? 'and the plan gives you the day off. Enjoy it' : d?.strength && !d.km ? 'and you\'re marking it by getting stronger' : d?.km ? 'and you\'re marking it with a run' : '';
+  return `${age ? `${ORD(age)} today` : 'Your birthday today'}${what ? `, ${what}` : ''}.`;
+}
 function named(text, slot, date = today()) {
   const n = String(S.settings.name || '').trim().split(/\s+/)[0]; if (!n || !text) return text;
   const h = [...`${date}|${slot}`].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
@@ -336,7 +347,8 @@ function exRows(list, progress = false) {
     const cues = c ? `<div class="cues">${c.setup ? `<p>${esc(c.setup)}</p>` : ''}<ul>${c.cues.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>${c.mistakes?.length ? `<p class="muted">Avoid: ${esc(c.mistakes.join(' · '))}</p>` : ''}${e.note ? `<p class="warn">${esc(e.note)}</p>` : ''}${media}</div>` : `<div class="cues">${e.note ? `<p class="warn">${esc(e.note)}</p>` : ''}${media}</div>`;
     const myNote = S.exNotes[e.id];
     const noteEd = progress ? `<div class="ex-note"><label class="small muted" style="margin:6px 0 4px">${icon('pencil', 13)} My note</label><textarea data-exnote="${e.id}" placeholder="Anything to remember next time">${esc(myNote || '')}</textarea></div>` : '';
-    return `<details class="exd"><summary><span>${esc(e.name)}${myNote ? `<span class="exnote-s">${icon('pencil', 12)} ${esc(myNote)}</span>` : ''}</span><span class="s">${esc(applyTime(e.sets, S.times[e.id]))}</span><span class="w">${esc(e.kg)}</span></summary>${cues}${prog}${noteEd}</details>`;
+    const kit = !e.kg || e.kg === 'BW' ? '' : e.kg === 'band' ? 'Band' : e.kg;
+    return `<details class="exd"><summary><span class="exn">${esc(e.name)}${myNote ? `<span class="exnote-s small muted">${icon('pencil', 12)} ${esc(myNote)}</span>` : ''}</span><span class="exm">${esc([applyTime(e.sets, S.times[e.id]), kit].filter(Boolean).join(' · '))}</span><span class="exc">${icon('chevron-right', 16)}</span></summary>${cues}${prog}${noteEd}</details>`;
   }).join('');
 }
 function equip() { return S.settings.equip || null; }
@@ -603,7 +615,7 @@ function coachHtml() {
         niggles: S.niggles, readiness: readiness(S.recovery)?.level, kindOf: (dt) => dayFor(dt)?.kind, daysBetween, fuel: runFuel(d) && (d.km * longPaceSec()) >= 75 * 60 ? runFuel(d) : null });
       if (S.settings.leaks && S.settings.sex === 'f') f.cues.push({ icon: 'droplet', title: 'Bladder', line: 'Toilet just before you leave, and drink as normal. Squeeze before steep downhills.', why: 'Cutting back on water makes urine more concentrated, which irritates the bladder and can make leaks worse, not better. Leaks are most common late in a run when the pelvic floor tires, so a quick squeeze before a downhill or a cough (the knack) helps.', src: 'Continence Foundation of Australia guidance; Dumoulin et al., Cochrane 2018.' });
       return `<section class="coach focus"><div class="coach-k">${icon('sparkles', 14)} Coach · before you run</div>
-        <div class="coach-h">${esc(named(f.headline, 'focus'))}</div>
+        <div class="coach-h">${esc(isBirthday() ? bdayHead() : named(f.headline, 'focus'))}</div>${isBirthday() ? `<p>${esc(bdayLine())}</p>` : ''}
         ${f.cues.map((c) => `<details class="fc"><summary><span class="fc-ic">${icon(c.icon, 16)}</span><span class="fc-t"><b>${esc(c.title)}</b><span>${esc(c.line)}</span></span><span class="fc-i" aria-label="Why">${icon('info', 16)}</span></summary>
           <div class="fc-why"><p>${esc(c.why)}</p><p class="fc-src">${esc(c.src)}</p></div></details>`).join('')}</section>`;
     } }
@@ -612,7 +624,7 @@ function coachHtml() {
     if (d && d.kind === 'strength' && d.strength && !S.sDone[t]) {
       const f = buildStrengthFocus({ d, t, acts: S.activities, splits: (id) => S.runDetail[id]?.splits || null, niggles: S.niggles, daysBetween, fmtDate });
       return `<section class="coach focus"><div class="coach-k">${icon('sparkles', 14)} Coach · before you lift</div>
-        <div class="coach-h">${esc(named(f.headline, 'lift'))}</div>
+        <div class="coach-h">${esc(isBirthday() ? bdayHead() : named(f.headline, 'lift'))}</div>${isBirthday() ? `<p>${esc(bdayLine())}</p>` : ''}
         ${f.cues.map((c) => `<details class="fc"><summary><span class="fc-ic">${icon(c.icon, 16)}</span><span class="fc-t"><b>${esc(c.title)}</b><span>${esc(c.line)}</span></span><span class="fc-i" aria-label="Why">${icon('info', 16)}</span></summary>
           <div class="fc-why"><p>${esc(c.why)}</p><p class="fc-src">${esc(c.src)}</p></div></details>`).join('')}</section>`;
     } }
@@ -663,9 +675,11 @@ function coachHtml() {
     const seen = store.get('vo2Seen', {}); if (!seen[m.key]) { seen[m.key] = today(); store.set('vo2Seen', seen); }
     if (daysBetween(seen[m.key], today()) <= 2) { if (m.big) { n.headline = m.head; n.lines.unshift(m.line); } else n.lines.splice(1, 0, m.line); n.lines = n.lines.slice(0, 4); }
   }
+  if (isBirthday() && !db) { n.headline = bdayHead(); n.lines.unshift(esc(bdayLine())); n.lines = n.lines.slice(0, 3); n.bday = true; }
+  else if (isBirthday() && db) n.lines.unshift(esc(`${bdayHead()} ${bdayLine()}`));
   if (n.lesson) { const seen = store.get('lessonSeen', {}); const day = store.get('lessonDay', {}); if (day[n.lesson.key] !== today()) { seen[n.lesson.key] = (seen[n.lesson.key] || 0) + 1; day[n.lesson.key] = today(); store.set('lessonSeen', seen); store.set('lessonDay', day); } }
   return `<section class="coach ${n.tone}"><div class="coach-k">${icon('sparkles', 14)} Coach</div>
-    <div class="coach-h">${esc(db ? n.headline : named(n.headline, 'note'))}</div>
+    <div class="coach-h">${esc(db || n.bday ? n.headline : named(n.headline, 'note'))}</div>
     ${n.lines.map((l) => `<p>${l}</p>`).join('')}
     ${n.debrief && db?.askFuel ? fuelChips(n.debrief.date) : ''}
     ${n.debrief ? `<button class="db-open" data-debrief="${n.debrief.id}">${icon('chart-line', 15)} Full debrief${icon('chevron-right', 15)}</button>` : ''}
@@ -1842,9 +1856,9 @@ function renderSettings() {
       body += `<div class="card"><button class="ob-toggle ${s.noRace ? 'on' : ''}" id="noRace" style="margin-top:0">${icon(s.noRace ? 'check' : 'plus', 16)} No race yet</button>
         <div class="small muted" style="margin-top:6px">${s.noRace ? 'Your plan is a rolling base block: easy runs, a long run that builds towards 90 minutes, strength, and an easier week every fourth week. When you pick a race, untick this, add it below and rebuild. The base you\'ve built carries straight into the race plan.' : 'Between races or just keeping fit? This builds and holds your base until you choose one.'}</div></div>
         ${s.noRace ? '' : `<div class="card"><b>Main race</b><div class="small muted">The whole plan builds to this one. When it's done, put your next race here and rebuild.</div>
-        <label>Name</label><input id="raceName" value="${esc(s.raceName || '')}" placeholder="e.g. Melbourne Half">
+        <label>Name</label><input id="raceName" value="${esc(s.raceName || '')}" placeholder="e.g. Melbourne Half"><button type="button" class="find-race" data-findrace="#raceName">${icon('search', 14)} Look up the date and course</button>
         <label>Distance</label>${distPicker(rk, 'a', S._distOther?.a)}
-        <label>Date</label><input type="date" id="raceDate" value="${esc(s.raceDate)}">
+        <label>Date</label><input type="date" id="raceDate" data-pk-title="Race date" min="${today()}" value="${esc(s.raceDate)}">
         <label>Goal time (${rk < 15 ? 'mm:ss' : 'h:mm'})</label><input id="goal" value="${esc(s.goal)}" placeholder="${rk < 15 ? '52:00' : rk < 30 ? '1:55' : '4:20'}">
         <div class="grid2"><div><label>Start time</label><input type="time" id="raceStart" value="${esc(s.raceStart || '07:00')}"></div><div><label>Elevation gain (m)</label><input id="raceGain" inputmode="numeric" value="${esc(s.raceGain || '')}" placeholder="optional"></div></div>
         <div class="small muted" style="margin-top:6px">Hilly courses get hilly long runs; trail courses get trail long runs in the last 5 weeks. Rebuild the plan after changing it.</div>
@@ -1879,8 +1893,7 @@ function renderSettings() {
     if (pg === 'equipment') body += `<div class="card">${equipForm(s)}</div><div class="small muted" style="padding:0 4px">Missing kit gets swapped for the closest alternative automatically.</div>`;
     if (pg === 'fitness') body += `<div class="card"><b>Heart rate</b><div class="small muted">Easy runs stay under your cap: ${hrCaps().easy} (long runs ${hrCaps().long}).</div>
         <label>Sex (for VO2 max ratings)</label><div class="seg3 seg2">${[['m', 'Male'], ['f', 'Female']].map(([v, l]) => `<button class="pb ${s.sex === v ? 'on' : ''}" data-sex="${v}">${l}</button>`).join('')}</div>
-        <label>Birthday (optional)</label><input type="date" id="fBday" value="${esc(s.birthday || '')}">
-        <div class="grid2"><div><label>Age</label><input id="fAge" inputmode="numeric" value="${esc(s.birthday ? ageOn(today(), s) : (s.age || ''))}" ${s.birthday ? 'disabled' : ''}></div><div><label>Max HR</label><input id="fMax" inputmode="numeric" value="${esc(s.maxHr || '')}" placeholder="optional"></div></div>
+        <div class="grid2"><div><label>Age</label><input id="fAge" inputmode="numeric" value="${esc(s.birthday ? ageOn(today(), s) : (s.age || ''))}" ${s.birthday ? 'disabled title="From your date of birth in Settings → You"' : ''}></div><div><label>Max HR</label><input id="fMax" inputmode="numeric" value="${esc(s.maxHr || '')}" placeholder="optional"></div></div>
         <label>Easy cap override</label><input id="fCap" inputmode="numeric" value="${esc(s.hrEasy || '')}" placeholder="auto from age / max"></div>
       <div class="card"><b>Long-run fuel</b><div class="small muted">Long runs copy the race-day setup of your next race (Settings → Races). This is used when no race is coming up.</div><div class="seg3 seg2" style="margin-top:8px">${[['diy', 'DIY drink + water'], ['gels', 'Gels']].map(([v, l]) => `<button class="pb ${fuelStyle() === v ? 'on' : ''}" data-fuel="${v}">${l}</button>`).join('')}</div>
         <div class="small muted" style="margin-top:8px">${fuelStyle() === 'diy' ? `Two bottles: ${DIY_DRINK}, plus one of water. Road race day still uses gels (no vest).` : 'A gel every 30–40 minutes on runs over about 90 minutes.'}</div></div>
@@ -1920,7 +1933,7 @@ function renderSettings() {
       <label class="chk"><input type="checkbox" id="bkKeys"> Include Garmin and Intervals keys (keep the file private)</label>
       <div class="btns"><button class="btn" id="bkNow">${icon('upload', 16)} Back up now</button><button class="btn ghost" id="bkRestore">${icon('download', 16)} Restore</button></div>
       <input type="file" id="bkFile" accept="application/json,.json" hidden></div>
-      <div class="card"><div class="row between" id="verRow"><b>Version</b><span>build ${BUILD || 'dev'}</span></div><div id="pinBox"></div><button class="btn ghost" id="chkUpd">Check for updates</button></div>
+      <div class="card"><div class="row between" id="verRow"><b>Version</b><span>build ${BUILD || 'dev'}</span></div><div class="small muted" id="natRow" style="margin-top:4px"></div><div id="pinBox"></div><button class="btn ghost" id="chkUpd">Check for updates</button><button class="btn ghost" id="vibTest" style="margin-top:8px">Test vibration</button></div>
       <button class="btn danger" id="wipe">Erase all app data</button>`;
   }
   view.innerHTML = body;
@@ -2002,6 +2015,8 @@ function renderSettings() {
   });
   $('#clrI')?.addEventListener('click', () => { store.del('intervalsKey'); store.del('intervalsPushed'); toast('Intervals.icu key removed'); render(); });
   $('#chkUpd')?.addEventListener('click', () => checkUpdate(true));
+  if ($('#natRow')) nativeVersion().then((n) => { const has = !!window.Capacitor?.Plugins?.Haptics; $('#natRow').textContent = `App shell ${n || '?'} · vibration ${has ? 'ready' : n && n < 5 ? 'needs the app update (tap Check for updates)' : 'not available'}`; });
+  $('#vibTest')?.addEventListener('click', () => { buzz([120, 80, 120]); setTimeout(() => tap('HEAVY'), 600); toast(window.Capacitor?.Plugins?.Haptics ? 'Two buzzes sent. Felt nothing? Check Settings → Sound & vibration on your phone.' : 'Vibration needs the latest app install'); });
   $('#bkNow')?.addEventListener('click', async () => { try { const r = await exportBackup($('#bkKeys').checked); store.set('lastBackup', new Date().toISOString()); toast({ t: r === 'shared' ? 'Backup ready' : 'Backup downloaded', s: r === 'shared' ? 'Pick Drive, email or Files to keep it' : '' }); renderSettings(); } catch (e) { if (!/cancel/i.test(e.message || '')) toast({ t: 'Backup failed', s: e.message, tone: 'bad' }); } });
   $('#bkRestore')?.addEventListener('click', () => $('#bkFile').click());
   $('#bkFile')?.addEventListener('change', async (e) => {
@@ -2100,6 +2115,10 @@ document.addEventListener('change', (ev) => {
   const open = !$('#sheet').classList.contains('hidden'); if (open && S._openDay) openDay(S._openDay); else render();
 });
 document.addEventListener('click', (ev) => {
+  // Race lookup: no reliable public race API exists, so search the web for the typed name (dates change every year)
+  const fr = ev.target.closest('[data-findrace]');
+  if (fr) { const q = (document.querySelector(fr.dataset.findrace)?.value || '').trim(); if (!q) return toast('Type the race name first');
+    window.location.href = `https://www.google.com/search?q=${encodeURIComponent(`${q} ${new Date().getFullYear() + (new Date().getMonth() > 8 ? 1 : 0)} date distance elevation`)}`; return; }
   const ext = ev.target.closest('a[data-ext]');
   if (ext) { ev.preventDefault(); window.location.href = ext.href; return; }
   const sd = ev.target.closest('[data-sdone]');
@@ -2191,6 +2210,7 @@ function showBar(text, label, fn) {
 }
 const checkUpdate = (manual = false) => { if (manual) toast('Checking for updates…'); return checkForUpdate((k, i) => updateStatus(k, i, manual), manual, () => manual && toast('Downloading update…', 6000)); };
 appReady();
+startPickers();
 setTimeout(() => checkUpdate(false), 2000);
 
 // Auto-sync Garmin on open if it's been > 3 h

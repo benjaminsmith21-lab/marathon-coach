@@ -9,7 +9,7 @@ export async function appReady() {
   try { await plugin()?.notifyAppReady(); } catch (e) { console.warn('notifyAppReady', e); }
 }
 
-async function nativeVersion() {
+export async function nativeVersion() {
   try { const v = await plugin().getBuiltinVersion(); return parseInt(String(v.version).replace(/\D/g, ''), 10) || 0; } catch { return 0; }
 }
 
