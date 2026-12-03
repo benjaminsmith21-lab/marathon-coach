@@ -1824,27 +1824,40 @@ async function doSync(src, log = () => {}, quiet = false) {
 }
 
 // ---------- Settings (short pages) ----------
+// Settings menu: grouped, each row shows what it's set to now so most visits end at the list
 const SET_PAGES = [
-  ['science', 'How this app works', 'The science behind your plan'],
-  ['profile', 'You', 'Sex, stage of life, what matters'],
-  ['races', 'Races', 'Main race and B races'],
-  ['schedule', 'Schedule', 'Run days, club runs, strength days'],
-  ['equipment', 'Equipment', 'Kettlebells'],
-  ['fitness', 'Starting fitness', 'Baseline for the plan'],
-  ['connections', 'Connections', 'Garmin, Intervals.icu, Strava'],
-  ['coach', 'Coach', 'How much the coach explains'],
-  ['reminders', 'Reminders', 'Phone notifications'],
-  ['habits', 'Habits', 'Alcohol-free target'],
-  ['app', 'App', 'Version, updates, reset'],
+  ['races', 'Races', 'flag', 'plan'], ['schedule', 'Schedule', 'calendar', 'plan'], ['fitness', 'Heart rate & fitness', 'heart-pulse', 'plan'],
+  ['profile', 'Profile', 'user', 'you'], ['equipment', 'Equipment', 'dumbbell', 'you'], ['habits', 'Habits', 'wine', 'you'],
+  ['coach', 'Coach style', 'sparkles', 'coach'], ['reminders', 'Reminders', 'bell', 'coach'],
+  ['connections', 'Connections', 'link', 'data'], ['app', 'Backup & app', 'download', 'data'],
+  ['science', 'How this app works', 'book-open', 'about'],
 ];
+const SET_GROUPS = [['plan', 'Your plan'], ['you', 'You & your kit'], ['coach', 'Coaching'], ['data', 'Data'], ['about', 'About']];
+function setSummary(k) {
+  const s = S.settings; const d = (x) => fmtDate(x, { day: 'numeric', month: 'short' });
+  if (k === 'races') { const b = (s.bRaces || []).filter((r) => r.date >= today()).length; const main = s.noRace ? 'No race yet' : s.raceDate ? `${s.raceName || raceName()} · ${d(s.raceDate)}` : 'Add your race';
+    return `${main}${b ? ` · +${b} B race${b > 1 ? 's' : ''}` : ''}`; }
+  if (k === 'schedule') { const n = (s.strengthDow || []).length || s.strengthDays || 0; return `${s.runDays || 4} runs, ${n} strength · long run ${DAY_NAMES[s.longDay ?? 6]}`; }
+  if (k === 'fitness') { try { return `Easy runs under ${hrCaps().easy} bpm`; } catch { return 'Heart rate and baseline'; } }
+  if (k === 'profile') { const a = ageOn(today(), s); return [s.name, a ? `${a}` : '', s.sex === 'f' ? 'Female' : s.sex === 'm' ? 'Male' : ''].filter(Boolean).join(' · ') || 'Name, age, what matters'; }
+  if (k === 'equipment') { const kb = kbList(); const e = s.equip || {}; return [kb.length ? `Kettlebells ${kb[0]}–${kb[kb.length - 1]} kg` : '', e.db ? 'dumbbells' : '', e.mini || e.bands ? 'bands' : ''].filter(Boolean).join(', ').replace(/^./, (c) => c.toUpperCase()) || 'What you train with'; }
+  if (k === 'habits') return `${s.dryTarget || 4} alcohol-free nights a week`;
+  if (k === 'coach') return `${{ more: 'Teach me', balanced: 'Balanced', less: 'Essentials' }[s.coachDetail || 'more']}${(s.tone || 'standard') === 'unfiltered' ? ' · Unfiltered' : ''}`;
+  if (k === 'reminders') { const n = { ...DEFAULT_NOTIFY, ...(s.notify || {}) }; return n.on ? `On · ${NOTIFY_TYPES.filter(([t]) => n[t]?.on).length} types` : 'Off'; }
+  if (k === 'connections') { const c = [store.get('garminKey') && 'Garmin', store.get('intervalsKey') && 'Intervals.icu'].filter(Boolean); return c.length ? `${c.join(' + ')} connected` : 'Connect Garmin'; }
+  if (k === 'app') { const lb = store.get('lastBackup'); return `Build ${BUILD || 'dev'} · ${lb ? `backed up ${d(lb.slice(0, 10))}` : 'never backed up'}`; }
+  if (k === 'science') return 'The research behind every decision';
+  return '';
+}
 function renderSettings() {
   const s = S.settings; const pg = S.setPage;
   const f = fitnessFrom(S.activities);
   const opt = (v, cur, label) => `<option value="${v}" ${String(v) === String(cur) ? 'selected' : ''}>${label}</option>`;
   let body = '';
   if (!pg) {
-    body = `<div class="list">${SET_PAGES.map(([k, t, sub]) => `<button class="lrow" data-page="${k}"><div><b>${t}</b><div class="small muted">${sub}</div></div><span>›</span></button>`).join('')}</div>
-      <button class="btn" id="gen">${S.plan ? 'Regenerate plan' : 'Generate plan'}</button>`;
+    const row = ([k, t, ic]) => `<button class="srow" data-page="${k}"><span class="srow-ic">${icon(ic, 18)}</span><span class="srow-t"><b>${t}</b><span>${esc(setSummary(k))}</span></span>${icon('chevron-right', 16)}</button>`;
+    body = `<div class="pg-h">Settings</div>${SET_GROUPS.map(([g, gl]) => `<div class="sgroup"><div class="sgroup-k">${gl}</div><div class="sgroup-l">${SET_PAGES.filter((p) => p[3] === g).map(row).join('')}
+      ${g === 'plan' ? `<button class="srow srow-act" id="gen"><span class="srow-ic">${icon('refresh-cw', 18)}</span><span class="srow-t"><b>${S.plan ? 'Rebuild plan' : 'Build my plan'}</b><span>${S.plan ? 'After changing races, schedule or fitness' : 'Uses everything above'}</span></span>${icon('chevron-right', 16)}</button>` : ''}</div></div>`).join('')}`;
   } else {
     const title = SET_PAGES.find((x) => x[0] === pg)[1];
     body = `<button class="back" data-page="">‹ Settings</button><div class="pg-h">${title}</div>`;
@@ -1892,7 +1905,6 @@ function renderSettings() {
     if (pg === 'profile') body += `<div class="card">${profileForm(s)}</div>`;
     if (pg === 'equipment') body += `<div class="card">${equipForm(s)}</div><div class="small muted" style="padding:0 4px">Missing kit gets swapped for the closest alternative automatically.</div>`;
     if (pg === 'fitness') body += `<div class="card"><b>Heart rate</b><div class="small muted">Easy runs stay under your cap: ${hrCaps().easy} (long runs ${hrCaps().long}).</div>
-        <label>Sex (for VO2 max ratings)</label><div class="seg3 seg2">${[['m', 'Male'], ['f', 'Female']].map(([v, l]) => `<button class="pb ${s.sex === v ? 'on' : ''}" data-sex="${v}">${l}</button>`).join('')}</div>
         <div class="grid2"><div><label>Age</label><input id="fAge" inputmode="numeric" value="${esc(s.birthday ? ageOn(today(), s) : (s.age || ''))}" ${s.birthday ? 'disabled title="From your date of birth in Settings → You"' : ''}></div><div><label>Max HR</label><input id="fMax" inputmode="numeric" value="${esc(s.maxHr || '')}" placeholder="optional"></div></div>
         <label>Easy cap override</label><input id="fCap" inputmode="numeric" value="${esc(s.hrEasy || '')}" placeholder="auto from age / max"></div>
       <div class="card"><b>Long-run fuel</b><div class="small muted">Long runs copy the race-day setup of your next race (Settings → Races). This is used when no race is coming up.</div><div class="seg3 seg2" style="margin-top:8px">${[['diy', 'DIY drink + water'], ['gels', 'Gels']].map(([v, l]) => `<button class="pb ${fuelStyle() === v ? 'on' : ''}" data-fuel="${v}">${l}</button>`).join('')}</div>
@@ -1933,7 +1945,7 @@ function renderSettings() {
       <label class="chk"><input type="checkbox" id="bkKeys"> Include Garmin and Intervals keys (keep the file private)</label>
       <div class="btns"><button class="btn" id="bkNow">${icon('upload', 16)} Back up now</button><button class="btn ghost" id="bkRestore">${icon('download', 16)} Restore</button></div>
       <input type="file" id="bkFile" accept="application/json,.json" hidden></div>
-      <div class="card"><div class="row between" id="verRow"><b>Version</b><span>build ${BUILD || 'dev'}</span></div><div class="small muted" id="natRow" style="margin-top:4px"></div><div id="pinBox"></div><button class="btn ghost" id="chkUpd">Check for updates</button><button class="btn ghost" id="vibTest" style="margin-top:8px">Test vibration</button></div>
+      <div class="card"><div class="row between" id="verRow"><b>Version</b><span>build ${BUILD || 'dev'}</span></div><div class="small muted" id="natRow" style="margin-top:4px"></div><div id="pinBox"></div><button class="btn ghost" id="chkUpd">Check for updates</button></div>
       <button class="btn danger" id="wipe">Erase all app data</button>`;
   }
   view.innerHTML = body;
@@ -2015,8 +2027,7 @@ function renderSettings() {
   });
   $('#clrI')?.addEventListener('click', () => { store.del('intervalsKey'); store.del('intervalsPushed'); toast('Intervals.icu key removed'); render(); });
   $('#chkUpd')?.addEventListener('click', () => checkUpdate(true));
-  if ($('#natRow')) nativeVersion().then((n) => { const own = !!window.Capacitor?.Plugins?.HyHaptics; $('#natRow').textContent = `App shell ${n || '?'} · vibration ${own ? 'ready (works with touch feedback off)' : n && n < 6 ? 'needs the app update (tap Check for updates)' : 'not available'}`; });
-  $('#vibTest')?.addEventListener('click', () => { buzz([120, 80, 120]); setTimeout(() => tap('HEAVY'), 600); toast(window.Capacitor?.Plugins?.HyHaptics ? 'Two buzzes sent. Felt nothing? Check Media vibration in your phone\'s Vibration & haptics settings.' : 'Vibration needs the latest app install'); });
+  if ($('#natRow')) nativeVersion().then((n) => { const own = !!window.Capacitor?.Plugins?.HyHaptics; $('#natRow').textContent = `App shell ${n || '?'}${!own && n && n < 6 ? ' · vibration needs the app update' : ''}`; });
   $('#bkNow')?.addEventListener('click', async () => { try { const r = await exportBackup($('#bkKeys').checked); store.set('lastBackup', new Date().toISOString()); toast({ t: r === 'shared' ? 'Backup ready' : 'Backup downloaded', s: r === 'shared' ? 'Pick Drive, email or Files to keep it' : '' }); renderSettings(); } catch (e) { if (!/cancel/i.test(e.message || '')) toast({ t: 'Backup failed', s: e.message, tone: 'bad' }); } });
   $('#bkRestore')?.addEventListener('click', () => $('#bkFile').click());
   $('#bkFile')?.addEventListener('change', async (e) => {

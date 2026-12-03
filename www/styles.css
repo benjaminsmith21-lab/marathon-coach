@@ -720,3 +720,14 @@ details.adjust.watch { margin-top: 10px; border-top: 0; padding-top: 0; }
 .pk-opt { display: flex; justify-content: space-between; align-items: center; padding: 14px; border-radius: 12px; border: 1.5px solid transparent; background: var(--panel2); color: var(--text); font-size: 16px; text-align: left; }
 .pk-opt.on { border-color: var(--act); background: rgba(255,107,44,.12); } .pk-opt svg { color: var(--act); }
 .find-race { display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; color: var(--act); font-size: 13px; font-weight: 600; padding: 8px 0 0; }
+/* Settings: grouped list, each row shows its current value */
+.sgroup { margin: 0 0 18px; }
+.sgroup-k { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0 4px 8px; }
+.sgroup-l { background: var(--panel); border-radius: 16px; overflow: hidden; }
+.srow { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; background: none; border: 0; border-top: 1px solid var(--line); color: var(--text); text-align: left; cursor: pointer; }
+.srow:first-child { border-top: 0; } .srow:active { background: rgba(255,255,255,.04); }
+.srow-ic { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: var(--panel2); color: var(--soft); flex: 0 0 auto; }
+.srow-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; } .srow-t b { font-size: 15px; font-weight: 600; }
+.srow-t span { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.srow > svg { color: var(--muted); flex: 0 0 auto; }
+.srow-act .srow-ic { background: rgba(255,107,44,.14); color: var(--act); } .srow-act b { color: var(--act); }
