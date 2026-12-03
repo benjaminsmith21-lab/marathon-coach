@@ -195,6 +195,21 @@ export async function syncGarmin(log = () => {}) {
     recovery.vo2hist = firstArray(vo2).map((v) => ({ date: v.generic?.calendarDate ?? v.calendarDate ?? v.date, v: v.generic?.vo2MaxPreciseValue ?? v.generic?.vo2MaxValue ?? v.vo2MaxPreciseValue ?? v.vo2MaxValue })).filter((x) => x.date && x.v).map((x) => ({ date: String(x.date).slice(0, 10), v: round1(x.v) }));
   } catch (e) { log('VO2 max unavailable: ' + e.message); }
 
+  // Training status (what Garmin shows after a run): status phrase plus acute/chronic load
+  try {
+    const ts = await gget(`/metrics-service/metrics/trainingstatus/aggregated/${end}`);
+    debug.ts = ts;
+    const latest = ts?.mostRecentTrainingStatus?.latestTrainingStatusData;
+    const devs = latest ? Object.values(latest) : [];
+    const dev = devs.find((d) => d.primaryTrainingDevice) || devs[0];
+    if (dev) {
+      const atl = dev.acuteTrainingLoadDTO || {};
+      recovery.trainStatus = { date: String(dev.calendarDate || end).slice(0, 10), phrase: String(dev.trainingStatusFeedbackPhrase || ''), acute: atl.dailyTrainingLoadAcute ?? null, chronic: atl.dailyTrainingLoadChronic ?? null, acwr: atl.dailyAcuteChronicWorkloadRatio ?? null };
+      const bal = ts?.mostRecentTrainingLoadBalance?.metricsTrainingLoadBalanceDTOMap; const b = bal && Object.values(bal)[0];
+      if (b?.trainingBalanceFeedbackPhrase) recovery.trainStatus.balance = String(b.trainingBalanceFeedbackPhrase);
+    }
+  } catch (e) { log('Training status unavailable: ' + e.message); }
+
   store.set('garminDebug', debug);
   return { activities, recovery };
 }

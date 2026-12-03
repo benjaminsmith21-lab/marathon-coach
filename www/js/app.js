@@ -132,6 +132,27 @@ function bdayLine() {
   const what = d?.kind === 'race' ? 'and you get to race on it' : d?.kind === 'rest' ? 'and the plan gives you the day off. Enjoy it' : d?.strength && !d.km ? 'and you\'re marking it by getting stronger' : d?.km ? 'and you\'re marking it with a run' : '';
   return `${age ? `${ORD(age)} today` : 'Your birthday today'}${what ? `, ${what}` : ''}.`;
 }
+// Garmin training status, read back in plain words: what it means for where you are in the plan. No spin.
+function trainStatusLine() {
+  const ts = S.recovery?.trainStatus; if (!ts?.phrase || daysBetween(ts.date, today()) > 1) return '';
+  const k = ts.phrase.split('_')[0].toUpperCase(); const wk = S.plan?.weeks.find((w) => w.mon <= today() && addDays(w.mon, 6) >= today());
+  const phase = wk?.phase || ''; const cut = !!wk?.cutback;
+  const unlogged = Object.keys(S.sDone).some((d) => S.sDone[d] && daysBetween(d, today()) <= 7 && daysBetween(d, today()) >= 0) && !S.activities.some((a) => /strength|training/i.test(a.type || '') && daysBetween(a.date, today()) <= 7);
+  const note = unlogged ? ' Garmin only counts what the watch records, so your strength sessions aren’t in it.' : '';
+  const L = {
+    MAINTAINING: phase === 'Base' || !phase ? `Garmin says Maintaining. Expected in base weeks: easy runs and slow km growth keep load steady by design. It should move once Build adds load.${note}`
+      : (ts.acwr || 0) > 1.05 ? `Garmin says Maintaining. Your load is rising, but fitness shows up 3 to 6 weeks after load does. Worth watching, not worrying about yet.${note}`
+        : `Garmin says Maintaining: load has been flat lately. The coming weeks in the plan add to it.${note}`,
+    PRODUCTIVE: 'Garmin says Productive: load and fitness are both going up. This is the plan working.',
+    UNPRODUCTIVE: 'Garmin says Unproductive: load is up but fitness isn’t following. Usual causes are short sleep, stress, or easy runs creeping too hard. Protect the easy days this week.',
+    RECOVERY: cut ? 'Garmin says Recovery. Lighter load this week, which is what a cutback week is for.' : 'Garmin says Recovery: your load has dropped. Fine for a few days, not for weeks.',
+    DETRAINING: `Garmin says Detraining: your load has dropped enough to start losing fitness. Getting the planned runs in fixes it.${note}`,
+    PEAKING: 'Garmin says Peaking: fitness is high and fatigue is dropping. That’s what a taper is for.',
+    OVERREACHING: 'Garmin says Overreaching: your load is very high for you right now. Keep the next few days genuinely easy.',
+    STRAINED: 'Garmin says Strained: training isn’t landing, often from fatigue, illness or poor sleep. An easy day or rest is the right call.',
+  };
+  return L[k] || '';
+}
 function named(text, slot, date = today()) {
   const n = String(S.settings.name || '').trim().split(/\s+/)[0]; if (!n || !text) return text;
   const h = [...`${date}|${slot}`].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
@@ -675,6 +696,7 @@ function coachHtml() {
     const seen = store.get('vo2Seen', {}); if (!seen[m.key]) { seen[m.key] = today(); store.set('vo2Seen', seen); }
     if (daysBetween(seen[m.key], today()) <= 2) { if (m.big) { n.headline = m.head; n.lines.unshift(m.line); } else n.lines.splice(1, 0, m.line); n.lines = n.lines.slice(0, 4); }
   }
+  if (db && trainStatusLine()) n.lines.push(esc(trainStatusLine()));
   if (isBirthday() && !db) { n.headline = bdayHead(); n.lines.unshift(esc(bdayLine())); n.lines = n.lines.slice(0, 3); n.bday = true; }
   else if (isBirthday() && db) n.lines.unshift(esc(`${bdayHead()} ${bdayLine()}`));
   if (n.lesson) { const seen = store.get('lessonSeen', {}); const day = store.get('lessonDay', {}); if (day[n.lesson.key] !== today()) { seen[n.lesson.key] = (seen[n.lesson.key] || 0) + 1; day[n.lesson.key] = today(); store.set('lessonSeen', seen); store.set('lessonDay', day); } }
