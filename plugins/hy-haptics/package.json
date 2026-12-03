@@ -1,0 +1,7 @@
+{
+  "name": "hy-haptics",
+  "version": "1.0.0",
+  "description": "Hard Yards in-app haptics: vibrations classed as media, so they work with the phone's touch feedback turned off",
+  "main": "index.js",
+  "capacitor": { "android": { "src": "android" } }
+}

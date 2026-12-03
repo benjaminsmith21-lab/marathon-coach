@@ -2015,8 +2015,8 @@ function renderSettings() {
   });
   $('#clrI')?.addEventListener('click', () => { store.del('intervalsKey'); store.del('intervalsPushed'); toast('Intervals.icu key removed'); render(); });
   $('#chkUpd')?.addEventListener('click', () => checkUpdate(true));
-  if ($('#natRow')) nativeVersion().then((n) => { const has = !!window.Capacitor?.Plugins?.Haptics; $('#natRow').textContent = `App shell ${n || '?'} · vibration ${has ? 'ready' : n && n < 5 ? 'needs the app update (tap Check for updates)' : 'not available'}`; });
-  $('#vibTest')?.addEventListener('click', () => { buzz([120, 80, 120]); setTimeout(() => tap('HEAVY'), 600); toast(window.Capacitor?.Plugins?.Haptics ? 'Two buzzes sent. Felt nothing? Check Settings → Sound & vibration on your phone.' : 'Vibration needs the latest app install'); });
+  if ($('#natRow')) nativeVersion().then((n) => { const own = !!window.Capacitor?.Plugins?.HyHaptics; $('#natRow').textContent = `App shell ${n || '?'} · vibration ${own ? 'ready (works with touch feedback off)' : n && n < 6 ? 'needs the app update (tap Check for updates)' : 'not available'}`; });
+  $('#vibTest')?.addEventListener('click', () => { buzz([120, 80, 120]); setTimeout(() => tap('HEAVY'), 600); toast(window.Capacitor?.Plugins?.HyHaptics ? 'Two buzzes sent. Felt nothing? Check Media vibration in your phone\'s Vibration & haptics settings.' : 'Vibration needs the latest app install'); });
   $('#bkNow')?.addEventListener('click', async () => { try { const r = await exportBackup($('#bkKeys').checked); store.set('lastBackup', new Date().toISOString()); toast({ t: r === 'shared' ? 'Backup ready' : 'Backup downloaded', s: r === 'shared' ? 'Pick Drive, email or Files to keep it' : '' }); renderSettings(); } catch (e) { if (!/cancel/i.test(e.message || '')) toast({ t: 'Backup failed', s: e.message, tone: 'bad' }); } });
   $('#bkRestore')?.addEventListener('click', () => $('#bkFile').click());
   $('#bkFile')?.addEventListener('change', async (e) => {

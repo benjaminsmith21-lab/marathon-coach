@@ -60,16 +60,24 @@ export const store = {
   del(k) { try { localStorage.removeItem(k); } catch {} },
 };
 
-// Haptics: native plugin on the phone (needs app build 5+), browser vibrate as a fallback
+// Haptics: our own plugin (app shell 6+) classes vibrations as media, so they work with the phone's
+// touch feedback switched off. Falls back to the stock plugin, then the browser.
+const HY = () => window.Capacitor?.Plugins?.HyHaptics;
 const HP = () => window.Capacitor?.Plugins?.Haptics;
-export function tap(style = 'LIGHT') { try { const h = HP(); if (h) h.impact({ style }); else navigator.vibrate?.(style === 'LIGHT' ? 5 : 15); } catch {} }
+const AMP = { LIGHT: [12, 110], MEDIUM: [20, 180], HEAVY: [35, 255] };
+export function tap(style = 'LIGHT') {
+  try { const [ms, amp] = AMP[style] || AMP.LIGHT; const y = HY(); if (y) return y.vibrate({ duration: ms, amplitude: amp }).catch(() => {});
+    const h = HP(); if (h) h.impact({ style }); else navigator.vibrate?.(ms); } catch {}
+}
 export function buzz(pattern) {
   try {
-    const h = HP(); if (!h) return navigator.vibrate?.(pattern);
-    const ps = Array.isArray(pattern) ? pattern : [pattern]; let t = 0;
-    ps.forEach((ms, i) => { if (i % 2 === 0) setTimeout(() => h.vibrate({ duration: ms }), t); t += ms; });
+    const ps = Array.isArray(pattern) ? pattern : [pattern]; const y = HY(), h = HP();
+    if (!y && !h) return navigator.vibrate?.(pattern);
+    let t = 0; ps.forEach((ms, i) => { if (i % 2 === 0) setTimeout(() => (y ? y.vibrate({ duration: ms, amplitude: 255 }).catch(() => {}) : h.vibrate({ duration: ms })), t); t += ms; });
   } catch {}
 }
+export const hapticsReady = () => !!(HY() || HP());
+export const hapticsOwn = () => !!HY();
 // Keep the screen on during timed work (Screen Wake Lock API, supported by the Android WebView)
 let wl = null, wantWake = false;
 export async function keepAwake(on) {
