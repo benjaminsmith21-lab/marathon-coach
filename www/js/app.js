@@ -775,10 +775,17 @@ function ringParts(date) {
   ];
 }
 function ringSvg(parts, size = 64) {
-  const r = 26, C = 2 * Math.PI * r, seg = C / parts.length, gap = 6;
-  const arcs = parts.map((p, i) => `<circle cx="32" cy="32" r="${r}" fill="none" stroke="${p.ok ? p.c : 'var(--line)'}" stroke-width="7" stroke-linecap="round" stroke-dasharray="${seg - gap} ${C - seg + gap}" stroke-dashoffset="${-i * seg}" transform="rotate(-90 32 32)"/>`).join('');
+  // Each part is its own arc path. Round caps stick out half the stroke width at each end,
+  // so the gap between arcs is measured from cap edge to cap edge: they can never overlap or bite.
+  const r = 26, sw = 7, gapPx = 4, n0 = parts.length;
+  const gapAng = (sw + gapPx) / r; const segAng = (2 * Math.PI) / n0;
+  const pt = (a) => `${(32 + r * Math.sin(a)).toFixed(2)} ${(32 - r * Math.cos(a)).toFixed(2)}`;
+  const arcs = parts.map((p, i) => {
+    const a0 = i * segAng + gapAng / 2, a1 = (i + 1) * segAng - gapAng / 2;
+    return `<path d="M ${pt(a0)} A ${r} ${r} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${pt(a1)}" fill="none" stroke="${p.ok ? p.c : 'var(--line)'}" stroke-width="${sw}" stroke-linecap="round"/>`;
+  }).join('');
   const n = parts.filter((p) => p.ok).length;
-  return `<svg viewBox="0 0 64 64" width="${size}" height="${size}" class="ring">${arcs}<text x="32" y="37" text-anchor="middle" font-size="15" font-weight="800" fill="var(--text)">${n}/${parts.length}</text></svg>`;
+  return `<svg viewBox="0 0 64 64" width="${size}" height="${size}" class="ring">${arcs}<text x="32" y="37" text-anchor="middle" font-size="15" font-weight="800" fill="var(--text)">${n}/${n0}</text></svg>`;
 }
 function streak(fn) { let n = 0; const t = today(); for (let i = fn(t) ? 0 : 1; i < 400 && fn(addDays(t, -i)); i++) n++; return n; }
 function raceProgressHtml() {
