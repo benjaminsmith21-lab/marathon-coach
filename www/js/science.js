@@ -5,7 +5,7 @@
 export const SCIENCE = {
   intro: [
     'This app is a running coach. It makes a training plan for your race. It reads your runs from Garmin. Then it changes the plan when your body or your life changes.',
-    'Running is the centre. The strength sessions, the sleep and recovery checks, and the health features for women are there for one reason: to get you to the start line healthy and to the finish line strong.',
+    'Running is the centre. {LIST} are there for one reason: to get you to the start line healthy and to the finish line strong.',
     'Each decision in the app comes from research or from common coaching practice. This page tells you which is which. When the science is strong, we say so. When it is only good practice, we say that too.',
     'The story starts with a problem.',
   ],
@@ -135,7 +135,7 @@ export const SCIENCE = {
       src: ['Wingo JE et al. Cardiovascular drift is related to reduced maximal oxygen uptake during heat stress. Med Sci Sports Exerc 2005.'],
     },
     {
-      t: 'Periods, perimenopause and training',
+      t: 'Periods, perimenopause and training', who: 'f',
       ev: 'good',
       p: [
         'Some apps plan hard sessions around the menstrual cycle. The research does not support this. A 2020 review combined 78 studies. On average, performance was only very slightly lower in the first days of a period. The difference between women was much bigger than the difference between phases. The authors said general rules cannot be made.',
@@ -146,7 +146,7 @@ export const SCIENCE = {
       src: ['McNulty KL et al. The effects of menstrual cycle phase on exercise performance in eumenorrheic women. Sports Med 2020;50:1813–1827.', 'Watson SL et al. High-intensity resistance and impact training improves bone mineral density and physical function in postmenopausal women with osteopenia and osteoporosis: the LIFTMOR randomized controlled trial. J Bone Miner Res 2018;33:211–220.'],
     },
     {
-      t: 'Leaks when running',
+      t: 'Leaks when running', who: 'f',
       ev: 'strong',
       p: [
         'Many women leak urine when they run, cough or jump. In one survey at a marathon, about 3 in 10 women runners said they had leaks. Half of those leaked during the run itself, often near the end, when the muscles are tired. Giving birth is one of the biggest risk factors.',
@@ -164,12 +164,14 @@ export const SCIENCE = {
   ],
 };
 
-export function scienceHtml(esc) {
+// sex: 'm' hides the chapters that only apply to women (periods, perimenopause, pelvic floor)
+export function scienceHtml(esc, sex = '') {
+  const chapters = SCIENCE.chapters.filter((c) => !c.who || sex !== 'm');
   const tag = { strong: ['Strong evidence', 'ev-strong'], good: ['Good evidence', 'ev-good'], practice: ['Coaching practice', 'ev-prac'] };
   return `<div class="sci">
-    ${SCIENCE.intro.map((x) => `<p class="sci-lead">${esc(x)}</p>`).join('')}
+    ${SCIENCE.intro.map((x) => `<p class="sci-lead">${esc(x.replace('{LIST}', sex === 'm' ? 'The strength sessions and the sleep and recovery checks' : 'The strength sessions, the sleep and recovery checks, and the health features for women'))}</p>`).join('')}
     <div class="sci-key">${[['ev-strong', 'Strong evidence', 'Many trials, or a review of trials'], ['ev-good', 'Good evidence', 'One or two solid studies'], ['ev-prac', 'Coaching practice', 'Widely used, not tested directly']].map(([c, l, d]) => `<div class="sci-kr"><span class="ev ${c}">${l}</span><span>${d}</span></div>`).join('')}</div>
-    ${SCIENCE.chapters.map((c, i) => `<section class="sci-ch"><div class="sci-n">${i + 1}</div><h3>${esc(c.t)}</h3><span class="ev ${tag[c.ev][1]}">${tag[c.ev][0]}</span>
+    ${chapters.map((c, i) => `<section class="sci-ch"><div class="sci-n">${i + 1}</div><h3>${esc(c.t)}</h3><span class="ev ${tag[c.ev][1]}">${tag[c.ev][0]}</span>
       ${c.p.map((x) => `<p>${esc(x)}</p>`).join('')}
       <div class="sci-app"><b>What the app does</b><span>${esc(c.app)}</span></div>
       <details class="sci-src"><summary>Sources</summary><ul>${c.src.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details></section>`).join('')}

@@ -1820,7 +1820,7 @@ function renderSettings() {
   } else {
     const title = SET_PAGES.find((x) => x[0] === pg)[1];
     body = `<button class="back" data-page="">‹ Settings</button><div class="pg-h">${title}</div>`;
-    if (pg === 'science') body += scienceHtml(esc);
+    if (pg === 'science') body += scienceHtml(esc, S.settings.sex);
     if (pg === 'races') {
       const vo2Goal = marathonFromVo2(S.recovery?.vo2max);
       const rk = raceKm();
