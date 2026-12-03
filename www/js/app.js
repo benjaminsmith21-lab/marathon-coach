@@ -1193,7 +1193,14 @@ function startWorkout(date) {
   const make = () => { const f0 = withRepAdj(strengthSession(d.strength.type, kbList(), S.loads, equip(), { phaseWeek: d.strength.phaseWeek })); const f = f0 && { ...f0, ex: lowImpact(f0.ex) }; return S.express?.[date] ? expressSession(f, S.express[date]) : f; };
   S.wo = S.wo || {}; const state = (S.wo[date] ||= { block: 0, ticks: {} });
   openWorkout({
-    date, session: make(), refresh: make, refuel: (() => { const dd = dayFor(date); const f = dd && fuelPlan(dd, latestWeight()); return f ? f.short[1].replace(/^Now: /, '') : ''; })(), times: S.times, setTime: (id, secs) => { S.times[id] = secs; save(); }, notes: S.exNotes, setNote: (id, txt) => { if (txt) S.exNotes[id] = txt; else delete S.exNotes[id]; save(); }, warmup: (() => { const w0 = strengthWarmup({ type: d.strength.type }); const w = w0 && { ...w0, ex: lowImpact(w0.ex) }; return w && S.express?.[date] ? { ...w, title: 'Warm-up · 2 min', note: 'Quick version: just enough to get moving before the first set.', ex: w.ex.filter((x) => !/jump-rope|skipping/i.test(x.id + x.name)).slice(0, 2) } : w; })(), lib: LIB, state, kb: kbList(),
+    date, session: make(), refresh: make, refuel: (() => { const w = latestWeight(); if (w) return `About ${Math.round(w * 0.3 / 5) * 5} g of protein in the next 2 hours. That's about 0.3 g per kilo of body weight.`; const dd = dayFor(date); const f = dd && fuelPlan(dd, null); return f ? f.short[1].replace(/^Now: /, '') : ''; })(),
+    named: (t) => named(t, 'wodone', date),
+    autosave: (session, ticks) => { record(S.exHist, sessionEntries(session, ticks, date, S.times)); S.sDone[date] = true; save(); },
+    progress: (items) => { // biggest real gain since the earliest logged session (up to ~4 months back)
+      let best = null;
+      items.forEach((e) => { const h = (S.exHist[e.id] || []).filter((x) => x.date < date && daysBetween(x.date, date) <= 130); const first = h[0]; const a = loadKg(first?.load), b = loadKg(e.kg);
+        if (a && b && b > a * 1.08 && (!best || b / a > best.r)) best = { r: b / a, txt: `${e.name.replace(/^Arm finisher: /, '').replace(/\s*\(.*?\)/g, '')}: ${first.load} → ${e.kg} since ${fmtDate(first.date, { month: 'long' })}.` }; });
+      return best?.txt || ''; }, times: S.times, setTime: (id, secs) => { S.times[id] = secs; save(); }, notes: S.exNotes, setNote: (id, txt) => { if (txt) S.exNotes[id] = txt; else delete S.exNotes[id]; save(); }, warmup: (() => { const w0 = strengthWarmup({ type: d.strength.type }); const w = w0 && { ...w0, ex: lowImpact(w0.ex) }; return w && S.express?.[date] ? { ...w, title: 'Warm-up · 2 min', note: 'Quick version: just enough to get moving before the first set.', ex: w.ex.filter((x) => !/jump-rope|skipping/i.test(x.id + x.name)).slice(0, 2) } : w; })(), lib: LIB, state, kb: kbList(),
     save: () => { store.set('wo', S.wo); },
     setLoad: (id, cur, dir) => {
       const c = /^\d+(\.\d+)?$/.test(cur) ? +cur : cur;

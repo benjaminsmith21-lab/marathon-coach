@@ -90,16 +90,38 @@ function render() {
     <div id="woRest" class="wo-rest ${timer ? '' : 'hidden'}"><span>Rest</span><b>0:00</b><div class="wo-bar"><i></i></div><button class="pb" data-wo="skiprest">Skip</button></div>`;
 
   if (st.block >= B.length) {
-    const changed = (st.changes || []).length;
+    ctx.autosave?.(ctx.session, st.ticks); // logged the moment you get here, however you leave
+    const pb = ctx.previewPBs ? ctx.previewPBs(ctx.session, st.ticks) : [];
+    const items = B.filter((b) => !b.warm).flatMap((b) => b.items);
+    const doneSets = (e) => (st.ticks[e.key] || []).slice(0, e.n).filter(Boolean).length;
+    const short = s.done < s.total * 0.6;
+    const ups = [...new Set(st.changes || [])];
+    const nameOf = (id) => (items.find((e) => e.id === id)?.name || id).replace(/^Arm finisher: /, '').replace(/\s*\(.*?\)/g, '');
+    const head = pb.length ? `New best: ${pb[0].name.replace(/^Arm finisher: /, '').replace(/\s*\(.*?\)/g, '').toLowerCase()}, ${pb[0].entry.load}.`
+      : short ? 'Short session. It still counts.'
+        : ups.length ? `Up a weight on ${nameOf(ups[0]).toLowerCase()}.` : `${(ctx.session.title || 'Session').split(':')[0]} done.`;
+    // Next session: ratings first, then rep-wave hints for anything not rated
+    const next = [];
+    items.forEach((e) => {
+      const f = ctx.feel?.[e.id]; const setsTxt = applyTime(e.sets, ctx.times?.[e.id]);
+      if (f && f.v) next.push(`<li><b>${esc(nameOf(e.id))}</b><span>${esc(ctx.feelText({ id: e.id, load: e.load, sets: setsTxt }, f.v).replace(/^Next time: /, ''))}</span></li>`);
+      else if (!f && e.wave === 2 && e.load != null && doneSets(e) >= e.n) next.push(`<li><b>${esc(nameOf(e.id))}</b><span>Top of the wave: go up a weight</span></li>`);
+    });
+    const seen = new Set(); const unrated = items.filter((e) => e.load != null && doneSets(e) > 0 && !ctx.feel?.[e.id] && !seen.has(e.id) && seen.add(e.id)); // weighted lifts only: that's where a rating changes something
+    const rateRow = (e) => { const setsTxt = applyTime(e.sets, ctx.times?.[e.id]); const loaded = e.load != null;
+      const b = (v, l) => `<button data-wo="feel" data-id="${e.id}" data-v="${v}" data-load="${esc(e.load ?? '')}" data-sets="${esc(setsTxt)}">${l}</button>`;
+      return `<div class="wo-rate"><span>${esc(nameOf(e.id))}</span><div class="wo-feel-row">${b(1, loaded ? 'Light' : 'Easy')}${b(0, 'Right')}${b(-1, loaded ? 'Heavy' : 'Hard')}</div></div>`; };
+    const prog = ctx.progress ? ctx.progress(items.filter((e) => !pb.some((p) => p.id === e.id))) : ''; // never repeat the new best
     root.innerHTML = `${top}<div class="wo-body wo-done">
-      <div class="wo-burst">${icon('trophy', 64)}</div>
-      <div class="wo-h">Session done</div>
-      <div class="wo-sum"><div><b>${s.done}</b><span>of ${s.total} sets</span></div><div><b>${B.length - (ctx.warmup ? 1 : 0)}</b><span>blocks</span></div><div><b>${changed}</b><span>weights changed</span></div></div>
-      ${s.done < s.total * 0.6 ? '<p class="muted">Shorter session than planned. That still counts; consistency beats perfection.</p>' : '<p class="muted">Logged as done. That counts towards today\'s ring.</p>'}
-      ${(() => { const pb = ctx.previewPBs ? ctx.previewPBs(ctx.session, st.ticks) : []; return pb.length ? `<div class="wo-pb">${icon('trophy', 18)}<div><b>New best${pb.length > 1 ? 's' : ''}</b><span>${pb.map((p) => `${esc(p.name)}: ${esc(p.entry.load)}`).join('<br>')}</span></div></div>` : ''; })()}
+      ${pb.length ? `<div class="wo-burst">${icon('trophy', 56)}</div>` : `<div class="wo-check">${icon('check', 34)}</div>`}
+      <div class="wo-h">${esc(ctx.named ? ctx.named(head) : head)}</div>
+      ${pb.length > 1 ? `<p class="muted">Plus ${pb.slice(1).map((p) => `${esc(p.name.replace(/\s*\(.*?\)/g, '').toLowerCase())} ${esc(p.entry.load)}`).join(', ')}.</p>` : ''}
+      ${prog ? `<p class="wo-prog-line">${icon('trending-up', 15)} ${esc(prog)}</p>` : ''}
+      <div class="wo-next"><div class="wo-next-k">Next session</div>${next.length ? `<ul>${next.join('')}</ul>` : '<p>Same weights next time. Aim for cleaner reps.</p>'}</div>
+      ${unrated.length ? `<div class="wo-next wo-rest-rate"><div class="wo-next-k">Rate the rest <span>optional</span></div>${unrated.slice(0, 5).map(rateRow).join('')}</div>` : ''}
       ${ctx.refuel ? `<div class="wo-refuel">${icon('utensils', 18)}<div><b>Refuel</b><span>${esc(ctx.refuel)}</span></div></div>` : ''}
-      <button class="btn" data-wo="finish">Save & close</button>
-      <button class="btn ghost" data-wo="back">Back to exercises</button></div>`;
+      <button class="btn" data-wo="finish">Done</button>
+      <button class="wo-link" data-wo="back">Back to exercises</button></div>`;
     return;
   }
 
@@ -198,7 +220,7 @@ function onClick(ev) {
   const b = ev.target.closest('[data-wo]'); if (!b) return;
   const st = ctx.state; const B = blocks();
   const a = b.dataset.wo;
-  if (a === 'close') { ctx.save(); close(); return; }
+  if (a === 'close') { ctx.save(); if (st.block >= B.length) ctx.onFinish(stats(), ctx.session, ctx.state.ticks); close(); return; }
   if (a === 'noteedit') { st.editNote = b.dataset.id; render(); setTimeout(() => document.getElementById('woNoteTa')?.focus(), 50); return; }
   if (a === 'notecancel') { st.editNote = null; render(); return; }
   if (a === 'notesave') { ctx.setNote(b.dataset.id, document.getElementById('woNoteTa').value.trim()); st.editNote = null; ctx.save(); render(); return; }
