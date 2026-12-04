@@ -735,3 +735,4 @@ details.adjust.watch { margin-top: 10px; border-top: 0; padding-top: 0; }
 .fuel-row.open { display: grid; grid-template-columns: 68px minmax(0, 1fr); column-gap: 12px; align-items: start; }
 .fuel-row.open .fk { padding-top: 1px; line-height: 1.2; }
 .fuel-row.open .fw { min-width: 0; }
+.db-share { margin-top: 16px; display: flex; align-items: center; justify-content: center; gap: 8px; }

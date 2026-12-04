@@ -24,6 +24,7 @@ import { buildFocus, buildStrengthFocus } from './focus.js';
 import { sleepAlert, niggleAlert, shoeAlert, symptomAlert, ironAlert, SYMPTOMS, symLabel, pfPhysioAlert, leakTrend } from './wellness.js';
 import { fetchRunDetail, syncGarmin, syncStrava, parseCsv, mergeActivities, fitnessFrom, kmOnDate, strengthOnDate, readiness, stravaAuthUrl, stravaExchange, STRAVA_REDIRECT } from './data.js';
 import { startPickers } from './picker.js';
+import { debriefImage, shareCanvas } from './share.js';
 
 // Defaults for a new install (setup fills in the rest)
 const DEFAULTS = { strengthDow: [1, 3], dryTarget: 5, club: { name: '', days: {} }, bRaces: [], raceDate: '', goal: '', raceKm: 21.0975, runDays: 4, strengthDays: 2, longDay: 6, kb: '', weeklyOverride: '', longOverride: '' };
@@ -613,8 +614,21 @@ function debriefSheet(runId) {
     ${db.fix ? `<div class="db-next"><div class="db-next-k">${icon('flag', 14)} Next run</div><p>${esc(db.fix)}</p></div>` : ''}
     ${groups.map((g) => `<div class="db-group ${g.tag}"><h4>${g.title}</h4>${g.list.map((x) => `<div class="db-item"><span class="db-ic">${icon(g.ic, 14)}</span><div><b>${esc(x.h || x.sec)}</b><p>${esc(x.long)}</p></div></div>`).join('')}</div>`).join('')}
     ${showFuel ? `<div class="db-fuelrow"><div><b>Fuel on this run</b><span>${f ? 'Tap to change' : 'Tell the coach and it reads the run properly'}</span></div><div class="db-seg">${[['all', 'All'], ['some', 'Some'], ['none', 'None']].map(([k, l]) => `<button class="${f === k ? 'on' : ''}" data-rfuel="${k}" data-rdate="${run.date}">${l}</button>`).join('')}</div></div>` : ''}
+    <button class="btn ghost db-share" id="dbShare">${icon('share', 16)} Share this debrief</button>
     ${noSplits ? `<p class="db-foot">${S.runDetail[run.id]?.fail ? 'Garmin didn\'t share per-km detail for this run, so this read uses the summary only.' : 'Per-km splits, pacing and heart-rate drift appear after the next Garmin sync.'}</p>` : ''}`);
   bindFuelChips(() => debriefSheet(runId));
+  $('#dbShare')?.addEventListener('click', async () => {
+    const b = $('#dbShare'); b.disabled = true; b.textContent = 'Making the image…';
+    try {
+      const pd = dayFor(run.date); const ttl = /long/i.test(pd?.kind || '') || run.km >= 15 ? 'Long run' : pd?.title && pd.km ? pd.title.replace(/\s*\(.*\)$/, '') : 'Run';
+      const cv = await debriefImage({ verdict: db.verdict, title: ttl, date: fmtDate(run.date, { weekday: 'short', day: 'numeric', month: 'short' }), km: run.km,
+        time: Math.floor(moving / 3600) ? `${Math.floor(moving / 3600)}:${String(Math.floor(moving % 3600 / 60)).padStart(2, '0')}` : `${Math.round(moving / 60)} min`, pace: `${fmtPaceStr(moving / run.km)}/km`, hr: run.hr,
+        splits: db.splits, points: [...db.short.map((x) => x.short), ...items.filter((x) => x.tag === 'good').map((x) => x.h)].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).slice(0, 3), next: db.fix || '', name: String(S.settings.name || '').split(' ')[0] });
+      const how = await shareCanvas(cv, `hard-yards-${run.date}.png`, db.verdict);
+      if (how === 'downloaded') toast({ t: 'Image saved', s: 'Sharing straight to apps needs the latest app install' });
+    } catch (e) { if (!/cancel/i.test(e.message || '')) toast('Couldn\'t share: ' + (e.message || 'unknown')); }
+    b.disabled = false; b.innerHTML = `${icon('share', 16)} Share this debrief`;
+  });
 }
 function bindFuelChips(after) {
   document.querySelectorAll('[data-rfuel]').forEach((b) => b.addEventListener('click', () => { S.runFuel[b.dataset.rdate] = b.dataset.rfuel; save(); after(); }));
