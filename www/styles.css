@@ -731,3 +731,7 @@ details.adjust.watch { margin-top: 10px; border-top: 0; padding-top: 0; }
 .srow-t span { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .srow > svg { color: var(--muted); flex: 0 0 auto; }
 .srow-act .srow-ic { background: rgba(255,107,44,.14); color: var(--act); } .srow-act b { color: var(--act); }
+/* Fuel sheet: one fixed label column so every row's text starts at the same line */
+.fuel-row.open { display: grid; grid-template-columns: 68px minmax(0, 1fr); column-gap: 12px; align-items: start; }
+.fuel-row.open .fk { padding-top: 1px; line-height: 1.2; }
+.fuel-row.open .fw { min-width: 0; }
