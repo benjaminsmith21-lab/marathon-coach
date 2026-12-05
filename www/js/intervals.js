@@ -26,7 +26,10 @@ function jogStep(txt, p) {
 }
 
 // Heart-rate band as % of max HR (Intervals.icu can't take absolute bpm): cap at the top, ~10% below it at the bottom
-const hrBand = (cap, max) => { const hi = Math.floor((cap / max) * 100); return `${hi - 10}-${hi}% HR`; };
+// Cap only: the floor sits around 100 bpm so the watch never nags 'heart rate too low' (which pushes you to run faster)
+const hrBand = (cap, max) => { const hi = Math.floor((cap / max) * 100); const lo = Math.max(40, Math.floor((100 / max) * 100)); return `${lo}-${hi}% HR`; };
+const OPEN_WU = 'Warmup\n- Easy, no target 10m\n\n';
+const OPEN_CD = '\n\nCooldown\n- Easy, no target 5m';
 // Long easy runs over ~90 min become time steps so the watch beeps at every gel: each new step = gel + water
 // Fuel steps are laid out in km (converted from minutes at the planned pace), so the steps add up to the
 // planned distance exactly. The watch then ends the workout at the right distance, not at a guessed time.
@@ -67,13 +70,18 @@ export function workoutText(d, p, hr = null) {
     // Base phase: hold the first half a few beats lower than the cap, so the second half doesn't fade
     const half = d.km / 2; const lowFirst = useHr && hr.firstHalf;
     const tgt = useHr ? hrBand(hr.long, hr.max) : pr(p.long);
-    const tgtAt = (k) => (lowFirst && k < half ? hrBand(hr.long - 3, hr.max) : tgt);
     if ((m = det.match(/finish with (\d+) km/))) {
       const mp = +m[1];
       return `- ${km(d.km - mp)} ${tgt}\n- Race pace ${km(mp)} ${p1(p.mp)}`;
     }
-    const est = d.km * ((p.long[0] + p.long[1]) / 2);
-    return (useHr && est >= 90 * 60 && fuelSteps(est, tgtAt, hr.fuelFor?.(d), d.km)) || (lowFirst ? `- First half ${km(Math.round(half * 10) / 10)} ${tgtAt(0)}\n- Second half ${km(Math.round((d.km - Math.round(half * 10) / 10) * 10) / 10)} ${tgt}` : `- ${km(d.km)} ${tgt}`);
+    const spk = (p.long[0] + p.long[1]) / 2; const est = d.km * spk;
+    if (!useHr) return `- ${km(d.km)} ${tgt}`;
+    // Warm-up 10 min and cool-down 5 min with no target; the capped main part fills the rest of the distance
+    const mainKm = Math.round((d.km - 15 * 60 / spk) * 10) / 10; const mh = Math.round(mainKm / 2 * 10) / 10;
+    const tgtMain = (k) => (lowFirst && k < mainKm / 2 ? hrBand(hr.long - 3, hr.max) : tgt);
+    const fp = hr.fuelFor?.(d); const fpMain = fp && { ...fp, first: Math.max(5, (fp.first || 0) - 10) };
+    const main = (est >= 90 * 60 && fuelSteps(mainKm * spk, tgtMain, fpMain, mainKm)) || (lowFirst ? `- First half ${km(mh)} ${tgtMain(0)}\n- Second half ${km(Math.round((mainKm - mh) * 10) / 10)} ${tgt}` : `- ${km(mainKm)} ${tgt}`);
+    return `${OPEN_WU}${main}${OPEN_CD}`;
   }
   if (/strides/i.test(d.title) || /strides/i.test(det)) {
     return `- ${km(Math.max(1, d.km - 0.6))} ${pr(p.easy)}\n\nStrides 6x\n- Stride 20s ${pr(p.interval)}\n- Walk/jog 40s ${pr(p.recovery)}`;
@@ -81,14 +89,15 @@ export function workoutText(d, p, hr = null) {
   if (/hill repeats/i.test(d.title)) {
     // Match the plan exactly: the watch total is the planned session length, not the club's full hour
     const total = d.min || Math.round(d.km * ((p.easy[0] + p.easy[1]) / 2) / 60);
-    return `Warmup\n- 10m Z2 HR\n\n- Hill repeats ${Math.max(10, total - 15)}m Z4 HR\n\nCooldown\n- Easy, then stop 5m Z1 HR`;
+    // No heart-rate target on the climbs: heart rate lags too far behind on short hills to steer by. Effort only.
+    return `${OPEN_WU}- Hill repeats: hard up, walk down ${Math.max(10, total - 15)}m\n\nCooldown\n- Easy, then stop 5m`;
   }
   if (/\+ marathon pace/.test(d.title) && (m = det.match(/(\d+) km @ marathon pace/))) {
     const mp = +m[1]; return `- ${km(2)} ${pr(p.easy)}\n- Marathon pace ${km(mp)} ${p1(p.mp)}\n- ${km(Math.max(0.5, d.km - 2 - mp))} ${pr(p.easy)}`;
   }
   if (d.title === 'Hills') {
     const reps = (det.match(/(\d+)×60 s/) || [])[1] || 6;
-    return `${wu}\nHills ${reps}x\n- Hard uphill 60s Z5 HR\n- Jog down 90s Z1 HR${cd}`;
+    return `${OPEN_WU}Hills ${reps}x\n- Hard uphill 60s\n- Jog down 90s${OPEN_CD}`;
   }
   if (d.title === 'Race-week tune-up') {
     return `- ${km(3)} ${pr(p.easy)}\n\n4x\n- Marathon pace 1m ${p1(p.mp)}\n- Easy 1m ${pr(p.easy)}\n\n- ${km(1)} ${pr(p.easy)}`;
@@ -103,10 +112,15 @@ export function workoutText(d, p, hr = null) {
   if ((m = det.match(/(\d+)\s*min continuous @ threshold/))) return `${wu}\n- ${m[1]}m ${pr(p.tempo)}${cd}`;
   if ((m = det.match(/([\d.]+)\s*km continuous @ threshold/))) return `${wu}\n- ${km(+m[1])} ${pr(p.tempo)}${cd}`;
   if ((m = det.match(/([\d.]+)\s*km @ marathon pace/))) return `${wu}\n- Marathon pace ${km(+m[1])} ${p1(p.mp)}${cd}`;
-  if (d.hillSprints) return `- ${km(Math.max(1, d.km - 0.8))} ${useHr ? hrBand(hr.easy, hr.max) : pr(p.easy)}\n\nHill sprints 7x\n- Sprint uphill 10s Z5 HR\n- Walk back down 90s Z1 HR`;
+  if (d.hillSprints) return `- ${km(Math.max(1, d.km - 0.8))} ${useHr ? hrBand(hr.easy, hr.max) : pr(p.easy)}\n\nHill sprints 7x\n- Sprint uphill 10s\n- Walk back down 90s`;
   // Easy / recovery / shake-out / anything else
   const rng = /recovery|shake/i.test(d.title) ? p.recovery : p.easy;
-  if (useHr) return `- ${km(d.km)} ${hrBand(/recovery|shake/i.test(d.title) ? hr.easy - 5 : hr.easy, hr.max)}`;
+  if (useHr) {
+    const band = hrBand(/recovery|shake/i.test(d.title) ? hr.easy - 5 : hr.easy, hr.max);
+    const spk = (p.easy[0] + p.easy[1]) / 2; const main = Math.round((d.km - 15 * 60 / spk) * 10) / 10;
+    // 10 min warm-up with no target (heart rate takes a while to settle), capped main run, 5 min cool-down
+    return main >= 2 ? `${OPEN_WU}- ${km(main)} ${band}${OPEN_CD}` : `- ${km(d.km)} ${band}`;
+  }
   return `- ${km(d.km)} ${pr(rng)}`;
 }
 
