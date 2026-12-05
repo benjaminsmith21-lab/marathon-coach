@@ -742,3 +742,4 @@ details.adjust.watch { margin-top: 10px; border-top: 0; padding-top: 0; }
 .sp-img img { width: 100%; height: 100%; object-fit: cover; object-position: top; }
 .sp-opt.on .sp-img { border-color: var(--act); }
 .sp-opt:not([data-look="full"]) .sp-img img { object-fit: contain; }
+.adjust .adj-list { margin-top: 10px; background: var(--panel2); } .adjust .adj-list .srow-ic { background: var(--panel); }

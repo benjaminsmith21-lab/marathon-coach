@@ -1654,34 +1654,42 @@ function openDay(date) {
     ${acts.length ? `<h2>Logged</h2>${acts.map((a) => a.type === 'run' && a.km ? `<button class="act-row act-btn" data-debrief="${a.id}"><span class="muted">${icon('chart-line', 14)}</span><span>${esc(a.name || 'Run')}</span><b>${a.km} km</b>${icon('chevron-right', 15)}</button>` : `<div class="act-row"><span class="muted">${a.type}</span><span>${esc(a.name || '')}</span><b>${a.km ? a.km + ' km' : fmtDuration(a.sec)}</b></div>`).join('')}` : ''}
     ${(() => { const rr = allRaces().find((r) => r.date === date); return rr ? `<button class="btn" id="rpOpen" style="margin-top:12px">${icon('flag', 16)} Race plan</button>` : ''; })()}
     <details class="adjust"><summary>${icon('sliders-horizontal', 16)} Adjust this day</summary>
-    ${d.kind === 'long' ? `<button class="btn" id="mvLong" style="margin-top:4px">${icon('calendar', 16)} Move long run to another day</button>` : ''}
-    ${(d.strength || d.km) && d.kind !== 'race' && date >= today() ? `<button class="btn ghost" id="sotDay">${icon('timer', 16)} Short on time?</button>` : ''}
-    <button class="btn ghost" id="swapBtn">${icon('arrow-left-right', 16)} Swap with another day</button>
-    <div class="btns"><button class="btn ghost" id="mkEasy">Make easy</button><button class="btn ghost" id="mkRest">Make rest</button></div>
-    <div class="btns"><button class="btn ghost" id="rmStr">${d.strength ? 'Drop strength' : 'Add strength'}</button><button class="btn ghost" id="reset">Reset day</button></div>
-    <button class="btn ghost" id="pauseBtn">${icon('pause', 16)} Sick or away? Pause the plan</button></details>
+    ${(() => { const row = (id, ic, t, sub, cls = '') => `<button class="srow ${cls}" id="${id}"><span class="srow-ic">${icon(ic, 18)}</span><span class="srow-t"><b>${t}</b><span>${sub}</span></span>${icon('chevron-right', 16)}</button>`;
+      const isRest = d.kind === 'rest' && !d.strength; const future = date >= today();
+      return `<div class="sgroup-l adj-list">${[
+        !isRest && d.kind !== 'race' ? row('mkRest', 'moon', 'Rest instead', d.strength && !d.km ? 'Skip this session. Nothing else moves.' : 'Take the day off. Nothing else moves.') : '',
+        d.kind !== 'easy' && d.kind !== 'race' ? row('mkEasy', 'footprints', d.km ? 'Make it an easy run' : 'Easy run instead', 'Relaxed and conversational') : '',
+        (d.strength || d.km) && d.kind !== 'race' && future ? row('sotDay', 'timer', 'Short on time?', 'A 10, 20 or 30-minute version') : '',
+        d.kind === 'long' ? row('mvLong', 'calendar', 'Move the long run', 'Pick another day this week') : '',
+        row('swapBtn', 'arrow-left-right', 'Swap with another day', 'Trade this day for another'),
+        d.strength && d.km ? row('rmStr', 'dumbbell', 'Drop the strength session', 'Keep the run') : !d.km ? row('rmStr', 'dumbbell', 'Add a strength session', 'Uses this phase\'s session') : '',
+        d.overridden ? row('reset', 'refresh-cw', 'Back to the plan', 'Undo changes to this day') : '',
+        row('pauseBtn', 'pause', 'Sick or away?', 'Pause the plan and pick up after'),
+      ].join('')}</div>`; })()}
+    </details>
     <button class="btn" id="close">Done</button>`);
   const close = () => { $('#sheet').classList.add('hidden'); render(); };
   const strip = (x) => { const { date: _d, overridden: _o, phase: _p, busy: _b, ...rest } = x; if (rest.kind === 'strength') { rest.kind = 'rest'; rest.title = 'Rest'; rest.detail = 'Full rest or a gentle walk.'; } return rest; };
   $('#sheetWo')?.addEventListener('click', () => { $('#sheet').classList.add('hidden'); startWorkout(date); });
-  $('#swapBtn').addEventListener('click', () => pickDaySheet(date, `Swap ${fmtDate(date, { weekday: 'long' })} with…`, false, (other) => {
+  $('#swapBtn')?.addEventListener('click', () => pickDaySheet(date, `Swap ${fmtDate(date, { weekday: 'long' })} with…`, false, (other) => {
     const a = strip(dayFor(date)), b = strip(dayFor(other));
     S.overrides[date] = b; S.overrides[other] = a; save(); $('#sheet').classList.add('hidden'); render(); toast({ t: 'Days swapped', s: `${fmtDate(date, { weekday: 'short' })} ↔ ${fmtDate(other, { weekday: 'short' })}` });
   }));
   $('#sotDay')?.addEventListener('click', () => shortOnTimeSheet(date));
   $('#scrDone')?.addEventListener('click', () => { S.settings.screensSet = true; save(); toast('Got it. No more screen tips.'); openDay(date); });
   $('#mvLong')?.addEventListener('click', () => pickDaySheet(date, 'Move the long run to…', true, (to, block) => moveLongRun(date, to, block)));
-  $('#mkEasy').addEventListener('click', () => { S.overrides[date] = { ...strip(d), kind: 'easy', title: 'Easy run', km: d.km || 6, pace: 'easy', paceText: paceLabel(p, 'easy'), detail: 'Relaxed, conversational.' }; save(); close(); });
-  $('#mkRest').addEventListener('click', () => { S.overrides[date] = { ...strip(d), kind: 'rest', title: 'Rest', km: 0, pace: null, paceText: '', detail: 'Rest day.' }; save(); close(); });
+  // Rest and easy replace the whole day, strength included: one session a day, and a rest day means rest
+  $('#mkEasy')?.addEventListener('click', () => { const { strength: _s, prehab: _p, ...base } = strip(d); S.overrides[date] = { ...base, kind: 'easy', title: 'Easy run', km: d.km || 6, pace: 'easy', paceText: paceLabel(p, 'easy'), detail: 'Relaxed, conversational.' }; save(); close(); toast('Switched to an easy run'); });
+  $('#mkRest')?.addEventListener('click', () => { const { strength: _s, prehab: _p, ...base } = strip(d); S.overrides[date] = { ...base, kind: 'rest', title: 'Rest', km: 0, pace: null, paceText: '', detail: 'Rest day. Recovery is training too.' }; save(); close(); toast({ t: 'Rest day', s: 'Nothing else in the plan moves' }); });
   $('#rpOpen')?.addEventListener('click', () => racePlanSheet(allRaces().find((r) => r.date === date)));
   $('#pauseBtn')?.addEventListener('click', () => pauseSheet(date >= today() ? today() : date));
-  $('#rmStr').addEventListener('click', () => {
+  $('#rmStr')?.addEventListener('click', () => {
     const base = strip(d);
     if (d.strength) delete base.strength;
     else { const src = S.plan.weeks.filter((x) => x.phase === w.phase).flatMap((x) => x.days).find((x) => x.strength); base.strength = src?.strength || null; }
     S.overrides[date] = base; save(); close();
   });
-  $('#reset').addEventListener('click', () => { delete S.overrides[date]; save(); close(); });
+  $('#reset')?.addEventListener('click', () => { delete S.overrides[date]; save(); close(); toast('Back to the plan'); });
   $('#close').addEventListener('click', close);
 }
 
