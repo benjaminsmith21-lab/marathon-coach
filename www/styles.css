@@ -747,26 +747,26 @@ details.adjust.watch { margin-top: 10px; border-top: 0; padding-top: 0; }
 .poster > .p-art { position: absolute; inset: 0; z-index: 0; overflow: hidden; will-change: transform; }
 .p-art svg { width: 100%; height: 100%; display: block; }
 .p-art .sc * { animation-delay: calc(var(--t, 0s) + var(--d, 0s)); }
-@keyframes sc-glow { 0%, 100% { opacity: .2; } 50% { opacity: .34; } }
+@keyframes sc-glow { 0%, 100% { opacity: .14; transform: scale(1); } 50% { opacity: .5; transform: scale(1.14); } }
 @keyframes sc-flow { to { stroke-dashoffset: -100; } }
-@keyframes sc-drift { 0%, 100% { transform: translateX(-14px) scaleX(1.06); } 50% { transform: translateX(14px) scaleX(1.06); } }
+@keyframes sc-drift { 0%, 100% { transform: translateX(-46px) scaleX(1.14); } 50% { transform: translateX(46px) scaleX(1.14); } }
 @keyframes sc-climb { to { stroke-dashoffset: -32; } }
-@keyframes sc-lane { 0%, 100% { opacity: .2; } 30% { opacity: .75; } 60% { opacity: .2; } }
-@keyframes sc-flag { 0%, 100% { transform: rotate(-7deg); } 50% { transform: rotate(7deg); } }
+@keyframes sc-lane { 0%, 100% { opacity: .08; transform: scale(1); } 25% { opacity: 1; transform: scale(1.7, 1.25); } 55% { opacity: .08; transform: scale(1); } }
+@keyframes sc-flag { 0%, 100% { transform: rotate(-20deg) translateY(0); } 50% { transform: rotate(20deg) translateY(3px); } }
 @keyframes sc-arch { 0%, 100% { opacity: .35; } 40% { opacity: .7; } }
-@keyframes sc-star { 0%, 100% { opacity: .12; } 45% { opacity: .65; } 55% { opacity: .55; } }
-@keyframes sc-sheen { 0%, 78% { transform: translateX(-520px); } 100% { transform: translateX(560px); } }
-.sc-easy .a-glow { animation: sc-glow 10s ease-in-out infinite; }
-.sc-easy .a-flow { animation: sc-flow 60s linear infinite; }
+@keyframes sc-star { 0%, 100% { opacity: .05; transform: scale(.7); } 45% { opacity: 1; transform: scale(1.5); } 60% { opacity: .7; transform: scale(1.1); } }
+@keyframes sc-sheen { 0%, 65% { transform: translateX(-520px); } 100% { transform: translateX(560px); } }
+.sc-easy .a-glow { transform-box: fill-box; transform-origin: center; animation: sc-glow 8s ease-in-out infinite; }
+.sc-easy .a-flow { animation: sc-flow 22s linear infinite; opacity: .7; }
 .sc-long .a-drift { transform-origin: 400px 300px; animation: sc-drift 40s ease-in-out infinite; }
-.sc-long .a-d0 { animation-duration: 64s; } .sc-long .a-d1 { animation-duration: 52s; } .sc-long .a-d2 { animation-duration: 44s; } .sc-long .a-d3 { animation-duration: 36s; }
+.sc-long .a-d0 { animation-duration: 34s; } .sc-long .a-d1 { animation-duration: 28s; } .sc-long .a-d2 { animation-duration: 23s; } .sc-long .a-d3 { animation-duration: 19s; }
 .sc-quality .a-climb { animation: sc-climb 4s linear infinite; }
-.sc-mp .a-lane { animation: sc-lane 2.8s ease-in-out infinite; --d: calc(var(--i) * .35s); }
+.sc-mp .a-lane { transform-box: fill-box; transform-origin: center; animation: sc-lane 2.2s ease-in-out infinite; --d: calc(var(--i) * .26s); }
 .sc-race .a-flag { transform-box: fill-box; transform-origin: 50% 0; animation: sc-flag 3.2s ease-in-out infinite; --d: calc(var(--i) * -.45s); }
 .sc-race .a-arch { animation: sc-arch 2.6s ease-in-out 1; }
-.sc-rest .a-star { animation: sc-star 9s ease-in-out infinite; --d: calc(var(--i) * -1.37s); }
-.sc-rest .a-star:nth-child(3n) { animation-duration: 12s; } .sc-rest .a-star:nth-child(4n) { animation-duration: 7s; }
-.sc-strength .a-sheen { animation: sc-sheen 12s ease-in-out infinite; }
+.sc-rest .a-star { transform-box: fill-box; transform-origin: center; animation: sc-star 6s ease-in-out infinite; --d: calc(var(--i) * -1.37s); }
+.sc-rest .a-star:nth-child(3n) { animation-duration: 8s; } .sc-rest .a-star:nth-child(4n) { animation-duration: 4.5s; }
+.sc-strength .a-sheen { animation: sc-sheen 8s ease-in-out infinite; }
 /* Done: one soft shimmer, then the scene settles and holds still */
 .poster.is-done .p-art .sc * { animation-play-state: paused; }
 .poster.just-done .p-art::after { content: ''; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(255,255,255,.10) 50%, transparent 70%); transform: translateX(-100%); animation: done-sheen 2.2s ease-out 1 forwards; }
