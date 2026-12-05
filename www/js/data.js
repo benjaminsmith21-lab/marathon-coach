@@ -46,6 +46,8 @@ export function normGarminActivity(a) {
       te: num(a.aerobicTrainingEffect, 1), tean: num(a.anaerobicTrainingEffect, 1), teLabel: a.trainingEffectLabel || null, load: num(a.activityTrainingLoad),
       stride: num(a.avgStrideLength), gct: num(a.avgGroundContactTime), vo: num(a.avgVerticalOscillation, 1),
       fast1k: num(a.fastestSplit_1000), start: a.startTimeLocal ? String(a.startTimeLocal).slice(11, 16) : null,
+      lat: a.startLatitude != null ? Math.round(a.startLatitude * 100) / 100 : null, lon: a.startLongitude != null ? Math.round(a.startLongitude * 100) / 100 : null,
+      startUtc: a.startTimeGMT ? String(a.startTimeGMT).replace(' ', 'T') + 'Z' : null,
       zones: [1, 2, 3, 4, 5].some((z) => a[`hrTimeInZone_${z}`] != null) ? [1, 2, 3, 4, 5].map((z) => Math.round(a[`hrTimeInZone_${z}`] || 0)) : null,
     }),
   };

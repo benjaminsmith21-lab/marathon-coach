@@ -776,3 +776,8 @@ details.adjust.watch { margin-top: 10px; border-top: 0; padding-top: 0; }
 @media (prefers-reduced-motion: reduce) { .p-art .sc *, .poster.just-done .p-art::after { animation: none !important; } }
 .poster .p-art .sc [class*="a-"] { animation-delay: calc(var(--t, 0s) + var(--d, 0s)); }
 .poster .p-art .sc-race .a-arch { animation-delay: .4s; }
+/* Fuel log on long runs: gels and bottles, carbs per hour worked out */
+.db-fuel.fl { display: grid; gap: 8px; background: var(--panel2); border-radius: 14px; padding: 12px 14px; margin-top: 12px; }
+.fl-h { display: flex; justify-content: space-between; align-items: center; font-weight: 600; } .fl-ph { color: var(--act); font-variant-numeric: tabular-nums; }
+.fl-step { display: grid; grid-template-columns: 1fr 40px 36px 40px; align-items: center; gap: 6px; font-size: 14px; color: var(--soft); }
+.fl-step .pb { padding: 6px 0; font-size: 18px; } .fl-step b { text-align: center; font-size: 17px; color: var(--text); font-variant-numeric: tabular-nums; }

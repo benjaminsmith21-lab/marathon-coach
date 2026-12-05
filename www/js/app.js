@@ -2,7 +2,7 @@ import { BUILD } from './version.js';
 import { openWorkout } from './workout.js';
 import { icon } from './icons.js';
 import { coachNote, repeatOffences } from './coach.js';
-import { fuelPlan as fuelPlanRaw, DIY_DRINK, caffeinePlan, longRunFuel } from './fuel.js';
+import { fuelPlan as fuelPlanRaw, DIY_DRINK, DRINK_G, caffeinePlan, longRunFuel } from './fuel.js';
 import { activePause, returnInfo, pauseAdjust, detectGap, REASONS } from './pause.js';
 import { exportBackup, readBackupFile, summarise, restore } from './backup.js';
 import { predict, fmtRace } from './predict.js';
@@ -68,6 +68,8 @@ const S = {
   setPage: null,
   drinks: store.get('drinks', {}),
   symptoms: store.get('symptoms', {}),
+  runWx: store.get('runWx', {}),
+  fuelLog: store.get('fuelLog', {}),
   pfDone: store.get('pfDone', {}),
   leakLog: store.get('leakLog', {}),
   hrvHist: store.get('hrvHist', {}),
@@ -97,7 +99,7 @@ async function doPush(manual) {
 const save = () => {
   schedulePush();
   store.set('settings', S.settings); store.set('activities', S.activities); store.set('recovery', S.recovery);
-  store.set('plan', S.plan); store.set('overrides', S.overrides); store.set('feel', S.feel); store.set('symptoms', S.symptoms); store.set('pfDone', S.pfDone); store.set('leakLog', S.leakLog); store.set('repAdj', S.repAdj); store.set('lastSync', S.lastSync); store.set('niggles', S.niggles); store.set('weights', S.weights); store.set('loads', S.loads); store.set('loadLog', S.loadLog); store.set('exNotes', S.exNotes); store.set('exTimes', S.times); store.set('fueled', S.fueled); store.set('prehabDone', S.prehabDone); store.set('runDetail', S.runDetail); store.set('runFuel', S.runFuel); store.set('dbHist', S.dbHist); store.set('sleepHist', S.sleepHist); store.set('alertsSeen', S.alertsSeen); store.set('sleepNights', S.sleepNights); store.set('express', S.express); store.set('sDone', S.sDone); store.set('busy', S.busy); store.set('drinks', S.drinks); store.set('hrvHist', S.hrvHist); store.set('vo2Hist', S.vo2Hist); store.set('pauses', S.pauses); store.set('predHist', S.predHist); store.set('exHist', S.exHist); store.set('raceKit', S.raceKit); store.set('pbs', S.pbs); store.set('sleepHist', S.sleepHist); store.set('mobility', S.mobility);
+  store.set('plan', S.plan); store.set('overrides', S.overrides); store.set('feel', S.feel); store.set('symptoms', S.symptoms); store.set('runWx', S.runWx); store.set('fuelLog', S.fuelLog); store.set('pfDone', S.pfDone); store.set('leakLog', S.leakLog); store.set('repAdj', S.repAdj); store.set('lastSync', S.lastSync); store.set('niggles', S.niggles); store.set('weights', S.weights); store.set('loads', S.loads); store.set('loadLog', S.loadLog); store.set('exNotes', S.exNotes); store.set('exTimes', S.times); store.set('fueled', S.fueled); store.set('prehabDone', S.prehabDone); store.set('runDetail', S.runDetail); store.set('runFuel', S.runFuel); store.set('dbHist', S.dbHist); store.set('sleepHist', S.sleepHist); store.set('alertsSeen', S.alertsSeen); store.set('sleepNights', S.sleepNights); store.set('express', S.express); store.set('sDone', S.sDone); store.set('busy', S.busy); store.set('drinks', S.drinks); store.set('hrvHist', S.hrvHist); store.set('vo2Hist', S.vo2Hist); store.set('pauses', S.pauses); store.set('predHist', S.predHist); store.set('exHist', S.exHist); store.set('raceKit', S.raceKit); store.set('pbs', S.pbs); store.set('sleepHist', S.sleepHist); store.set('mobility', S.mobility);
 };
 const $ = (sel, el = document) => el.querySelector(sel);
 const view = $('#view');
@@ -543,7 +545,7 @@ function debriefFor(run, record = false) {
   const db = buildDebrief({
     run, plan: dayFor(run.date), splits: S.runDetail[run.id]?.splits || null, acts: S.activities, caps: hrCaps(), cadTarget: cadenceTarget(run.date),
     raceDate: S.settings.raceDate, raceName: raceName(), raceKm: raceKm(), birthday: S.settings.birthday || '', bRaces: (S.settings.bRaces || []).filter((b) => b.date),
-    fuel: S.runFuel[run.date], hist: { runs: prior, v }, daysBetween, fmtDate, readiness: run.date === today() ? readiness(S.recovery)?.level : null,
+    fuel: S.runFuel[run.date], wx: wxOf(run), hist: { runs: prior, v }, daysBetween, fmtDate, readiness: run.date === today() ? readiness(S.recovery)?.level : null,
     week: w && lastRun ? { phase: w.phase, n: w.week, actual: actualKm(w), planned: plannedKm(w), lastRun } : null,
   });
   if (record && db && !(S.dbHist.runs || []).some((h) => h.date === run.date)) {
@@ -553,7 +555,14 @@ function debriefFor(run, record = false) {
   return db;
 }
 function fuelChips(date) {
-  return `<div class="db-fuel"><span>Fuel taken?</span>${[['all', 'All of it'], ['some', 'Some'], ['none', 'None']].map(([k, l]) => `<button class="pb ${S.runFuel[date] === k ? 'on' : ''}" data-rfuel="${k}" data-rdate="${date}">${l}</button>`).join('')}</div>`;
+  // Log exactly what went in, so carbs per hour can be tracked toward 60 g. Starts from the plan's amounts.
+  const f = S.fuelLog[date]; const pd = dayFor(date); const plan = runFuel(pd) || {};
+  const gels = f?.gels ?? plan.gels ?? 0, drinks = f?.drinks ?? (plan.diy ? 1 : 0);
+  const run = S.activities.find((a) => a.date === date && a.type === 'run' && a.km >= 10);
+  const g = gels * gelG() + drinks * DRINK_G; const ph = run ? Math.round(g / ((run.moving || run.sec) / 3600)) : null;
+  const step = (k, v, l) => `<div class="fl-step"><span>${l}</span><button class="pb" data-fl="${k}" data-dv="-1" data-rdate="${date}">−</button><b>${v}</b><button class="pb" data-fl="${k}" data-dv="1" data-rdate="${date}">+</button></div>`;
+  return `<div class="db-fuel fl"><div class="fl-h"><span>What did you take?</span>${ph != null ? `<b class="fl-ph">${ph} g/hr</b>` : ''}</div>${step('gels', gels, `Gels (${gelG()} g)`)}${step('drinks', drinks, `Drink bottles (${DRINK_G} g)`)}
+    ${f ? '<div class="small muted">Logged. Adjust any time.</div>' : `<button class="btn ghost sm" data-flsave="${date}" data-g="${gels}" data-dk="${drinks}">That's right</button>`}</div>`;
 }
 // The chart changes with the run: easy runs show heart rate against the cap (the brief), paced runs show pace on an honest scale.
 function splitsChart(db) {
@@ -624,7 +633,7 @@ function debriefSheet(runId) {
     ${splitsChart(db)}
     ${db.fix ? `<div class="db-next"><div class="db-next-k">${icon('flag', 14)} Next run</div><p>${esc(db.fix)}</p></div>` : ''}
     ${groups.map((g) => `<div class="db-group ${g.tag}"><h4>${g.title}</h4>${g.list.map((x) => `<div class="db-item"><span class="db-ic">${icon(g.ic, 14)}</span><div><b>${esc(x.h || x.sec)}</b><p>${esc(x.long)}</p></div></div>`).join('')}</div>`).join('')}
-    ${showFuel ? `<div class="db-fuelrow"><div><b>Fuel on this run</b><span>${f ? 'Tap to change' : 'Tell the coach and it reads the run properly'}</span></div><div class="db-seg">${[['all', 'All'], ['some', 'Some'], ['none', 'None']].map(([k, l]) => `<button class="${f === k ? 'on' : ''}" data-rfuel="${k}" data-rdate="${run.date}">${l}</button>`).join('')}</div></div>` : ''}
+    ${showFuel ? fuelChips(run.date) : ''}
     <button class="btn ghost db-share" id="dbShare">${icon('share', 16)} Share this debrief</button>
     ${noSplits ? `<p class="db-foot">${S.runDetail[run.id]?.fail ? 'Garmin didn\'t share per-km detail for this run, so this read uses the summary only.' : 'Per-km splits, pacing and heart-rate drift appear after the next Garmin sync.'}</p>` : ''}`);
   bindFuelChips(() => debriefSheet(runId));
@@ -638,8 +647,45 @@ function debriefSheet(runId) {
   });
 }
 function bindFuelChips(after) {
+  const sync = (date) => { const f = S.fuelLog[date]; const plan = runFuel(dayFor(date)) || {}; const want = (plan.gels || 0) + (plan.diy ? 1 : 0); const got = (f.gels || 0) + (f.drinks || 0); S.runFuel[date] = got === 0 ? 'none' : got >= want ? 'all' : 'some'; };
+  document.querySelectorAll('[data-fl]').forEach((b) => b.addEventListener('click', () => { const d = b.dataset.rdate; const plan = runFuel(dayFor(d)) || {};
+    const f = (S.fuelLog[d] ||= { gels: plan.gels || 0, drinks: plan.diy ? 1 : 0 }); f[b.dataset.fl] = Math.max(0, Math.min(12, (f[b.dataset.fl] || 0) + +b.dataset.dv)); sync(d); save(); after(); }));
+  document.querySelectorAll('[data-flsave]').forEach((b) => b.addEventListener('click', () => { const d = b.dataset.flsave; S.fuelLog[d] = { gels: +b.dataset.g, drinks: +b.dataset.dk }; sync(d); save(); after(); }));
   document.querySelectorAll('[data-rfuel]').forEach((b) => b.addEventListener('click', () => { S.runFuel[b.dataset.rdate] = b.dataset.rfuel; save(); after(); }));
 }
+// Weather for each run: the actual temperature and dew point at its start point and hours, from Open-Meteo
+// (free, no account; national weather-model data). Location is rounded to about 1 km before it's sent.
+async function syncWeather(log = () => {}) {
+  const want = S.activities.filter((a) => a.type === 'run' && a.lat != null && a.lon != null && a.startUtc && !S.runWx[a.id] && daysBetween(a.date, today()) <= 60 && daysBetween(a.date, today()) >= 0).slice(0, 8);
+  for (const a of want) {
+    try {
+      const day = a.startUtc.slice(0, 10);
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${a.lat}&longitude=${a.lon}&hourly=temperature_2m,dew_point_2m,relative_humidity_2m,apparent_temperature,wind_speed_10m&timezone=GMT&start_date=${addDays(day, -1)}&end_date=${addDays(day, 1)}`;
+      let r = await fetch(url);
+      if (!r.ok) r = await fetch(url.replace(/&start_date=[^&]+&end_date=[^&]+/, `&past_days=${Math.min(92, daysBetween(day, today()) + 2)}&forecast_days=1`)); // fallback form
+      if (!r.ok) throw new Error('HTTP ' + r.status); const j = await r.json(); const h = j.hourly; if (!h?.time) throw new Error('no data');
+      const t0 = new Date(a.startUtc).getTime(), t1 = t0 + (a.sec || 3600) * 1000;
+      const idx = h.time.map((x, i) => [new Date(x + ':00Z').getTime(), i]).filter(([t]) => t >= t0 - 1800e3 && t <= t1 + 1800e3).map(([, i]) => i);
+      if (!idx.length) throw new Error('no hours');
+      const avg = (k) => Math.round(idx.reduce((s2, i) => s2 + (h[k][i] ?? 0), 0) / idx.length * 10) / 10;
+      S.runWx[a.id] = { t: avg('temperature_2m'), dp: avg('dew_point_2m'), rh: Math.round(avg('relative_humidity_2m')), feels: avg('apparent_temperature'), wind: Math.round(avg('wind_speed_10m')) };
+    } catch (e) { log('Weather unavailable: ' + e.message); S.runWx[a.id] = { fail: true, at: Date.now() }; }
+  }
+  Object.keys(S.runWx).forEach((k) => { if (S.runWx[k].fail && Date.now() - S.runWx[k].at > 864e5) delete S.runWx[k]; });
+  save();
+}
+const wxOf = (a) => { const w = S.runWx[a?.id]; return w && !w.fail ? w : null; };
+// First half vs second half from the per-km splits: pace, heart rate and aerobic decoupling (Pa:HR)
+function halvesOf(a) {
+  const sp = (S.runDetail[a?.id]?.splits || []).filter((x) => x.sec > 0 && x.d > 0); if (sp.length < 4) return null;
+  const tot = sp.reduce((s2, x) => s2 + x.d, 0); let acc = 0; const H = [{ d: 0, sec: 0, hrs: 0 }, { d: 0, sec: 0, hrs: 0 }];
+  sp.forEach((x) => { const h = acc + x.d / 2 < tot / 2 ? H[0] : H[1]; h.d += x.d; h.sec += x.sec; h.hrs += (x.hr || 0) * x.sec; acc += x.d; });
+  const f = H.map((h) => ({ pace: h.sec / h.d, hr: h.hrs ? h.hrs / h.sec : null }));
+  const dec = f[0].hr && f[1].hr ? (((f[1].hr * f[1].pace) / (f[0].hr * f[0].pace)) - 1) * 100 : null;
+  return { a: f[0], b: f[1], dec: dec == null ? null : Math.round(dec * 10) / 10 };
+}
+// Carbs per hour on long runs, from what you logged (gels + bottles of your drink mix)
+function carbsPerHour(a) { const f = S.fuelLog[a?.date]; if (!f || !a?.sec) return null; const g = (f.gels || 0) * gelG() + (f.drinks || 0) * DRINK_G; return { g, perH: Math.round(g / ((a.moving || a.sec) / 3600)) }; }
 async function syncRunDetails(log = () => {}) {
   const want = S.activities.filter((a) => a.src === 'garmin' && a.type === 'run' && a.km >= 2 && daysBetween(a.date, today()) <= 21
     && (!S.runDetail[a.id] || (S.runDetail[a.id].fail && Date.now() - S.runDetail[a.id].at > 864e5))).slice(0, 6);
@@ -746,8 +792,24 @@ function coachHtml() {
 
 // ---------- Weekly check-in export ----------
 function fmtRun(a) {
-  const pace = a.km && a.sec ? fmtPaceStr(a.sec / a.km) : '';
-  return `${a.km} km${pace ? ' @ ' + pace + '/km' : ''}${a.hr ? ', HR ' + a.hr : ''}${a.cad ? ', cadence ' + a.cad : ''}`;
+  const pace = a.km && a.sec ? fmtPaceStr((a.moving || a.sec) / a.km) : '';
+  const dur = a.sec ? (a.sec >= 3600 ? `${Math.floor(a.sec / 3600)}:${String(Math.floor(a.sec % 3600 / 60)).padStart(2, '0')}` : `${Math.round(a.sec / 60)} min`) : '';
+  const w = wxOf(a); const h = halvesOf(a); const c = carbsPerHour(a); const long = (a.moving || a.sec) >= 3600;
+  const bits = [`${a.km} km${dur ? ' in ' + dur : ''}${pace ? ' @ ' + pace + '/km' : ''}`, a.hr ? `HR ${a.hr}${a.maxHr ? ' (max ' + a.maxHr + ')' : ''}` : '', a.gain ? `+${a.gain} m climb` : '', a.cad ? `cadence ${a.cad}` : '', a.start ? `start ${a.start}` : '',
+    w ? `${Math.round(w.t)}°C, dew point ${Math.round(w.dp)}, humidity ${w.rh}%${w.wind >= 20 ? `, wind ${w.wind} km/h` : ''}` : '',
+    long && h ? `1st half ${fmtPaceStr(h.a.pace)}/km${h.a.hr ? ' HR ' + Math.round(h.a.hr) : ''}, 2nd half ${fmtPaceStr(h.b.pace)}/km${h.b.hr ? ' HR ' + Math.round(h.b.hr) : ''}${h.dec != null ? `, decoupling ${h.dec}%` : ''}` : '',
+    long ? (c ? `fuel ${c.g} g carbs = ${c.perH} g/hr` : S.runFuel[a.date] ? `fuel: ${S.runFuel[a.date]} of plan` : 'fuel not logged') : '',
+    a.te ? `aerobic TE ${a.te}` : ''];
+  return bits.filter(Boolean).join(', ');
+}
+// Strength line for the check-in: which session, full or express, sets done, weight changes that day
+function fmtStrength(d) {
+  const done = S.sDone[d.date] || strengthOnDate(S.activities, d.date); const ex = S.express?.[d.date];
+  const ents = Object.values(S.exHist).flatMap((h) => h.filter((x) => x.date === d.date));
+  const sets = ents.length ? `${ents.reduce((s2, x) => s2 + (x.done || 0), 0)}/${ents.reduce((s2, x) => s2 + (x.n || 0), 0)} sets` : '';
+  const ch = S.loadLog.filter((x) => x.date === d.date).map((x) => `${x.id} → ${typeof x.load === 'number' ? x.load + 'kg' : x.load}`);
+  const base = (typeof dayForBase === 'function' ? dayForBase(d.date)?.strength?.title : null) || d.strength.title;
+  return `${base.replace(/^Express strength.*$/, 'Strength')}${ex ? ` · Express ${ex} min` : ' · Full'}${done ? ` ✓${sets ? ' ' + sets : ''}` : d.date <= today() ? ' ✗ not done' : ''}${ch.length ? ` · ${ch.join(', ')}` : ''}`;
 }
 function fmtPaceStr(s) { s = Math.round(s); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
 function checkinText(mon) {
@@ -760,12 +822,19 @@ function checkinText(mon) {
   L.push('');
   weekDays(w).forEach((d, i) => {
     const runs = S.activities.filter((a) => a.date === d.date && a.type === 'run');
-    const plan = d.km ? `${d.title} ${d.km} km` : d.title;
+    const plan = d.km ? `${d.title} ${d.km} km` : d.strength && !d.km ? 'Strength day' : d.title;
     const did = runs.length ? runs.map(fmtRun).join(' + ') : (d.km && d.date <= today() ? 'MISSED' : '');
-    const st = d.strength ? ` | ${d.kind === 'strength' ? 'Done' : 'Strength: ' + d.strength.title} ${S.sDone[d.date] || strengthOnDate(S.activities, d.date) ? '✓' : (d.date <= today() ? '✗' : '')}` : '';
+    const st = d.strength ? ` | Strength: ${fmtStrength(d)}` : '';
     const nb = S.niggles[d.date]; const dr = S.drinks[addDays(d.date, 1)]; // logged the next morning
     L.push(`${DAY_NAMES[i]}: ${plan}${did ? ' → ' + did : ''}${st}${nb && nb.pain ? ` | Pain ${nb.pain}/10 ${nb.area}` : ''}${dr != null ? ` | Drinks that night: ${dr === 0 ? 'none' : dr === 1 ? '1–2' : '3+'}` : ''}${S.mobility[d.date] ? ` | ${mobName()} ✓` : ''}`);
   });
+  const wkRuns = S.activities.filter((a) => a.type === 'run' && a.date >= mon && a.date <= sun);
+  const wxs = wkRuns.map(wxOf).filter(Boolean);
+  if (wxs.length) { const hot = wxs.filter((w) => w.t >= 22 || w.dp >= 16).length; L.push(`Conditions: runs averaged ${Math.round(wxs.reduce((s2, w) => s2 + w.t, 0) / wxs.length)}°C, dew point ${Math.round(wxs.reduce((s2, w) => s2 + w.dp, 0) / wxs.length)}${hot ? `. ${hot} of ${wxs.length} runs were hot or humid (22°C+ or dew point 16+): heat alone adds roughly 5–10 bpm at the same pace, so read heart rate on those runs with that in mind` : '. No heat effect on heart rate this week'}.`); }
+  const tg = wkRuns.reduce((s2, a) => s2 + (a.gain || 0), 0); if (tg) L.push(`Total climbing: ${tg} m`);
+  const fuelHist = S.activities.filter((a) => a.type === 'run' && (a.moving || a.sec) >= 75 * 60 && carbsPerHour(a) && a.date <= sun).sort((a, b) => a.date.localeCompare(b.date)).slice(-5);
+  if (fuelHist.length) L.push(`Long-run fuelling trend (g carbs/hr): ${fuelHist.map((a) => `${a.date.slice(5)} ${carbsPerHour(a).perH}`).join(' → ')}. Race target 60 g/hr.`);
+  L.push(`Easy HR cap ${hrCaps().easy}, long-run cap ${hrCaps().long}.`);
   const extra = S.activities.filter((a) => a.date >= mon && a.date <= sun && a.type !== 'run');
   if (extra.length) L.push(`Other activities: ${extra.map((a) => `${a.date.slice(5)} ${a.name || a.type}`).join(', ')}`);
   L.push('');
@@ -1885,6 +1954,7 @@ async function doSync(src, log = () => {}, quiet = false) {
     }
     S.lastSync = Date.now(); save();
     if (src === 'garmin') await syncRunDetails(log);
+    await syncWeather(log);
     if (fresh.length) toast({ t: `Run logged: ${fresh[0].km} km`, s: 'Ticked off from Garmin' });
     else if (!quiet) toast(`Synced ${res.activities.length} activities`);
     render();

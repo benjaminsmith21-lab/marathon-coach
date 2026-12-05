@@ -78,6 +78,13 @@ export function buildDebrief(ctx) {
       long: `Km ${si} took ${fmtP(slow.sec / slow.d)} with ${slow.gain} m of climbing. Slowing on climbs is correct: it keeps the effort steady. Fastest was km ${fi} at ${fmtP(fast.sec / fast.d)}${fast.loss >= 15 ? `, downhill (${fast.loss} m drop)` : ''}.` });
   }
 
+  // ---------- Weather (actual conditions at the run's place and hour) ----------
+  if (ctx.wx && (ctx.wx.t >= 22 || ctx.wx.dp >= 16)) {
+    const w = ctx.wx; const sticky = w.dp >= 20 ? 'very humid' : w.dp >= 16 ? 'humid' : 'warm';
+    add({ k: 'heat', h: `Hot run: ${Math.round(w.t)}°C, dew point ${Math.round(w.dp)}`, sec: 'Conditions', tag: 'info', score: 50,
+      short: `${Math.round(w.t)}°C and ${sticky}. Heat alone pushes heart rate up 5–10 beats, so judge this one by effort.`,
+      long: `It was ${Math.round(w.t)}°C with a dew point of ${Math.round(w.dp)}°C. Dew point is the best guide to how hard heat is on a runner: above 16 feels sticky, above 20 is properly hard. Your body sends more blood to the skin to cool down, so your heart beats faster at the same pace. Expect heart rate 5 to 10 beats higher, and pace slower at the same heart rate. That isn't lost fitness.`, fix: 'On warm days, slow down to keep heart rate on target. Run early, and drink to thirst.' });
+  }
   // ---------- Heart-rate drift (aerobic decoupling) ----------
   if (sp.length >= 4 && moving >= 60 * 60 && sp.filter((x) => x.hr).length >= 4) {
     const [h1, h2] = halves(sp);
@@ -86,13 +93,13 @@ export function buildDebrief(ctx) {
     if (dec != null) {
       st.drift = Math.round(dec * 10) / 10;
       const hrUp = Math.round(h2.hr - h1.hr); st.hrUp = hrUp;
-      const heat = (r.tmin ?? 0) >= 20;
+      const heat = ctx.wx ? (ctx.wx.t >= 22 || ctx.wx.dp >= 16) : (r.tmin ?? 0) >= 20;
       const veryHilly = (r.gain || 0) / r.km >= 15;
       const nums = `${Math.round(h1.hr)} in the first half, ${Math.round(h2.hr)} in the second`;
       if (dec < 3.5) add({ k: 'drift-ok', h: 'Heart rate stayed steady', sec: 'Heart rate', tag: 'good', score: kind === 'long' ? 65 : 35,
         short: variant('drift-ok', [`Heart rate stayed steady all the way. Your endurance covers this distance.`, `Steady heart rate to the end: you're ready for longer runs.`, `No heart-rate creep in the second half. That's real endurance.`], ctx),
         long: `Your heart rate averaged ${nums}, for the same effort (pace, adjusted for hills). When it stays this steady, your endurance comfortably covers the distance. You're ready to go longer.` });
-      else if (dec >= 5 && hrUp >= 5) add({ k: 'drift-hi', h: 'Heart rate rose in the second half', sec: 'Heart rate', tag: veryHilly ? 'info' : 'warn', score: (veryHilly ? 35 : 55) + Math.min(25, dec * 2),
+      else if (dec >= 5 && hrUp >= 5) add({ k: 'drift-hi', h: 'Heart rate rose in the second half', sec: 'Heart rate', tag: veryHilly || heat ? 'info' : 'warn', score: (veryHilly || heat ? 35 : 55) + Math.min(25, dec * 2),
         short: variant('drift-hi', [`Heart rate rose ${hrUp} beats in the second half for the same effort.`, `The second half cost you more: heart rate up ${hrUp} beats at the same effort.`, `Heart rate crept up ${hrUp} beats late in the run. ${heat ? 'Heat' : kind === 'long' ? 'That\'s the edge of your endurance right now' : 'Tired legs'} showing.`], ctx),
         long: `Your heart rate averaged ${nums}, while your effort (pace, adjusted for hills) stayed about the same. A rise like this means your endurance was running short near the end. ${heat ? 'It was warm, which explains a lot of it. ' : ''}${veryHilly ? 'On a run this hilly it\'s a rough guide only: where the big climbs fall changes the numbers. ' : ''}${kind === 'long' ? 'It\'s normal when a long run is near the longest you\'ve done. Stretching that edge is exactly what long runs are for. ' : ''}Fuel from early on and start slower, and it will shrink as your fitness grows.`, fix: heat ? 'On warm days, slow down to keep your heart rate on target, not your pace.' : ctx.fuel === 'all' ? 'Start slower than feels right for the first 3 km.' : 'Take your first gel at 40 minutes and start slower for the first 3 km.' });
       else if (hrUp >= 3) add({ k: 'drift-mid', h: 'Heart rate rose a little', sec: 'Heart rate', tag: 'info', score: 20,
