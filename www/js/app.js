@@ -76,6 +76,7 @@ const S = {
   vo2Hist: store.get('vo2Hist', {}),
   pauses: store.get('pauses', []),
   predHist: store.get('predHist', {}),
+  weekFeel: store.get('weekFeel', {}),
   exHist: store.get('exHist', {}),
   raceKit: store.get('raceKit', {}),
   pbs: store.get('pbs', []),
@@ -99,7 +100,7 @@ async function doPush(manual) {
 const save = () => {
   schedulePush();
   store.set('settings', S.settings); store.set('activities', S.activities); store.set('recovery', S.recovery);
-  store.set('plan', S.plan); store.set('overrides', S.overrides); store.set('feel', S.feel); store.set('symptoms', S.symptoms); store.set('runWx', S.runWx); store.set('fuelLog', S.fuelLog); store.set('pfDone', S.pfDone); store.set('leakLog', S.leakLog); store.set('repAdj', S.repAdj); store.set('lastSync', S.lastSync); store.set('niggles', S.niggles); store.set('weights', S.weights); store.set('loads', S.loads); store.set('loadLog', S.loadLog); store.set('exNotes', S.exNotes); store.set('exTimes', S.times); store.set('fueled', S.fueled); store.set('prehabDone', S.prehabDone); store.set('runDetail', S.runDetail); store.set('runFuel', S.runFuel); store.set('dbHist', S.dbHist); store.set('sleepHist', S.sleepHist); store.set('alertsSeen', S.alertsSeen); store.set('sleepNights', S.sleepNights); store.set('express', S.express); store.set('sDone', S.sDone); store.set('busy', S.busy); store.set('drinks', S.drinks); store.set('hrvHist', S.hrvHist); store.set('vo2Hist', S.vo2Hist); store.set('pauses', S.pauses); store.set('predHist', S.predHist); store.set('exHist', S.exHist); store.set('raceKit', S.raceKit); store.set('pbs', S.pbs); store.set('sleepHist', S.sleepHist); store.set('mobility', S.mobility);
+  store.set('plan', S.plan); store.set('overrides', S.overrides); store.set('feel', S.feel); store.set('symptoms', S.symptoms); store.set('runWx', S.runWx); store.set('fuelLog', S.fuelLog); store.set('pfDone', S.pfDone); store.set('leakLog', S.leakLog); store.set('repAdj', S.repAdj); store.set('lastSync', S.lastSync); store.set('niggles', S.niggles); store.set('weights', S.weights); store.set('loads', S.loads); store.set('loadLog', S.loadLog); store.set('exNotes', S.exNotes); store.set('exTimes', S.times); store.set('fueled', S.fueled); store.set('prehabDone', S.prehabDone); store.set('runDetail', S.runDetail); store.set('runFuel', S.runFuel); store.set('dbHist', S.dbHist); store.set('sleepHist', S.sleepHist); store.set('alertsSeen', S.alertsSeen); store.set('sleepNights', S.sleepNights); store.set('express', S.express); store.set('sDone', S.sDone); store.set('busy', S.busy); store.set('drinks', S.drinks); store.set('hrvHist', S.hrvHist); store.set('vo2Hist', S.vo2Hist); store.set('pauses', S.pauses); store.set('predHist', S.predHist); store.set('weekFeel', S.weekFeel); store.set('exHist', S.exHist); store.set('raceKit', S.raceKit); store.set('pbs', S.pbs); store.set('sleepHist', S.sleepHist); store.set('mobility', S.mobility);
 };
 const $ = (sel, el = document) => el.querySelector(sel);
 const view = $('#view');
@@ -215,7 +216,7 @@ const raceName = () => S.settings.raceName || raceProfile(raceKm()).label;
 // Training paces come from the pace basis (current fitness, once you accept a suggestion) or the goal.
 // Race pace always stays at the goal.
 const planPaces = () => { const rk = S.plan.raceKm || 42.195; const basis = +S.settings.paceBasis || S.plan.goalSec; const p = paces(basis, rk); p.mp = S.plan.goalSec / rk; return p; };
-function watchHr() { const c = hrCaps(); return { easy: c.easy, long: c.long, max: maxHrEst(), mode: S.settings.watchTargets || 'hr', fuel: fuelStyle(), fuelFor: runFuel }; }
+function watchHr() { const c = hrCaps(); return { easy: c.easy, long: c.long, max: maxHrEst(), mode: S.settings.watchTargets || 'hr', fuel: fuelStyle(), fuelFor: runFuel, firstHalf: !!c.held }; }
 function maxHrEst() { const s = S.settings; const ag = ageOn(today(), s); const seen = Math.max(0, ...S.activities.filter((x) => x.maxHr && x.date >= addDays(today(), -365)).map((x) => x.maxHr)); if (+s.maxHr) return +s.maxHr; return Math.max(seen, ag ? Math.round(208 - 0.7 * ag) : 0, +s.hrEasy ? Math.round(+s.hrEasy / 0.75) : 0) || null; }
 function prediction() {
   if (!S.plan) return null;
@@ -227,10 +228,22 @@ function prediction() {
   return pr;
 }
 function hrCaps() {
-  const s = S.settings;
-  if (+s.hrEasy) return { easy: +s.hrEasy, long: +s.hrLong || +s.hrEasy + 5 };
-  const ag = ageOn(today(), s); const max = +s.maxHr || (ag ? Math.round(208 - 0.7 * ag) : 190);
-  const e = Math.round(max * 0.77 / 5) * 5; return { easy: e, long: e + 5, max };
+  const s = S.settings; let c;
+  if (+s.hrEasy) c = { easy: +s.hrEasy, long: +s.hrLong || +s.hrEasy + 5, set: !!+s.hrLong };
+  else { const ag = ageOn(today(), s); const max = +s.maxHr || (ag ? Math.round(208 - 0.7 * ag) : 190); const e = Math.round(max * 0.77 / 5) * 5; c = { easy: e, long: e + 5, max }; }
+  // The higher long-run cap is earned: in base, or until a long run holds steady (decoupling under 5%), it stays at the easy cap
+  if (!c.set && !longCapEarned()) c = { ...c, long: c.easy, held: true };
+  return c;
+}
+function lastLongDecoupling() {
+  const runs = S.activities.filter((a) => a.type === 'run' && (a.moving || a.sec) >= 75 * 60).sort((a, b) => b.date.localeCompare(a.date));
+  for (const a of runs.slice(0, 3)) { const h = halvesOf(a); if (h?.dec != null) return { dec: h.dec, date: a.date }; }
+  return null;
+}
+function longCapEarned() {
+  const wk = S.plan?.weeks.find((w) => w.mon <= today() && addDays(w.mon, 6) >= today());
+  if (!wk || wk.phase === 'Base') return false;
+  const d = lastLongDecoupling(); return !!d && d.dec < 5;
 }
 function goalSeconds() {
   // Marathon/half: "3:45" = h:mm. 10 km: "52:00" = mm:ss. Three parts = h:mm:ss
@@ -679,8 +692,8 @@ const wxOf = (a) => { const w = S.runWx[a?.id]; return w && !w.fail ? w : null; 
 function halvesOf(a) {
   const sp = (S.runDetail[a?.id]?.splits || []).filter((x) => x.sec > 0 && x.d > 0); if (sp.length < 4) return null;
   const tot = sp.reduce((s2, x) => s2 + x.d, 0); let acc = 0; const H = [{ d: 0, sec: 0, hrs: 0 }, { d: 0, sec: 0, hrs: 0 }];
-  sp.forEach((x) => { const h = acc + x.d / 2 < tot / 2 ? H[0] : H[1]; h.d += x.d; h.sec += x.sec; h.hrs += (x.hr || 0) * x.sec; acc += x.d; });
-  const f = H.map((h) => ({ pace: h.sec / h.d, hr: h.hrs ? h.hrs / h.sec : null }));
+  sp.forEach((x) => { const h = acc + x.d / 2 < tot / 2 ? H[0] : H[1]; h.d += x.d; h.sec += x.sec; h.hrs += (x.hr || 0) * x.sec; h.cads = (h.cads || 0) + (x.cad || 0) * x.sec; h.cs = (h.cs || 0) + (x.cad ? x.sec : 0); acc += x.d; });
+  const f = H.map((h) => ({ pace: h.sec / h.d, hr: h.hrs ? h.hrs / h.sec : null, cad: h.cs ? Math.round(h.cads / h.cs) : null }));
   const dec = f[0].hr && f[1].hr ? (((f[1].hr * f[1].pace) / (f[0].hr * f[0].pace)) - 1) * 100 : null;
   return { a: f[0], b: f[1], dec: dec == null ? null : Math.round(dec * 10) / 10 };
 }
@@ -716,6 +729,7 @@ function coachHtml() {
     if (d && d.km && d.kind !== 'rest' && kmOnDate(S.activities, t) < d.km * 0.6) {
       const f = buildFocus({ d, t, acts: S.activities, splits: (id) => S.runDetail[id]?.splits || null, caps: hrCaps(), cadTarget: cadenceTarget(t),
         niggles: S.niggles, readiness: readiness(S.recovery)?.level, kindOf: (dt) => dayFor(dt)?.kind, daysBetween, fuel: runFuel(d) && (d.km * longPaceSec()) >= 75 * 60 ? runFuel(d) : null });
+      if (d.kind === 'long' && hrCaps().held) { const ld = lastLongDecoupling(); f.cues.unshift({ icon: 'heart-pulse', title: 'Hold back', line: `First half under ${hrCaps().long - 3}, then under ${hrCaps().long}. Aim to finish with the second half no harder than the first.`, why: `On a well-paced long run your heart rate barely rises in the second half. The gap between halves (decoupling) under 5% means your aerobic system handles the distance. ${ld ? `Your last long run was ${ld.dec}%. ` : ''}Until you're under 5%, your long-run cap stays at your easy cap, and the higher cap comes back once you've earned it.`, src: 'Pa:HR decoupling, a common endurance-coaching guide (Friel). Under 5% is a rule of thumb, not a tested cut-off.' }); }
       if (S.settings.leaks && S.settings.sex === 'f') f.cues.push({ icon: 'droplet', title: 'Bladder', line: 'Toilet just before you leave, and drink as normal. Squeeze before steep downhills.', why: 'Cutting back on water makes urine more concentrated, which irritates the bladder and can make leaks worse, not better. Leaks are most common late in a run when the pelvic floor tires, so a quick squeeze before a downhill or a cough (the knack) helps.', src: 'Continence Foundation of Australia guidance; Dumoulin et al., Cochrane 2018.' });
       return `<section class="coach focus"><div class="coach-k">${icon('sparkles', 14)} Coach · before you run</div>
         <div class="coach-h">${esc(isBirthday() ? bdayHead() : named(f.headline, 'focus'))}</div>${isBirthday() ? `<p>${esc(bdayLine())}</p>` : ''}
@@ -797,8 +811,8 @@ function fmtRun(a) {
   const w = wxOf(a); const h = halvesOf(a); const c = carbsPerHour(a); const long = (a.moving || a.sec) >= 3600;
   const bits = [`${a.km} km${dur ? ' in ' + dur : ''}${pace ? ' @ ' + pace + '/km' : ''}`, a.hr ? `HR ${a.hr}${a.maxHr ? ' (max ' + a.maxHr + ')' : ''}` : '', a.gain ? `+${a.gain} m climb` : '', a.cad ? `cadence ${a.cad}` : '', a.start ? `start ${a.start}` : '',
     w ? `${Math.round(w.t)}°C, dew point ${Math.round(w.dp)}, humidity ${w.rh}%${w.wind >= 20 ? `, wind ${w.wind} km/h` : ''}` : '',
-    long && h ? `1st half ${fmtPaceStr(h.a.pace)}/km${h.a.hr ? ' HR ' + Math.round(h.a.hr) : ''}, 2nd half ${fmtPaceStr(h.b.pace)}/km${h.b.hr ? ' HR ' + Math.round(h.b.hr) : ''}${h.dec != null ? `, decoupling ${h.dec}%` : ''}` : '',
-    long ? (c ? `fuel ${c.g} g carbs = ${c.perH} g/hr` : S.runFuel[a.date] ? `fuel: ${S.runFuel[a.date]} of plan` : 'fuel not logged') : '',
+    long && h ? `1st half ${fmtPaceStr(h.a.pace)}/km${h.a.hr ? ' HR ' + Math.round(h.a.hr) : ''}, 2nd half ${fmtPaceStr(h.b.pace)}/km${h.b.hr ? ' HR ' + Math.round(h.b.hr) : ''}${h.dec != null ? `, decoupling ${h.dec}%` : ''}${h.a.cad && h.b.cad ? `, cadence ${h.a.cad} → ${h.b.cad}` : ''}` : '',
+    long ? (c ? `fuel ${c.g} g carbs = ${c.perH} g/hr` : 'fuel grams not logged') : '',
     a.te ? `aerobic TE ${a.te}` : ''];
   return bits.filter(Boolean).join(', ');
 }
@@ -822,7 +836,7 @@ function checkinText(mon) {
   L.push('');
   weekDays(w).forEach((d, i) => {
     const runs = S.activities.filter((a) => a.date === d.date && a.type === 'run');
-    const plan = d.km ? `${d.title} ${d.km} km` : d.strength && !d.km ? 'Strength day' : d.title;
+    const plan = d.km ? (/\d\s*km/i.test(d.title) ? d.title : `${d.title} ${d.km} km`) : d.strength && !d.km ? 'Strength day' : d.title;
     const did = runs.length ? runs.map(fmtRun).join(' + ') : (d.km && d.date <= today() ? 'MISSED' : '');
     const st = d.strength ? ` | Strength: ${fmtStrength(d)}` : '';
     const nb = S.niggles[d.date]; const dr = S.drinks[addDays(d.date, 1)]; // logged the next morning
@@ -834,7 +848,7 @@ function checkinText(mon) {
   const tg = wkRuns.reduce((s2, a) => s2 + (a.gain || 0), 0); if (tg) L.push(`Total climbing: ${tg} m`);
   const fuelHist = S.activities.filter((a) => a.type === 'run' && (a.moving || a.sec) >= 75 * 60 && carbsPerHour(a) && a.date <= sun).sort((a, b) => a.date.localeCompare(b.date)).slice(-5);
   if (fuelHist.length) L.push(`Long-run fuelling trend (g carbs/hr): ${fuelHist.map((a) => `${a.date.slice(5)} ${carbsPerHour(a).perH}`).join(' → ')}. Race target 60 g/hr.`);
-  L.push(`Easy HR cap ${hrCaps().easy}, long-run cap ${hrCaps().long}.`);
+  { const c = hrCaps(); const ld = lastLongDecoupling(); L.push(`Easy HR cap ${c.easy}, long-run cap ${c.long}${c.held ? ` (held at the easy cap until a long run's decoupling is under 5% outside base${ld ? `; last long run ${ld.dec}%` : ''}). Watch long runs: first half under ${c.long - 3}` : ''}.`); }
   const extra = S.activities.filter((a) => a.date >= mon && a.date <= sun && a.type !== 'run');
   if (extra.length) L.push(`Other activities: ${extra.map((a) => `${a.date.slice(5)} ${a.name || a.type}`).join(', ')}`);
   L.push('');
@@ -846,19 +860,23 @@ function checkinText(mon) {
   if (hrv.length) L.push(`HRV (last night avg): ${Math.round(hrv.reduce((a, b) => a + b, 0) / hrv.length)} ms over ${hrv.length} nights`);
   const sl = Object.entries(S.sleepHist).filter(([d]) => d >= mon && d <= sun).map(([, v]) => v);
   if (sl.length) L.push(`Sleep score avg: ${Math.round(sl.reduce((a, b) => a + b, 0) / sl.length)}`);
-  const loads = S.loadLog.filter((x) => x.date >= mon && x.date <= sun);
-  if (loads.length) L.push(`Weight changes: ${loads.map((x) => `${x.id} → ${typeof x.load === 'number' ? x.load + 'kg' : x.load}`).join(', ')}`);
   L.push('');
-  L.push('How the week felt (add a line): ');
+  const feel = (S.weekFeel || {})[mon]; L.push(`How the week felt: ${feel || '(add a line)'}`);
   return L.join('\n');
 }
-async function copyCheckin(mon) {
-  const txt = checkinText(mon);
-  try { await navigator.clipboard.writeText(txt); toast('Copied. Paste it into your chat with Claude and add how the week felt.', 5000); }
-  catch {
-    $('#sheet-card').innerHTML = `<b>Weekly check-in</b><div class="small muted">Copy all of this and share it with your coach for review.</div><textarea style="min-height:320px;margin-top:8px">${esc(txt)}</textarea><button class="btn" id="close">Done</button>`;
-    $('#sheet').classList.remove('hidden'); $('#close').addEventListener('click', () => $('#sheet').classList.add('hidden'));
-  }
+// Ask how the week felt first: the coach gets things from your words (a sore knee, chafing) the numbers can't show
+function copyCheckin(mon) {
+  sheet(`<div class="sh-h">Weekly check-in</div><div class="small muted">How did the week feel? Niggles, energy, sleep, life. A line or two is plenty.</div>
+    <textarea id="wkFeel" placeholder="e.g. Left knee a bit sore after Saturday. Chafing under the vest. Slept badly Thursday." style="min-height:120px;margin-top:10px">${esc((S.weekFeel || {})[mon] || '')}</textarea>
+    <button class="btn" id="wkCopy">${icon('copy', 16)} Copy check-in</button><button class="wo-link" id="wkSkip">Copy without a note</button>`, () => {
+    const go = async (withNote) => {
+      if (withNote) { (S.weekFeel ||= {})[mon] = $('#wkFeel').value.trim(); save(); }
+      const txt = checkinText(mon);
+      try { await navigator.clipboard.writeText(txt); closeSheet(); toast('Copied. Paste it into your chat with your coach.', 4000); }
+      catch { $('#sheet-card').innerHTML = `<b>Weekly check-in</b><div class="small muted">Copy all of this and share it with your coach.</div><textarea style="min-height:320px;margin-top:8px">${esc(txt)}</textarea><button class="btn" id="close">Done</button>`; $('#close').addEventListener('click', closeSheet); }
+    };
+    $('#wkCopy').addEventListener('click', () => go(true)); $('#wkSkip').addEventListener('click', () => go(false));
+  });
 }
 
 // ---------- Weigh-in ----------
