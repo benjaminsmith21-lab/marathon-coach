@@ -24,7 +24,7 @@ import { buildFocus, buildStrengthFocus } from './focus.js';
 import { sleepAlert, niggleAlert, shoeAlert, symptomAlert, ironAlert, SYMPTOMS, symLabel, pfPhysioAlert, leakTrend } from './wellness.js';
 import { fetchRunDetail, syncGarmin, syncStrava, parseCsv, mergeActivities, fitnessFrom, kmOnDate, strengthOnDate, readiness, stravaAuthUrl, stravaExchange, STRAVA_REDIRECT } from './data.js';
 import { startPickers } from './picker.js';
-import { debriefImage, shareCanvas } from './share.js';
+import { sharePicker } from './share.js';
 
 // Defaults for a new install (setup fills in the rest)
 const DEFAULTS = { strengthDow: [1, 3], dryTarget: 5, club: { name: '', days: {} }, bRaces: [], raceDate: '', goal: '', raceKm: 21.0975, runDays: 4, strengthDays: 2, longDay: 6, kb: '', weeklyOverride: '', longOverride: '' };
@@ -93,6 +93,7 @@ const $ = (sel, el = document) => el.querySelector(sel);
 const view = $('#view');
 
 // Toast: toast('text') or toast({ t, s, ic, tone, action: { label, fn } })
+window.addEventListener('hy-toast', (e) => toast(e.detail));
 function toast(msg, ms = 2600) {
   const o = typeof msg === 'string' ? { t: msg } : msg;
   const bad = o.tone === 'bad' || (!o.tone && /fail|error|couldn|nope|can't|not /i.test(o.t));
@@ -618,16 +619,12 @@ function debriefSheet(runId) {
     ${noSplits ? `<p class="db-foot">${S.runDetail[run.id]?.fail ? 'Garmin didn\'t share per-km detail for this run, so this read uses the summary only.' : 'Per-km splits, pacing and heart-rate drift appear after the next Garmin sync.'}</p>` : ''}`);
   bindFuelChips(() => debriefSheet(runId));
   $('#dbShare')?.addEventListener('click', async () => {
-    const b = $('#dbShare'); b.disabled = true; b.textContent = 'Making the image…';
-    try {
-      const pd = dayFor(run.date); const ttl = /long/i.test(pd?.kind || '') || run.km >= 15 ? 'Long run' : pd?.title && pd.km ? pd.title.replace(/\s*\(.*\)$/, '') : 'Run';
-      const cv = await debriefImage({ verdict: db.verdict, title: ttl, date: fmtDate(run.date, { weekday: 'short', day: 'numeric', month: 'short' }), km: run.km,
-        time: Math.floor(moving / 3600) ? `${Math.floor(moving / 3600)}:${String(Math.floor(moving % 3600 / 60)).padStart(2, '0')}` : `${Math.round(moving / 60)} min`, pace: `${fmtPaceStr(moving / run.km)}/km`, hr: run.hr,
-        splits: db.splits, points: [...db.short.map((x) => x.short), ...items.filter((x) => x.tag === 'good').map((x) => x.h)].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).slice(0, 3), next: db.fix || '', name: String(S.settings.name || '').split(' ')[0] });
-      const how = await shareCanvas(cv, `hard-yards-${run.date}.png`, db.verdict);
-      if (how === 'downloaded') toast({ t: 'Image saved', s: 'Sharing straight to apps needs the latest app install' });
-    } catch (e) { if (!/cancel/i.test(e.message || '')) toast('Couldn\'t share: ' + (e.message || 'unknown')); }
-    b.disabled = false; b.innerHTML = `${icon('share', 16)} Share this debrief`;
+    const pd = dayFor(run.date); const ttl = /long/i.test(pd?.kind || '') || run.km >= 15 ? 'Long run' : pd?.title && pd.km ? pd.title.replace(/\s*\(.*\)$/, '') : 'Run';
+    const data = { verdict: db.verdict, title: ttl, date: fmtDate(run.date, { weekday: 'short', day: 'numeric', month: 'short' }), km: run.km,
+      time: Math.floor(moving / 3600) ? `${Math.floor(moving / 3600)}:${String(Math.floor(moving % 3600 / 60)).padStart(2, '0')}` : `${Math.round(moving / 60)} min`, pace: `${fmtPaceStr(moving / run.km)}/km`, hr: run.hr,
+      splits: db.splits, next: db.fix || '', groups: groups.map((g) => ({ title: g.title, tag: g.tag, list: g.list.map((x) => ({ h: x.h || x.sec, long: x.long })) })),
+      points: [...db.short.map((x) => x.short), ...items.filter((x) => x.tag === 'good').map((x) => x.h)].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).slice(0, 3) };
+    try { await sharePicker(data, `run-${run.date}`); } catch (e) { toast('Couldn\'t share: ' + (e.message || 'unknown')); }
   });
 }
 function bindFuelChips(after) {
