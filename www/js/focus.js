@@ -85,7 +85,7 @@ export function buildFocus(ctx) {
     line: '8–10 seconds up the steepest part, hard but smooth, then walk all the way down. Stop the set if your form falls apart. Quality over quantity.',
     why: 'Short hill sprints build leg power and running economy with very little fatigue, because each effort is too short to tire you out. The hill also makes it harder to overstride, so it is gentler on your legs than flat sprints.',
     src: 'Coaching practice for endurance runners.' });
-  else if (d.hillyEasy || /hill/i.test(d.title || '')) add({ k: 'climb', icon: 'mountain', score: 45, short: 'easy on the climbs',
+  else if (d.hillyEasy || /hill repeats|\bhills\b/i.test(d.title || '')) add({ k: 'climb', icon: 'mountain', score: 45, short: 'easy on the climbs',
     title: 'Climbs: same effort, smaller steps',
     line: 'Change down a gear like on a bike: shorter, quicker steps up the hill, and let the pace drop. Keep your heart rate on target, not your speed.',
     why: 'Climbing costs far more energy for the same speed, so holding your flat pace uphill pushes your heart rate out of the easy zone. Shorter steps on a climb keep the effort steady and save your legs.',

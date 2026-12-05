@@ -781,3 +781,5 @@ details.adjust.watch { margin-top: 10px; border-top: 0; padding-top: 0; }
 .fl-h { display: flex; justify-content: space-between; align-items: center; font-weight: 600; } .fl-ph { color: var(--act); font-variant-numeric: tabular-nums; }
 .fl-step { display: grid; grid-template-columns: 1fr 40px 36px 40px; align-items: center; gap: 6px; font-size: 14px; color: var(--soft); }
 .fl-step .pb { padding: 6px 0; font-size: 18px; } .fl-step b { text-align: center; font-size: 17px; color: var(--text); font-variant-numeric: tabular-nums; }
+/* The moving scene stays inside the hero: parallax must never push it over the content below */
+.poster { overflow: hidden; isolation: isolate; }

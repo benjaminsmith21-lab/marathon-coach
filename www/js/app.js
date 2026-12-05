@@ -757,7 +757,7 @@ function coachHtml() {
       const w = `Today's ${exNames.toLowerCase()} work`;
       const why = { cad: `${w} keeps your stride springy when you tire, like the slowdown at the end of your last run.`, knee: `${w} teaches your knee to track straight under load, which takes pressure off the kneecap.`, hills: `${w} builds the strength your quads need on climbs and, even more, on descents.`, econ: `${w} makes every kilometre cheaper: same pace, lower heart rate.`, upper: `${w} helps you hold your posture deep into long runs.` }[k];
       if (why && exNames) lines.push(why);
-      if (tmr && tmr.km && legs) lines.push(`<b>Tomorrow:</b> your legs may feel heavy after today. That's normal. Keep it to effort, not pace${/hill/i.test(tmr.title || '') || tmr.hillSprints ? ', and walk the steep downhills: your quads did their work today' : ''}.`);
+      if (tmr && tmr.km && legs) lines.push(`<b>Tomorrow:</b> your legs may feel heavy after today. That's normal. Keep it to effort, not pace${/hill repeats|\bhills\b/i.test(tmr.title || '') || tmr.hillSprints ? ', and walk the steep downhills: your quads did their work today' : ''}.`);
       return `<section class="coach"><div class="coach-k">${icon('sparkles', 14)} Coach</div><div class="coach-h">${esc(named(head, 'done'))}</div>${lines.map((l) => `<p>${l.startsWith('<b>') ? l : esc(l)}</p>`).join('')}</section>`;
     } }
   const n = coachNote(coachApi());

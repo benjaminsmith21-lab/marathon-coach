@@ -86,7 +86,7 @@ export function symptomAlert(ctx) {
   const { t, symptoms, day, seen } = ctx;
   const today = (symptoms?.[t] || []).filter((k) => ROUGH.includes(k));
   if (today.length < 2 || !day || seen[`sym:${t}`]) return null;
-  const hard = ['quality', 'mp', 'long'].includes(day.kind) || /hill/i.test(day.title || '');
+  const hard = ['quality', 'mp', 'long'].includes(day.kind) || /hill repeats|\bhills\b/i.test(day.title || '');
   const list = today.slice(0, 3).map(symLabel); const said = list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}` : list[0];
   if (hard && !day.overridden) return { key: `sym:${t}`, level: 2, title: 'Rough morning? Today can be easy', body: `You logged ${said}. Today's ${day.title.toLowerCase()} can become an easy run, and the hard session can move later in the week if you feel better. Your call: if you feel fine once you're moving, go ahead.`,
     why: 'A large 2020 review of 78 studies found performance changes across the menstrual cycle are small on average, but vary a lot between women. The researchers recommend adjusting to how you actually feel, not to a calendar. In perimenopause, cycles are irregular, so how you feel on the day is the most reliable guide.',

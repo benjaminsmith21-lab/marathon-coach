@@ -131,7 +131,7 @@ export function coachNote(A) {
 
   // Challenge for the next session
   // Only look ahead when the next session needs preparing for (long, race-pace, hills, quality, race)
-  const prep = (x) => x && (['long', 'mp', 'quality', 'race'].includes(x.kind) || /hill/i.test(x.title || ''));
+  const prep = (x) => x && (['long', 'mp', 'quality', 'race'].includes(x.kind) || /hill repeats|\bhills\b/i.test(x.title || '')); // 'Olivers Hill RC' is a club name, not a hill session
   const next = d && d.km && !recent ? d : prep(tomorrow) ? tomorrow : null;
   if (next === d && d && ['easy', 'long'].includes(d.kind)) concepts.unshift('hr'); // explain heart-rate running before the run
   if (next) {
