@@ -1565,7 +1565,7 @@ function predictHtml() {
   const mon = mondayOf(today()); if (S.predHist[mon] !== pr.sec) { S.predHist[mon] = pr.sec; store.set('predHist', S.predHist); }
   const goal = S.plan.goalSec;
   const status = goal < pr.lo ? { k: 'behind', t: `${Math.round((pr.sec - goal) / 60)} min off your goal today` } : goal > pr.hi ? { k: 'ahead', t: 'Ahead of your goal' } : { k: 'on', t: 'Your goal is within range' };
-  const hist = Array.from({ length: 8 }, (_, i) => addDays(mon, -7 * (7 - i))).map((m) => ({ m, v: S.predHist[m] ? Math.round(S.predHist[m] / 60) : null }));
+  const hist = Array.from({ length: 8 }, (_, i) => addDays(mon, -7 * (7 - i))).map((m) => ({ m, v: S.predHist[m] ? Math.floor(S.predHist[m] / 60) : null }));
   const nPts = hist.filter((x) => x.v).length;
   const basis = +S.settings.paceBasis || goal;
   const strong = pr.sources.some((x) => x.kind !== 'vo2');
