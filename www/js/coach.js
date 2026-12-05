@@ -67,7 +67,9 @@ export function coachNote(A) {
   const t = A.today; const seed = (k) => `${t}:${k}`;
   const d = A.dayFor(t);
   const tomorrow = A.dayFor(A.addDays(t, 1));
-  const recent = A.activities.filter((a) => a.type === 'run' && A.daysBetween(a.date, t) <= 1).sort((a, b) => b.date.localeCompare(a.date))[0];
+  // Run recaps belong to the day of the run. The day after, the note is about today.
+  const recent = A.activities.filter((a) => a.type === 'run' && a.date === t).sort((a, b) => b.date.localeCompare(a.date))[0];
+  const yday = A.activities.filter((a) => a.type === 'run' && a.date === A.addDays(t, -1)).sort((a, b) => b.km - a.km)[0];
   const offences = repeatOffences(A);
   const lines = [];
   const concepts = [];
@@ -111,7 +113,12 @@ export function coachNote(A) {
     }
     if (!lines.length) lines.push(`${recent.km} km at ${fmtP(pace)}/km${recent.hr ? `, HR ${recent.hr}` : ''}.`);
   } else if (d?.kind === 'rest') {
-    headline = pick(seed('h'), ['Rest day. Do nothing well.', 'No run today. Let the work soak in.', 'Recovery is where you get fitter.']);
+    concepts.push('rest'); var restDay = true;
+    const big = yday && (yday.km >= 15 || A.dayFor(yday.date)?.kind === 'long');
+    headline = big ? pick(seed('h'), [`Yesterday's ${yday.km} km turns into fitness today.`, `${yday.km} km yesterday. Today your body does the building.`]) : pick(seed('h'), ['Do nothing well today.', 'Let the week\'s work soak in.']);
+    lines.push(big ? pick(seed('r'), ['Eat normally, with protein at every meal: your legs are repairing.', 'A walk is fine and helps stiff legs. Anything harder slows the repair.'])
+      : pick(seed('r'), ['A walk is fine. A sneaky run isn\'t.', 'Your muscles adapt between sessions, not during them.']));
+    lines.push(pick(seed('r2'), ['Sleep is the biggest recovery tool you have tonight.', 'Get to bed on time tonight: that\'s when most repair happens.']));
   } else if (d?.kind === 'strength') {
     headline = pick(seed('h'), ['Strength day. Make the reps count.', 'No run today. Lift well.', 'The gym work is what keeps you running on race day.']);
   } else if (d?.km) {
@@ -123,7 +130,9 @@ export function coachNote(A) {
   if (worst) { concepts.push({ hr: 'hr', cad: 'cad', over: 'ramp', str: 'strength', ci: 'checkin', dr: 'drinks', pli: 'pliability' }[worst.id]); tone = tone === 'ok' ? 'warn' : tone; lines.push(`On repeat: ${worst.label.toLowerCase()} (${worst.n} of ${worst.of}). ${worst.fix}`); }
 
   // Challenge for the next session
-  const next = d && d.km && !recent ? d : tomorrow;
+  // Only look ahead when the next session needs preparing for (long, race-pace, hills, quality, race)
+  const prep = (x) => x && (['long', 'mp', 'quality', 'race'].includes(x.kind) || /hill/i.test(x.title || ''));
+  const next = d && d.km && !recent ? d : prep(tomorrow) ? tomorrow : null;
   if (next === d && d && ['easy', 'long'].includes(d.kind)) concepts.unshift('hr'); // explain heart-rate running before the run
   if (next) {
     const k = next.kind; const nextWhen = next === d ? 'Today' : 'Tomorrow';
@@ -147,7 +156,7 @@ export function coachNote(A) {
       ? (used.find((c) => (A.seen?.[c] || 0) < 3) || LESSON_ORDER[daysIn % LESSON_ORDER.length])
       : used.find((c) => (A.seen?.[c] || 0) < 2);
     const fill = (x) => x.replace('{HRE}', A.hr.easy).replace('{CADLINE}', A.cadBase ? `Yours averages about ${A.cadBase}. ` : '').replace('{MP}', A.mpPace).replace('{MPNAME}', A.raceKm >= 30 ? 'Marathon pace' : 'Race pace');
-    if (key && LESSONS[key]) lesson = { key, title: fill(LESSONS[key][0]), text: fill(LESSONS[key][1]) };
+    if (key && LESSONS[key] && !(typeof restDay !== 'undefined' && key !== 'rest')) lesson = { key, title: fill(LESSONS[key][0]), text: fill(LESSONS[key][1]) };
   }
   const maxLines = detail === 'less' ? 2 : 3;
   return { headline, lines: lines.slice(0, maxLines), tone, offences, lesson, open: detail === 'more' };
