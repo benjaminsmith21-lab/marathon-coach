@@ -127,6 +127,11 @@ export function workoutText(d, p, hr = null) {
 // Push the next `days` days. Upserts by external_id; deletes events for days that are no longer runs.
 export async function pushToIntervals(dayFor, paces, days = 14, log = () => {}, hr = null) {
   const headers = auth();
+  // Heart-rate steps are sent as % of max HR, and Intervals turns them into bpm with its own max HR setting.
+  // Work the % out against that number, so the watch shows the right bpm whatever Intervals has saved.
+  if (hr && hr.mode === 'hr') {
+    try { const r = await fetch(BASE, { headers }); if (r.ok) { const a = await r.json(); const ss = (a.sportSettings || []).find((x) => (x.types || []).includes('Run')); const im = +(ss?.max_hr || 0); if (im >= 140 && im <= 230) { hr = { ...hr, max: im }; store.set('intervalsMaxHr', im); } } } catch { /* keep the app's max */ }
+  }
   const pushed = store.get('intervalsPushed', {}); // date -> event id
   const events = [];
   const toDelete = [];

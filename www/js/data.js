@@ -197,6 +197,15 @@ export async function syncGarmin(log = () => {}) {
     recovery.vo2hist = firstArray(vo2).map((v) => ({ date: v.generic?.calendarDate ?? v.calendarDate ?? v.date, v: v.generic?.vo2MaxPreciseValue ?? v.generic?.vo2MaxValue ?? v.vo2MaxPreciseValue ?? v.vo2MaxValue })).filter((x) => x.date && x.v).map((x) => ({ date: String(x.date).slice(0, 10), v: round1(x.v) }));
   } catch (e) { log('VO2 max unavailable: ' + e.message); }
 
+  // Max heart rate as Garmin uses it (its heart-rate zones; auto-detected by the watch if that's switched on)
+  try {
+    const z = await gget('/biometric-service/heartRateZones');
+    const arr = Array.isArray(z) ? z : z ? [z] : []; debug.hrz = arr.slice(0, 3);
+    const pick = arr.find((x) => /run/i.test(x.sport || '')) || arr.find((x) => /default/i.test(x.sport || '')) || arr[0];
+    const mx = +(pick?.maxHeartRateUsed || pick?.maxHeartRate || 0);
+    if (mx >= 140 && mx <= 230) recovery.maxHr = mx;
+  } catch (e) { log('Max HR unavailable: ' + e.message); }
+
   // Training status (what Garmin shows after a run): status phrase plus acute/chronic load
   try {
     const ts = await gget(`/metrics-service/metrics/trainingstatus/aggregated/${end}`);

@@ -217,7 +217,8 @@ const raceName = () => S.settings.raceName || raceProfile(raceKm()).label;
 // Race pace always stays at the goal.
 const planPaces = () => { const rk = S.plan.raceKm || 42.195; const basis = +S.settings.paceBasis || S.plan.goalSec; const p = paces(basis, rk); p.mp = S.plan.goalSec / rk; return p; };
 function watchHr() { const c = hrCaps(); return { easy: c.easy, long: c.long, max: maxHrEst(), mode: S.settings.watchTargets || 'hr', fuel: fuelStyle(), fuelFor: runFuel, firstHalf: !!c.held }; }
-function maxHrEst() { const s = S.settings; const ag = ageOn(today(), s); const seen = Math.max(0, ...S.activities.filter((x) => x.maxHr && x.date >= addDays(today(), -365)).map((x) => x.maxHr)); if (+s.maxHr) return +s.maxHr; return Math.max(seen, ag ? Math.round(208 - 0.7 * ag) : 0, +s.hrEasy ? Math.round(+s.hrEasy / 0.75) : 0) || null; }
+// Max HR: what you typed in, else what Garmin uses (refreshed every sync), else an estimate raised to the highest you've hit
+function maxHrEst() { const s = S.settings; const ag = ageOn(today(), s); const seen = Math.max(0, ...S.activities.filter((x) => x.maxHr && x.date >= addDays(today(), -365)).map((x) => x.maxHr)); if (+s.maxHr) return +s.maxHr; if (+S.recovery?.maxHr) return Math.max(+S.recovery.maxHr, seen); return Math.max(seen, ag ? Math.round(208 - 0.7 * ag) : 0, +s.hrEasy ? Math.round(+s.hrEasy / 0.75) : 0) || null; }
 function prediction() {
   if (!S.plan) return null;
   const f = fitnessFrom(S.activities);
@@ -229,8 +230,8 @@ function prediction() {
 }
 function hrCaps() {
   const s = S.settings; let c;
-  if (+s.hrEasy) c = { easy: +s.hrEasy, long: +s.hrLong || +s.hrEasy + 5, set: !!+s.hrLong };
-  else { const ag = ageOn(today(), s); const max = +s.maxHr || (ag ? Math.round(208 - 0.7 * ag) : 190); const e = Math.round(max * 0.77 / 5) * 5; c = { easy: e, long: e + 5, max }; }
+  if (+s.hrEasy) c = { easy: +s.hrEasy, long: +s.hrLong || +s.hrEasy + 5, set: !!+s.hrLong && +s.hrLong !== +s.hrEasy + 5 }; // easy+5 was the old automatic value, not a choice
+  else { const max = maxHrEst() || 190; const e = Math.round(max * 0.77 / 5) * 5; c = { easy: e, long: e + 5, max }; }
   // The higher long-run cap is earned: in base, or until a long run holds steady (decoupling under 5%), it stays at the easy cap
   if (!c.set && !longCapEarned()) c = { ...c, long: c.easy, held: true };
   return c;
@@ -2061,7 +2062,7 @@ function renderSettings() {
     if (pg === 'profile') body += `<div class="card">${profileForm(s)}</div>`;
     if (pg === 'equipment') body += `<div class="card">${equipForm(s)}</div><div class="small muted" style="padding:0 4px">Missing kit gets swapped for the closest alternative automatically.</div>`;
     if (pg === 'fitness') body += `<div class="card"><b>Heart rate</b><div class="small muted">Easy runs stay under your cap: ${hrCaps().easy} (long runs ${hrCaps().long}).</div>
-        <div class="grid2"><div><label>Age</label><input id="fAge" inputmode="numeric" value="${esc(s.birthday ? ageOn(today(), s) : (s.age || ''))}" ${s.birthday ? 'disabled title="From your date of birth in Settings → You"' : ''}></div><div><label>Max HR</label><input id="fMax" inputmode="numeric" value="${esc(s.maxHr || '')}" placeholder="optional"></div></div>
+        <div class="grid2"><div><label>Age</label><input id="fAge" inputmode="numeric" value="${esc(s.birthday ? ageOn(today(), s) : (s.age || ''))}" ${s.birthday ? 'disabled title="From your date of birth in Settings → You"' : ''}></div><div><label>Max HR</label><input id="fMax" inputmode="numeric" value="${esc(s.maxHr || '')}" placeholder="${S.recovery?.maxHr ? `Garmin: ${S.recovery.maxHr}` : 'optional'}"></div></div>
         <label>Easy cap override</label><input id="fCap" inputmode="numeric" value="${esc(s.hrEasy || '')}" placeholder="auto from age / max"></div>
       <div class="card"><b>Long-run fuel</b><div class="small muted">Long runs copy the race-day setup of your next race (Settings → Races). This is used when no race is coming up.</div><div class="seg3 seg2" style="margin-top:8px">${[['diy', 'DIY drink + water'], ['gels', 'Gels']].map(([v, l]) => `<button class="pb ${fuelStyle() === v ? 'on' : ''}" data-fuel="${v}">${l}</button>`).join('')}</div>
         <div class="small muted" style="margin-top:8px">${fuelStyle() === 'diy' ? `Two bottles: ${DIY_DRINK}, plus one of water. Road race day still uses gels (no vest).` : 'A gel every 30–40 minutes on runs over about 90 minutes.'}</div></div>
@@ -2077,7 +2078,7 @@ function renderSettings() {
         <details class="info"><summary>Setup<span>ⓘ</span></summary>${stepsHtml(INTERVALS_STEPS(S.plan ? thresholdPaceLabel(planPaces()) : null))}</details>
         <label>Easy and long runs on the watch target</label>
         <div class="seg3 seg2">${[['hr', 'Heart rate'], ['pace', 'Pace']].map(([v, l]) => `<button class="pb ${(s.watchTargets || 'hr') === v ? 'on' : ''}" data-wt="${v}">${l}</button>`).join('')}</div>
-        ${(s.watchTargets || 'hr') === 'hr' ? `<div class="info-box"><b>One setting to match:</b> in Intervals.icu → Settings → Run, set Max HR to <b>${maxHrEst() || '…'}</b>.<br>Heart-rate targets are sent as a % of max, so this keeps them on your caps: ${hrCaps().easy} bpm easy, ${hrCaps().long} bpm long. Change max HR here in Settings → Fitness.</div>` : ''}
+        ${(s.watchTargets || 'hr') === 'hr' ? `<div class="info-box">Heart-rate targets are worked out against the max HR saved in Intervals.icu${store.get('intervalsMaxHr') ? ` (${store.get('intervalsMaxHr')})` : ''}, so your watch shows your real caps: ${hrCaps().easy} bpm easy, ${hrCaps().long} bpm long. Nothing to match by hand.</div>` : ''}
         <input id="ikey" type="password" placeholder="${store.get('intervalsKey') ? '•••••• saved' : 'API key'}"><div class="btns"><button class="btn" id="saveI">Save & send</button><button class="btn ghost" id="clrI">Remove</button></div></div>
       <details class="card info"><summary><b>Strava (optional)</b><span>ⓘ</span></summary>
         <p class="small muted">Reportedly subscriber-only since Oct 2026. Create an app at strava.com/settings/api (callback domain: localhost), authorise, then paste the URL you land on.</p>
@@ -2201,7 +2202,7 @@ function renderSettings() {
   });
   if (S.setPage === 'equipment') bindEquip(view, S.settings, save, renderSettings);
   if (S.setPage === 'profile') bindProfile(view, S.settings, save, renderSettings);
-  [['fAge', 'age'], ['fMax', 'maxHr'], ['fCap', 'hrEasy']].forEach(([id, k]) => $('#' + id)?.addEventListener('change', (e) => { S.settings[k] = +e.target.value || ''; if (k === 'hrEasy') S.settings.hrLong = S.settings.hrEasy ? S.settings.hrEasy + 5 : ''; save(); renderSettings(); }));
+  [['fAge', 'age'], ['fMax', 'maxHr'], ['fCap', 'hrEasy']].forEach(([id, k]) => $('#' + id)?.addEventListener('change', (e) => { S.settings[k] = +e.target.value || ''; save(); renderSettings(); }));
   const ncfg = () => (S.settings.notify = { ...DEFAULT_NOTIFY, ...(S.settings.notify || {}) });
   $('#ntOn')?.addEventListener('click', async () => { const n = ncfg(); if (!n.on && notifyAvailable() && !(await ensurePermission())) return toast({ t: 'Notifications are blocked', s: 'Allow them for Hard Yards in Android settings', tone: 'bad' }); n.on = !n.on; save(); renderSettings(); toast(n.on ? { t: 'Reminders on', s: 'Scheduled for the next 7 days' } : 'Reminders off'); });
   view.querySelectorAll('[data-nt]').forEach((b) => b.addEventListener('click', () => { const n = ncfg(); n[b.dataset.nt] = { ...n[b.dataset.nt], on: !n[b.dataset.nt].on }; save(); renderSettings(); }));
