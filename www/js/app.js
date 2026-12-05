@@ -25,6 +25,16 @@ import { sleepAlert, niggleAlert, shoeAlert, symptomAlert, ironAlert, SYMPTOMS, 
 import { fetchRunDetail, syncGarmin, syncStrava, parseCsv, mergeActivities, fitnessFrom, kmOnDate, strengthOnDate, readiness, stravaAuthUrl, stravaExchange, STRAVA_REDIRECT } from './data.js';
 import { startPickers } from './picker.js';
 import { sharePicker } from './share.js';
+import { SCENES } from './scenes.js';
+// Living hero: the day's scene inline, with its loops kept in phase across re-renders (negative delay from the clock)
+function sceneHtml(kind) { const svg = SCENES[kind]; return svg ? `<div class="p-art" style="--t:-${((Date.now() / 1000) % 600).toFixed(2)}s">${svg}</div>` : ''; }
+// Depth on scroll, and nothing moves while the hero is off screen or the app is in the background
+(() => {
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  let raf = 0; const onScroll = () => { if (raf || still.matches) return; raf = requestAnimationFrame(() => { raf = 0; const a = document.querySelector('.poster .p-art'); if (!a) return; const y = window.scrollY || document.scrollingElement?.scrollTop || 0; a.style.transform = y < 600 ? `translate3d(0, ${(y * 0.35).toFixed(1)}px, 0)` : ''; document.querySelector('.poster')?.classList.toggle('p-off', y > 520); }); };
+  window.addEventListener('scroll', onScroll, { passive: true });
+  document.addEventListener('visibilitychange', () => document.body.classList.toggle('bg-hidden', document.hidden));
+})();
 
 // Defaults for a new install (setup fills in the rest)
 const DEFAULTS = { strengthDow: [1, 3], dryTarget: 5, club: { name: '', days: {} }, bRaces: [], raceDate: '', goal: '', raceKm: 21.0975, runDays: 4, strengthDays: 2, longDay: 6, kb: '', weeklyOverride: '', longOverride: '' };
@@ -1340,7 +1350,7 @@ function renderToday() {
   const ring = `<button class="ringbtn" id="ringBtn" aria-label="Today's progress">${ringSvg(ringParts(t), 56)}</button>`;
   if (!d) {
     const first = S.plan.weeks[0].mon;
-    html += `<section class="poster k-rest-art"><div class="p-top"><span>${dateLine}</span>${ring}</div><h1>${t < first ? 'Plan starts ' + fmtDate(first, { day: 'numeric', month: 'short' }) : 'Plan complete. Well run.'}</h1><p class="p-sub">${t < first ? 'Easy running until then.' : 'Recover and enjoy it.'}</p>${t >= first ? '<button class="btn" data-go="settings" id="nextRace" style="margin-top:14px">Set your next race</button>' : ''}</section>`;
+    html += `<section class="poster k-rest-art">${sceneHtml('rest')}<div class="p-top"><span>${dateLine}</span>${ring}</div><h1>${t < first ? 'Plan starts ' + fmtDate(first, { day: 'numeric', month: 'short' }) : 'Plan complete. Well run.'}</h1><p class="p-sub">${t < first ? 'Easy running until then.' : 'Recover and enjoy it.'}</p>${t >= first ? '<button class="btn" data-go="settings" id="nextRace" style="margin-top:14px">Set your next race</button>' : ''}</section>`;
   } else {
     const isHard = ['quality', 'mp'].includes(d.kind) || (d.kind === 'long' && /MP|race-pace finish/.test(d.title));
     const runDone = d.km && done >= d.km * 0.6;
@@ -1351,7 +1361,8 @@ function renderToday() {
     const runsToday = S.activities.filter((a) => a.date === t && a.type === 'run');
     const main = runsToday.sort((a, b) => b.km - a.km)[0];
     const doneHead = (() => { const pool = d.km ? [`${done} km banked.`, `${done} km. Job done.`, `That's ${done} km in the legs.`] : ['Strength banked.', 'Session done. Frame built.', 'Done. That\'s how it\'s built.']; let h = 0; for (const c of t) h = (h * 31 + c.charCodeAt(0)) | 0; return pool[Math.abs(h) % pool.length]; })();
-    html += `<section class="poster k-${d.kind}-art${allDone ? ' is-done' : ''}">
+    const justDone = allDone && store.get('doneShimmer') !== t; if (justDone) store.set('doneShimmer', t);
+    html += `<section class="poster k-${d.kind}-art${allDone ? ' is-done' : ''}${justDone ? ' just-done' : ''}">${sceneHtml(d.kind)}
       <div class="p-top"><span>${dateLine}</span>${ring}</div>
       ${r && r.level !== 'green' && !(dayFor(today())?.kind === 'rest' && !dayFor(today())?.strength) ? `<button class="p-ready ${r.level}" id="readyBtn">${icon('heart-pulse', 14)} ${r.level === 'red' ? 'Recovery day' : 'Go easier today'} ${icon('chevron-right', 13)}</button>` : ''}
       ${allDone ? `<h1>${esc(doneHead)}</h1>` : (() => { const h = headline(d); return `<h1${h.callout ? ' class="callout"' : ''}>${esc(h.text)}</h1>${h.sub ? `<p class="p-hsub">${esc(h.sub)}</p>` : ''}`; })()}
