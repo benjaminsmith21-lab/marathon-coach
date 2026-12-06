@@ -112,7 +112,13 @@ export function workoutText(d, p, hr = null) {
   if ((m = det.match(/(\d+)\s*min continuous @ threshold/))) return `${wu}\n- ${m[1]}m ${pr(p.tempo)}${cd}`;
   if ((m = det.match(/([\d.]+)\s*km continuous @ threshold/))) return `${wu}\n- ${km(+m[1])} ${pr(p.tempo)}${cd}`;
   if ((m = det.match(/([\d.]+)\s*km @ marathon pace/))) return `${wu}\n- Marathon pace ${km(+m[1])} ${p1(p.mp)}${cd}`;
-  if (d.hillSprints) return `- ${km(Math.max(1, d.km - 0.8))} ${useHr ? hrBand(hr.easy, hr.max) : pr(p.easy)}\n\nHill sprints 7x\n- Sprint uphill 10s\n- Walk back down 90s`;
+  if (d.hillSprints) {
+    // Same shape as an easy run: open warm-up, capped easy running, then the sprints (no target) and an open cool-down
+    if (!useHr) return `- ${km(Math.max(1, d.km - 0.8))} ${pr(p.easy)}\n\nHill sprints 7x\n- Sprint uphill 10s\n- Walk back down 90s`;
+    const spk = (p.easy[0] + p.easy[1]) / 2; const main = Math.round((d.km - 0.8 - 10 * 60 / spk) * 10) / 10;
+    const body = main >= 2 ? `${OPEN_WU}- ${km(main)} ${hrBand(hr.easy, hr.max)}` : `- ${km(Math.max(1, d.km - 0.8))} ${hrBand(hr.easy, hr.max)}`;
+    return `${body}\n\nHill sprints 7x\n- Sprint uphill 10s\n- Walk back down 90s${OPEN_CD}`;
+  }
   // Easy / recovery / shake-out / anything else
   const rng = /recovery|shake/i.test(d.title) ? p.recovery : p.easy;
   if (useHr) {
