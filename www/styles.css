@@ -747,7 +747,7 @@ details.adjust.watch { margin-top: 10px; border-top: 0; padding-top: 0; }
 .poster > .p-art { position: absolute; inset: 0; z-index: 0; overflow: hidden; will-change: transform; }
 .p-art svg { width: 100%; height: 100%; display: block; }
 .p-art .sc * { animation-delay: calc(var(--t, 0s) + var(--d, 0s)); }
-@keyframes sc-glow { 0%, 100% { opacity: .14; transform: scale(1); } 50% { opacity: .5; transform: scale(1.14); } }
+@keyframes sc-glow { 0%, 100% { opacity: .12; transform: scale(1); } 50% { opacity: .36; transform: scale(1.12); } }
 @keyframes sc-flow { to { stroke-dashoffset: -100; } }
 @keyframes sc-drift { 0%, 100% { transform: translateX(-46px) scaleX(1.14); } 50% { transform: translateX(46px) scaleX(1.14); } }
 @keyframes sc-climb { to { stroke-dashoffset: -32; } }
@@ -783,3 +783,5 @@ details.adjust.watch { margin-top: 10px; border-top: 0; padding-top: 0; }
 .fl-step .pb { padding: 6px 0; font-size: 18px; } .fl-step b { text-align: center; font-size: 17px; color: var(--text); font-variant-numeric: tabular-nums; }
 /* The moving scene stays inside the hero: parallax must never push it over the content below */
 .poster { overflow: hidden; isolation: isolate; }
+/* Badges on the hero sit on solid colour, so the moving scene can't show through them */
+.poster .p-ready { background: #2a2414; box-shadow: 0 0 0 1px rgba(251,191,36,.18); } .poster .p-ready.red { background: #2c1719; box-shadow: 0 0 0 1px rgba(248,113,113,.2); }
