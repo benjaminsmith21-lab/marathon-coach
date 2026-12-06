@@ -785,3 +785,4 @@ details.adjust.watch { margin-top: 10px; border-top: 0; padding-top: 0; }
 .poster { overflow: hidden; isolation: isolate; }
 /* Badges on the hero sit on solid colour, so the moving scene can't show through them */
 .poster .p-ready { background: #2a2414; box-shadow: 0 0 0 1px rgba(251,191,36,.18); } .poster .p-ready.red { background: #2c1719; box-shadow: 0 0 0 1px rgba(248,113,113,.2); }
+.m .pace.soft { background: none; color: var(--muted); padding-left: 4px; }

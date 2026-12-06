@@ -204,6 +204,7 @@ export async function syncGarmin(log = () => {}) {
     const pick = arr.find((x) => /run/i.test(x.sport || '')) || arr.find((x) => /default/i.test(x.sport || '')) || arr[0];
     const mx = +(pick?.maxHeartRateUsed || pick?.maxHeartRate || 0);
     if (mx >= 140 && mx <= 230) recovery.maxHr = mx;
+    const fl = [1, 2, 3, 4, 5].map((i) => +(pick?.[`zone${i}Floor`] || 0)); if (fl.every((x) => x > 40)) recovery.hrZones = fl;
   } catch (e) { log('Max HR unavailable: ' + e.message); }
 
   // Training status (what Garmin shows after a run): status phrase plus acute/chronic load

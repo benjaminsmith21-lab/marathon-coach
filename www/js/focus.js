@@ -36,7 +36,7 @@ export function buildFocus(ctx) {
         `Think of a diesel engine at low revs: it can run all day. Use the talk test: if you can't say a full sentence, slow down${d.hillyEasy || ctx.hilly ? ' or walk the climb' : ''}.`,
         `Run like you're chatting with a mate. If you can't get a full sentence out, ease off until you can.`,
         `Slower than feels right is correct today. If you're breathing too hard to talk in full sentences, back off.`,
-      ], t + 'hr') + (issue ? ` ${over >= 2 ? `${over} of your last ${recentEasy.length} easy runs went over.` : `Last run, ${Math.round(share * 100)}% of it was over.`}` : ''),
+      ], t + 'hr') + (ctx.zoneHint ? ` ${ctx.zoneHint}` : '') + (issue ? ` ${over >= 2 ? `${over} of your last ${recentEasy.length} easy runs went over.` : `Last run, ${Math.round(share * 100)}% of it was over.`}` : ''),
       why: 'Easy running builds the aerobic engine, more small blood vessels and more energy-making machinery in your muscles, without the fatigue that wrecks your next session. Most runners run easy days too hard. The talk test is a reliable stand-in for a lab test: studies show the point where talking gets hard sits close to the first breathing threshold, the top of the easy zone.',
       src: 'Research: Reed JL, Pipe AL, Curr Opin Cardiol 2014 (talk test review); Seiler 2010 (80/20 training).' });
   }
