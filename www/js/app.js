@@ -2018,7 +2018,7 @@ function setSummary(k) {
   if (k === 'fitness') { try { return `Easy runs under ${hrCaps().easy} bpm`; } catch { return 'Heart rate and baseline'; } }
   if (k === 'profile') { const a = ageOn(today(), s); return [s.name, a ? `${a}` : '', s.sex === 'f' ? 'Female' : s.sex === 'm' ? 'Male' : ''].filter(Boolean).join(' · ') || 'Name, age, what matters'; }
   if (k === 'equipment') { const kb = kbList(); const e = s.equip || {}; return [kb.length ? `Kettlebells ${kb[0]}–${kb[kb.length - 1]} kg` : '', e.db ? 'dumbbells' : '', e.mini || e.bands ? 'bands' : ''].filter(Boolean).join(', ').replace(/^./, (c) => c.toUpperCase()) || 'What you train with'; }
-  if (k === 'habits') return `${s.dryTarget || 4} alcohol-free nights a week`;
+  if (k === 'habits') return `${s.dryTarget || 5} alcohol-free nights a week`;
   if (k === 'coach') return `${{ more: 'Teach me', balanced: 'Balanced', less: 'Essentials' }[s.coachDetail || 'more']}${(s.tone || 'standard') === 'unfiltered' ? ' · Unfiltered' : ''}`;
   if (k === 'reminders') { const n = { ...DEFAULT_NOTIFY, ...(s.notify || {}) }; return n.on ? `On · ${NOTIFY_TYPES.filter(([t]) => n[t]?.on).length} types` : 'Off'; }
   if (k === 'connections') { const c = [store.get('garminKey') && 'Garmin', store.get('intervalsKey') && 'Intervals.icu'].filter(Boolean); return c.length ? `${c.join(' + ')} connected` : 'Connect Garmin'; }
