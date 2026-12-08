@@ -237,17 +237,19 @@ export function buildDebrief(ctx) {
       const avg = (a, f) => a.reduce((x, y) => x + f(y), 0) / a.length;
       const secA = Math.round(avg(reps, (x) => x.sec)); const gainA = Math.round(avg(reps, (x) => x.gain));
       const n3 = Math.min(3, Math.floor(reps.length / 2));
-      const first = avg(reps.slice(0, n3), (x) => x.sec / Math.max(1, x.gain)); const last = avg(reps.slice(-n3), (x) => x.sec / Math.max(1, x.gain));
+      // Compare plain times using medians: elevation is too noisy per rep to adjust for height, and one odd rep shouldn't swing it
+      const med = (a) => { const b = [...a].sort((x, y) => x - y); return b.length % 2 ? b[(b.length - 1) / 2] : (b[b.length / 2 - 1] + b[b.length / 2]) / 2; };
+      const first = med(reps.slice(0, n3).map((x) => x.sec)); const last = med(reps.slice(-n3).map((x) => x.sec));
       const slower = Math.round((last / first - 1) * 100);
-      const slowSec = Math.round((last - first) * gainA);
+      const slowSec = Math.round(last - first);
       add({ k: 'h-reps', h: `${reps.length} reps`, sec: 'The reps', tag: 'info', score: 50, short: `${reps.length} reps, about ${secA} s and ${gainA} m of climbing each.`,
         long: `${reps.length} climbs found in the main block, about ${secA} seconds and ${gainA} m up each. ${reps.map((x) => `${x.sec}s`).join(', ')}. Counted from your watch's elevation, so it can miss or merge the odd rep.` });
       if (slower <= 8) add({ k: 'h-even', h: 'Held your speed to the end', sec: 'The reps', tag: 'good', score: 60, short: `Your last reps were as quick as your first${slower > 0 ? ` (within ${slower}%)` : ''}.`,
         long: `Your last ${n3} reps were ${slower <= 0 ? 'as quick as or quicker than' : `within ${slower}% of`} your first ${n3}. That's the point of the session: every rep at the same quality, so your legs learn good form under load.` });
-      else if (slower <= 12) add({ k: 'h-mid', h: 'Slowed a little at the end', sec: 'The reps', tag: 'info', score: 45, short: `Your last reps were a few seconds slower than your first.`,
+      else if (slower <= 15) add({ k: 'h-mid', h: 'Slowed a little at the end', sec: 'The reps', tag: 'info', score: 45, short: `Your last reps were a few seconds slower than your first.`,
         long: `Your last ${n3} reps took about ${slower}% longer than your first ${n3}. That's normal for the end of a set. If it gets any bigger, stop sooner.` });
-      else add({ k: 'h-fade', h: `Last reps ${slower}% slower`, sec: 'The reps', tag: 'warn', score: 60, short: `Your last reps were about ${slowSec} s slower than your first.`,
-        long: `Your last ${n3} reps took about ${slower}% longer than your first ${n3} (around ${slowSec} s each). Reps that slow down are tired reps: they add fatigue without adding much. Stopping a rep or two earlier would have been a better session.`,
+      else add({ k: 'h-fade', h: 'Reps slowed down', sec: 'The reps', tag: 'warn', score: 60, short: `Your reps slowed from about ${Math.round(first)} s to ${Math.round(last)} s.`,
+        long: `Your early reps took about ${Math.round(first)} seconds; your last ${n3} took about ${Math.round(last)}. Reps that slow down this much are tired reps: they add fatigue without adding much. Stopping when they start to slow makes a better session. Rep times come from your watch's elevation, so any single rep can be a few seconds out, but the trend is clear.`,
         fix: 'Next hill session: stop when a rep is clearly slower than your first few, even if the block isn\'t finished.' });
       const peaks = reps.map((x) => x.hrMax).filter(Boolean);
       if (peaks.length >= 3 && ctx.maxHr) {
