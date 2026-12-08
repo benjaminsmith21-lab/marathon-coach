@@ -61,12 +61,43 @@ export async function fetchRunDetail(gid) {
   const id = String(gid).replace(/^g/, '');
   try {
     const j = await gget(`/activity-service/activity/${id}/details`, { maxChartSize: 3000 });
-    const sp = splitsFromDetails(j); if (sp && sp.length >= 2) return { src: 'series', splits: sp };
+    const sp = splitsFromDetails(j); if (sp && sp.length >= 2) return { src: 'series', splits: sp, reps: repsFromDetails(j) };
   } catch (e) { /* fall through to laps */ }
   const j = await gget(`/activity-service/activity/${id}/splits`);
   const laps = (j?.lapDTOs || firstArray(j)).filter((l) => l && l.distance > 50);
   if (!laps.length) return null;
   return { src: 'laps', splits: laps.map((l) => ({ d: Math.round(l.distance) / 1000, sec: Math.round(l.movingDuration || l.duration || 0), hr: num(l.averageHR), gain: num(l.elevationGain) || 0, loss: num(l.elevationLoss) || 0, cad: num(l.averageRunCadence), gap: l.avgGradeAdjustedSpeed ? Math.round(1000 / l.avgGradeAdjustedSpeed) : null })).filter((x) => x.sec > 0) };
+}
+// Hill reps from the elevation trace: each climb of 5 m or more in the main part of the session (warm-up and cool-down
+// trimmed off by time), with how long it took, how much it climbed and the heart rate it reached.
+export function repsFromDetails(j) {
+  const desc = j?.metricDescriptors; const rows = j?.activityDetailMetrics;
+  if (!Array.isArray(desc) || !Array.isArray(rows) || rows.length < 60) return null;
+  const ix = Object.fromEntries(desc.map((m) => [m.key, m.metricsIndex]));
+  const g = (r, k) => (ix[k] == null ? null : r.metrics[ix[k]]);
+  const tKey = ix.sumElapsedDuration != null ? 'sumElapsedDuration' : ix.sumDuration != null ? 'sumDuration' : 'sumMovingDuration';
+  if (ix.directElevation == null || ix[tKey] == null) return null;
+  const pts = rows.map((r) => ({ t: g(r, tKey), el: g(r, 'directElevation'), d: g(r, 'sumDistance'), hr: g(r, 'directHeartRate') })).filter((x) => x.t != null && x.el != null);
+  if (pts.length < 60) return null;
+  // light smoothing so GPS/barometer jitter doesn't make fake climbs
+  const sm = pts.map((x, i) => { const w = pts.slice(Math.max(0, i - 2), i + 3); return { ...x, el: w.reduce((a, b) => a + b.el, 0) / w.length }; });
+  const H = 3, climbs = []; let lo = 0, hi = 0, up = false;
+  for (let i = 1; i < sm.length; i++) {
+    if (!up) { if (sm[i].el < sm[lo].el) lo = i; else if (sm[i].el >= sm[lo].el + H) { up = true; hi = i; } }
+    else if (sm[i].el > sm[hi].el) hi = i;
+    else if (sm[i].el <= sm[hi].el - H) { climbs.push([lo, hi]); up = false; lo = i; }
+  }
+  if (up) climbs.push([lo, hi]);
+  const end = sm[sm.length - 1].t;
+  let reps = climbs.map(([a, b]) => {
+    const seg = sm.slice(a, b + 1); const hrs = seg.map((x) => x.hr).filter(Boolean);
+    return { t: Math.round(sm[a].t), sec: Math.round(sm[b].t - sm[a].t), gain: Math.round(sm[b].el - sm[a].el), m: sm[b].d != null && sm[a].d != null ? Math.round(sm[b].d - sm[a].d) : null, hrMax: hrs.length ? Math.max(...hrs) : null, hrStart: sm[a].hr || null };
+  }).filter((r) => r.gain >= 5 && r.sec >= 10 && r.sec <= 420 && r.t >= 7 * 60 && r.t + r.sec <= end - 2 * 60);
+  if (reps.length < 3) return reps.length ? reps : null;
+  // Keep the climbs that look like the session's hill (similar height), dropping stray bumps
+  const med = [...reps].sort((x, y) => x.gain - y.gain)[Math.floor(reps.length / 2)].gain;
+  reps = reps.filter((r) => r.gain >= med * 0.6 && r.gain <= med * 1.6);
+  return reps;
 }
 export function splitsFromDetails(j) {
   const desc = j?.metricDescriptors; const rows = j?.activityDetailMetrics;

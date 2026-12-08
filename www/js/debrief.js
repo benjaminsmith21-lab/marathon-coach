@@ -215,6 +215,51 @@ export function buildDebrief(ctx) {
   if (ctx.week && ctx.week.lastRun) ctxOpts.push({ k: 'week', short: `${ctx.week.phase} week ${ctx.week.n} done: ${ctx.week.actual} of ${ctx.week.planned} km.`, long: '' });
   ctxOpts.forEach((o, i) => add({ ...o, sec: 'Context', tag: 'info', score: 28 - i * 2, ctx: true }));
 
+  // ---------- Hill repeats: judged on the reps, not on distance or pacing ----------
+  // Walking down between reps makes pace, cadence and the second half look bad on purpose, and the session is set by time.
+  const hillReps = /hill repeats/i.test(p.title || '');
+  if (hillReps) {
+    const drop = new Set(['neg', 'fade', 'even', 'slowkm', 'drift-ok', 'drift-hi', 'drift-mid', 'plan-ok', 'plan-hot', 'short', 'long', 'past-up', 'past-down', 'pb-dist', 'cad-drop', 'cad-ok', 'cad-low', 'gct', 'te-hi']);
+    for (let i = ins.length - 1; i >= 0; i--) if (drop.has(ins[i].k)) ins.splice(i, 1);
+    // Climbing still counts toward trail-race prep, but pace on a walk-down session means nothing
+    const hl = ins.find((x) => x.k === 'hills');
+    if (hl) { const trail = (ctx.bRaces || []).find((b) => b.date >= r.date && +b.gain >= 300); hl.score = 25;
+      hl.short = `${r.gain} m of climbing.`; hl.long = `${r.gain} m up${r.loss ? ` and ${r.loss} m down` : ''}.${trail ? ` ${trail.name || 'Your trail race'} has ${trail.gain} m in total, and hill sessions like this are the best way to get your legs ready for it.` : ''}`; }
+    const mins = Math.round(moving / 60); const el = r.elapsed ? Math.round(r.elapsed / 60) : mins;
+    const done = Math.max(mins, el);
+    if (p.min) {
+      if (done >= p.min * 0.85) add({ k: 'h-done', h: 'Session done', sec: 'Vs the plan', tag: 'good', score: 40, short: `${done} of ${p.min} minutes. Session done.`, long: `The session was ${p.min} minutes, not a distance, and you did ${done}. Distance doesn't matter on a hill day: it depends on the hill and how much walking down there is.` });
+      else add({ k: 'h-short', h: 'Stopped early', sec: 'Vs the plan', tag: 'info', score: 35, short: `${done} of ${p.min} minutes.`, long: `${done} of ${p.min} minutes. If you stopped because your form went, that was the right call. Don't make it up on another day.` });
+    }
+    const reps = (ctx.reps || []).filter((x) => x.sec > 0);
+    st.reps = reps;
+    if (reps.length >= 3) {
+      const avg = (a, f) => a.reduce((x, y) => x + f(y), 0) / a.length;
+      const secA = Math.round(avg(reps, (x) => x.sec)); const gainA = Math.round(avg(reps, (x) => x.gain));
+      const n3 = Math.min(3, Math.floor(reps.length / 2));
+      const first = avg(reps.slice(0, n3), (x) => x.sec / Math.max(1, x.gain)); const last = avg(reps.slice(-n3), (x) => x.sec / Math.max(1, x.gain));
+      const slower = Math.round((last / first - 1) * 100);
+      const slowSec = Math.round((last - first) * gainA);
+      add({ k: 'h-reps', h: `${reps.length} reps`, sec: 'The reps', tag: 'info', score: 50, short: `${reps.length} reps, about ${secA} s and ${gainA} m of climbing each.`,
+        long: `${reps.length} climbs found in the main block, about ${secA} seconds and ${gainA} m up each. ${reps.map((x) => `${x.sec}s`).join(', ')}. Counted from your watch's elevation, so it can miss or merge the odd rep.` });
+      if (slower <= 8) add({ k: 'h-even', h: 'Held your speed to the end', sec: 'The reps', tag: 'good', score: 60, short: `Your last reps were as quick as your first${slower > 0 ? ` (within ${slower}%)` : ''}.`,
+        long: `Your last ${n3} reps were ${slower <= 0 ? 'as quick as or quicker than' : `within ${slower}% of`} your first ${n3}. That's the point of the session: every rep at the same quality, so your legs learn good form under load.` });
+      else if (slower <= 12) add({ k: 'h-mid', h: 'Slowed a little at the end', sec: 'The reps', tag: 'info', score: 45, short: `Your last reps were a few seconds slower than your first.`,
+        long: `Your last ${n3} reps took about ${slower}% longer than your first ${n3}. That's normal for the end of a set. If it gets any bigger, stop sooner.` });
+      else add({ k: 'h-fade', h: `Last reps ${slower}% slower`, sec: 'The reps', tag: 'warn', score: 60, short: `Your last reps were about ${slowSec} s slower than your first.`,
+        long: `Your last ${n3} reps took about ${slower}% longer than your first ${n3} (around ${slowSec} s each). Reps that slow down are tired reps: they add fatigue without adding much. Stopping a rep or two earlier would have been a better session.`,
+        fix: 'Next hill session: stop when a rep is clearly slower than your first few, even if the block isn\'t finished.' });
+      const peaks = reps.map((x) => x.hrMax).filter(Boolean);
+      if (peaks.length >= 3 && ctx.maxHr) {
+        const pk = Math.round(avg(peaks.slice(-Math.max(3, Math.floor(peaks.length / 2))), (x) => x)); const pc = Math.round(pk / ctx.maxHr * 100);
+        if (pc >= 85) add({ k: 'h-hr', h: 'Hard enough', sec: 'The reps', tag: 'good', score: 30, short: `Heart rate reached about ${pk} at the top of the later reps.`, long: `By the top of the later reps your heart rate reached about ${pk}, ${pc}% of your max. Heart rate lags on short efforts, so this is a reasonable sign the reps were genuinely hard.` });
+        else if (pc < 78) add({ k: 'h-hr', h: 'Reps may have been easy', sec: 'The reps', tag: 'info', score: 30, short: `Heart rate only reached about ${pk} on the reps.`, long: `Your heart rate reached about ${pk} at the top of the reps, ${pc}% of your max. Short reps don't always push it high, because it lags behind the effort. But if they felt comfortable, push harder up the hill next time: about 8/10.` });
+      }
+    } else if (ctx.splits) {
+      add({ k: 'h-noreps', h: 'Reps not counted', sec: 'The reps', tag: 'info', score: 20, short: '', long: 'I couldn\'t pick out individual reps from your watch\'s elevation for this one, so this debrief only covers time and conditions.' });
+    }
+  }
+
   // ---------- Rank, de-duplicate angles, penalise recent repeats ----------
   const recent = (ctx.hist?.runs || []).filter((h) => h.date < r.date).slice(-3).flatMap((h) => h.keys);
   ins.forEach((x) => { const n = recent.filter((k) => k === x.k).length; x.rank = x.score - (x.tag === 'warn' ? n * 10 : n * 25); });
@@ -227,7 +272,12 @@ export function buildDebrief(ctx) {
   const easyBrief = ['easy', 'rest', 'strength'].includes(kind) && kind !== 'long';
   const passed = ins.some((x) => x.k === 'plan-ok');
   const serious = warns.filter((x) => ['plan-hot', 'fade', 'fuel-miss', 'long', 'te-hi', 'drift-hi'].includes(x.k));
-  if (kind === 'race') verdict = variant('v-race', ['Race done. Recover like it mattered.', 'That\'s a race in the legs. Now earn it back.'], ctx);
+  if (hillReps) {
+    const hf = ins.find((x) => x.k === 'h-fade'); const he = ins.find((x) => x.k === 'h-even'); const hs = ins.find((x) => x.k === 'h-short');
+    verdict = hf ? variant('v-hill-f', ['Hard work. The last few reps were extra.', 'Good session. Stop a rep or two sooner next time.'], ctx)
+      : he ? variant('v-hill-a', ['Quality reps, start to finish.', 'Strong hills. Every rep counted.', 'That\'s how hill reps should look.'], ctx)
+        : hs ? 'Short session. Fine if your form called it.' : variant('v-hill', ['Hill session done.', 'Hills in the bank.'], ctx);
+  } else if (kind === 'race') verdict = variant('v-race', ['Race done. Recover like it mattered.', 'That\'s a race in the legs. Now earn it back.'], ctx);
   else if (ins.some((x) => x.k === 'pb-dist')) verdict = variant('v-pb', ['New territory. Furthest you\'ve ever gone.', 'Longest run of your life. Let that sink in.'], ctx);
   else if (easyBrief && passed && !serious.length) verdict = ctx.readiness && ctx.readiness !== 'green'
     ? variant('v-easy-r', ['Exactly what today needed.', 'Right run for a go-easier day.', 'Easy, on a day your body asked for easy. Smart.'], ctx)
@@ -242,9 +292,9 @@ export function buildDebrief(ctx) {
     const keep = []; ins.forEach((x) => { if (x.tag === 'warn') { if (w++ < 1) keep.push(x); } else if (x.tag === 'info' && !x.ctx && x.k !== 'fuel-ask') { if (i++ < 2) keep.push(x); } else keep.push(x); });
     ins.length = 0; ins.push(...keep);
   }
-  const fix = ins.filter((x) => x.tag === 'warn').find((x) => x.fix)?.fix || null;
+  const fix = ins.filter((x) => x.tag === 'warn').find((x) => x.fix)?.fix || (hillReps && ins.some((x) => x.k === 'h-even') ? 'Next hill session: same again. Add one rep only if the last one still felt strong.' : null);
   const shortPick = [];
-  for (const x of ins) { if (shortPick.length >= 2) break; if (x.ctx && shortPick.some((y) => y.ctx)) continue; if (x.k === 'fuel-ask' || (x.k === 'pb-dist' && /furthest|longest/i.test(verdict))) continue; shortPick.push(x); }
+  for (const x of ins) { if (shortPick.length >= 2) break; if (x.ctx && shortPick.some((y) => y.ctx)) continue; if (!x.short || x.k === 'fuel-ask' || (x.k === 'pb-dist' && /furthest|longest/i.test(verdict))) continue; shortPick.push(x); }
 
   // Stats for the full view
   const stats = [
@@ -258,6 +308,6 @@ export function buildDebrief(ctx) {
     ...(r.tmin != null ? [['Temp', `${Math.round(r.tmin)}–${Math.round(r.tmax ?? r.tmin)}°C`]] : []),
     ...(r.elapsed && r.moving && r.elapsed - r.moving >= 300 ? [['Stopped', fmtDur(r.elapsed - r.moving)]] : []),
   ].slice(0, 9);
-  return { verdict, short: shortPick, all: ins, fix, stats, splits: sp, cap, kind, keys: shortPick.map((x) => x.k), variants: ctx._v, askFuel: ins.some((x) => x.k === 'fuel-ask') };
+  return { verdict, short: shortPick, all: ins, fix, stats, splits: sp, reps: hillReps ? (st.reps || []) : null, hill: hillReps, planMin: p.min || null, cap, kind, keys: shortPick.map((x) => x.k), variants: ctx._v, askFuel: ins.some((x) => x.k === 'fuel-ask') };
 }
 function round1(x) { return Math.round(x * 10) / 10; }
