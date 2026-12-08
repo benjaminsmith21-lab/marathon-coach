@@ -85,7 +85,20 @@ export function buildFocus(ctx) {
     line: '8–10 seconds up the steepest part, hard but smooth, then walk all the way down. Stop the set if your form falls apart. Quality over quantity.',
     why: 'Short hill sprints build leg power and running economy with very little fatigue, because each effort is too short to tire you out. The hill also makes it harder to overstride, so it is gentler on your legs than flat sprints.',
     src: 'Coaching practice for endurance runners.' });
-  else if (d.hillyEasy || /hill repeats|\bhills\b/i.test(d.title || '')) add({ k: 'climb', icon: 'mountain', score: 45, short: 'easy on the climbs',
+  else if (/hill repeats|\bhills\b/i.test(d.title || '') && d.kind !== 'easy' || /hill repeats/i.test(d.title || '')) {
+    // Hill repeats: which hill depends on the phase. Short and sharp builds power with little risk; the full climb is a harder, longer effort for later.
+    const late = d.phase === 'Build' || d.phase === 'Peak';
+    add({ k: 'reps', icon: 'mountain', score: 55, short: late ? 'the long hill today' : 'the short hill today',
+      title: late ? 'Long hill or short? The long one.' : 'Long hill or short? The short one.',
+      line: late
+        ? 'Run the full climb at a strong, steady effort you could hold for the whole hill, about 7/10, not a sprint. Walk or jog all the way down. Two or three good climbs beat four ragged ones.'
+        : `Use the short top section, about 30 seconds of running. Go hard, about 8/10, then walk all the way back down before the next one. Expect about ${Math.round(Math.max(10, (d.min || 35) - 15) / 2)} reps in the ${Math.max(10, (d.min || 35) - 15)} minutes. The full climb can wait for the Build phase.`,
+      why: late
+        ? 'Longer climbs keep you working hard for minutes at a time, which builds the strength and stamina you need late in a marathon. Your legs and tendons have had the base phase to get ready for it.'
+        : 'Short, hard hill reps build leg power and running economy, and the full walk-down means every rep is good quality. Longer, harder climbs put more strain on calves and Achilles, so they come later, once the base phase has toughened them up.',
+      src: 'Barnes et al. 2013, uphill interval training and running economy in trained runners; coaching practice for progressing rep length.' });
+  }
+  else if (d.hillyEasy || /\bhills\b/i.test(d.title || '')) add({ k: 'climb', icon: 'mountain', score: 45, short: 'easy on the climbs',
     title: 'Climbs: same effort, smaller steps',
     line: 'Change down a gear like on a bike: shorter, quicker steps up the hill, and let the pace drop. Keep your heart rate on target, not your speed.',
     why: 'Climbing costs far more energy for the same speed, so holding your flat pace uphill pushes your heart rate out of the easy zone. Shorter steps on a climb keep the effort steady and save your legs.',

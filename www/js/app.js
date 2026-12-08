@@ -1068,7 +1068,11 @@ function runCoach(d, date) {
     if (longest && d.km > longest) lines.push(`<b>New ground:</b> ${d.km} km beats anything in your recent history (${longest} km). The last 3 km will feel long; that's the adaptation happening.`);
     if (d.km >= 14) lines.push(`<b>Fuel:</b> gel at 45 min, then every 30–40 min. You're training your gut as much as your legs. By race day this needs to be automatic.`);
   }
-  if (mine === 'hills') lines.push('Hard effort going up, full recovery coming down. If your form falls apart, the session\'s done.');
+  if (mine === 'hills') {
+    const reps = Math.max(10, (d.min || 35) - 15);
+    lines.push(`<b>How it works:</b> 10 minutes easy to warm up. Then the ${reps}-minute block on your watch is the repeats: hard up, walk all the way down, again until the block ends. 5 minutes easy to finish.`);
+    lines.push('No heart-rate target on purpose: the reps are too short for heart rate to catch up, so go by feel. If your form falls apart before the block ends, the session\'s done.');
+  }
   return { head: named(head, 'run', date), lines, hasHistory: !!last };
 }
 function pliDone(t) {
