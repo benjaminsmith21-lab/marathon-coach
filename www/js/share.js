@@ -40,27 +40,30 @@ function stats(ctx, d, y, big = 180) {
   ctx.font = D(800, big); ctx.fillStyle = C.text; const base = y + big * 0.78; ctx.fillText(bigTxt, PAD - 6, base);
   const kw = ctx.measureText(bigTxt).width; ctx.font = D(700, Math.round(big * 0.31)); ctx.fillStyle = C.muted; ctx.fillText(unit, PAD + kw + 8, base);
   const st = (d.hill ? [(d.reps || []).length >= 3 ? ['Hill reps', String(d.reps.length)] : null, ['Distance', `${d.km} km`], d.hr ? ['Avg heart rate', String(d.hr)] : null]
-    : [['Time', d.time], ['Pace', d.pace], d.hr ? ['Avg heart rate', String(d.hr)] : null]).filter(Boolean); const colW = (W - PAD * 2) / 3; const sy = base + 92;
+    : [['Time', d.time], [d.paceLabel || 'Pace', d.pace], d.hr ? ['Avg heart rate', String(d.hr)] : null]).filter(Boolean); const colW = (W - PAD * 2) / 3; const sy = base + 92;
   st.forEach(([k, v], i) => { const x = PAD + i * colW; ctx.fillStyle = C.text; ctx.font = D(700, 60); ctx.fillText(v, x, sy); ctx.fillStyle = C.muted; ctx.font = I(400, 26); ctx.fillText(k, x, sy + 40); });
   return sy + 40;
 }
 function chart(ctx, d, y, ch = 150) {
-  if (d.hill) {
-    // One bar per rep: taller = quicker up the hill (per metre climbed), heart-rate line at the top of each rep
-    const rp = (d.reps || []).slice(0, 30); if (rp.length < 3) return y;
+  if (d.bars) {
+    // One bar per effort: taller = quicker, optional target band, heart-rate line
+    const B = d.bars; const rp = (B.items || []).slice(0, 30); if (rp.length < 2) return y;
     const cx = PAD, cw = W - PAD * 2, top = y + 28; const bw = cw / rp.length;
-    ctx.fillStyle = C.muted; ctx.font = I(600, 24); ctx.fillText('EACH REP · TALLER IS QUICKER', cx, y + 10);
-    const sp = rp.map((r) => r.gain / r.sec); const lo = Math.min(...sp), hi = Math.max(...sp); const rng = Math.max(hi * 0.15, hi - lo);
+    ctx.fillStyle = C.muted; ctx.font = I(600, 24); ctx.fillText(String(B.title).toUpperCase(), cx, y + 10);
+    const vs = rp.map((r) => r.v); let lo = Math.min(...vs), hi = Math.max(...vs); if (B.band) { lo = Math.min(lo, B.band[0]); hi = Math.max(hi, B.band[1]); }
+    const span = Math.max(hi * 0.08, hi - lo); const yOf = (v) => top + ch - ch * (0.3 + 0.7 * ((v - lo) / span));
     ctx.fillStyle = 'rgba(255,255,255,.14)';
-    rp.forEach((r, i) => { const h = ch * (0.35 + 0.65 * ((r.gain / r.sec - lo) / rng)); rr(ctx, cx + i * bw + bw * 0.14, top + ch - h, bw * 0.72, h, 6); });
-    const hrs = rp.map((r) => r.hrMax).filter(Boolean);
-    if (hrs.length >= 3) {
+    rp.forEach((r, i) => { const yy = yOf(r.v); rr(ctx, cx + i * bw + bw * 0.14, yy, bw * 0.72, top + ch - yy, 6); });
+    if (B.band) { ctx.fillStyle = 'rgba(52,211,153,.28)'; ctx.fillRect(cx, yOf(B.band[1]), cw, Math.max(3, yOf(B.band[0]) - yOf(B.band[1]))); }
+    const hrs = rp.map((r) => r.hr).filter(Boolean);
+    if (hrs.length >= 2) {
       const hmin = Math.min(...hrs) - 3, hmax = Math.max(...hrs) + 3; ctx.strokeStyle = C.hr; ctx.lineWidth = 5; ctx.lineJoin = 'round'; ctx.beginPath(); let first = true;
-      rp.forEach((r, i) => { if (!r.hrMax) return; const x = cx + i * bw + bw / 2, yy = top + ch - ch * ((r.hrMax - hmin) / (hmax - hmin)); if (first) ctx.moveTo(x, yy); else ctx.lineTo(x, yy); first = false; }); ctx.stroke();
-      ctx.fillStyle = C.hr; ctx.font = I(600, 24); ctx.textAlign = 'right'; ctx.fillText('PEAK HEART RATE', W - PAD, y + 10); ctx.textAlign = 'left';
+      rp.forEach((r, i) => { if (!r.hr) return; const x = cx + i * bw + bw / 2, yy = top + ch - ch * ((r.hr - hmin) / (hmax - hmin)); if (first) ctx.moveTo(x, yy); else ctx.lineTo(x, yy); first = false; }); ctx.stroke();
+      ctx.fillStyle = C.hr; ctx.font = I(600, 24); ctx.textAlign = 'right'; ctx.fillText(String(B.hrLabel).toUpperCase(), W - PAD, y + 10); ctx.textAlign = 'left';
     }
     return top + ch;
   }
+  if (d.hill) return y;
   const sp = (d.splits || []).filter((s) => s.sec > 0 && s.d >= 0.3).slice(0, 45); if (sp.length < 3) return y;
   const cx = PAD, cw = W - PAD * 2, top = y + 28;
   ctx.fillStyle = C.muted; ctx.font = I(600, 24); ctx.fillText('PACE PER KM', cx, y + 10);
@@ -85,7 +88,7 @@ async function full(d) {
   if (d.next) {
     ctx.font = I(400, 33); const lines = wrap(ctx, d.next, W - PAD * 2 - 56); const h = 84 + lines.length * 44; const top = y;
     ctx.fillStyle = 'rgba(255,107,44,.10)'; rr(ctx, PAD, top, W - PAD * 2, h, 22);
-    ctx.fillStyle = C.act; ctx.font = I(700, 24); ctx.fillText(d.hill ? 'NEXT TIME' : 'NEXT RUN', PAD + 28, top + 46); ctx.fillStyle = C.text; ctx.font = I(400, 33); textBlock(ctx, d.next, PAD + 28, top + 92, W - PAD * 2 - 56, 44); y = top + h + 60;
+    ctx.fillStyle = C.act; ctx.font = I(700, 24); ctx.fillText(d.hill || d.work ? 'NEXT TIME' : 'NEXT RUN', PAD + 28, top + 46); ctx.fillStyle = C.text; ctx.font = I(400, 33); textBlock(ctx, d.next, PAD + 28, top + 92, W - PAD * 2 - 56, 44); y = top + h + 60;
   }
   for (const g of d.groups || []) {
     const col = { good: C.good, warn: C.warn, info: C.info }[g.tag] || C.soft;

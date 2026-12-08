@@ -18,7 +18,8 @@ import { appReady, checkForUpdate, nativeVersion } from './updater.js';
 import { pushToIntervals, thresholdPaceLabel } from './intervals.js';
 import { store, today, addDays, mondayOf, fmtDate, daysBetween, fmtDuration, parseHms, round1, esc, DAY_NAMES, dayIndex, tap, buzz } from './util.js';
 import { generatePlan, marathonFromVo2, paces, paceLabel, raceProfile, marathonEquivalent } from './plan.js';
-import { buildDebrief } from './debrief.js';
+import { buildDebrief, parseWork } from './debrief.js';
+const structured = (d) => ['reps', 'cont'].includes(parseWork(d)?.type);
 import { scienceHtml } from './science.js';
 import { buildFocus, buildStrengthFocus } from './focus.js';
 import { sleepAlert, niggleAlert, shoeAlert, symptomAlert, ironAlert, SYMPTOMS, symLabel, pfPhysioAlert, leakTrend } from './wellness.js';
@@ -576,7 +577,7 @@ function debriefFor(run, record = false) {
   const w = weekFor(run.date);
   const lastRun = w && !weekDays(w).some((x) => x.date > run.date && x.km > 0);
   const db = buildDebrief({
-    run, plan: dayFor(run.date), splits: S.runDetail[run.id]?.splits || null, reps: S.runDetail[run.id]?.reps || null, maxHr: maxHrEst(), acts: S.activities, caps: hrCaps(), cadTarget: cadenceTarget(run.date),
+    run, plan: dayFor(run.date), splits: S.runDetail[run.id]?.splits || null, reps: S.runDetail[run.id]?.reps || null, detail: S.runDetail[run.id] || null, paces: S.plan ? planPaces() : null, maxHr: maxHrEst(), acts: S.activities, caps: hrCaps(), cadTarget: cadenceTarget(run.date),
     raceDate: S.settings.raceDate, raceName: raceName(), raceKm: raceKm(), birthday: S.settings.birthday || '', bRaces: (S.settings.bRaces || []).filter((b) => b.date),
     fuel: S.runFuel[run.date], wx: wxOf(run), hist: { runs: prior, v }, daysBetween, fmtDate, readiness: run.date === today() ? readiness(S.recovery)?.level : null,
     week: w && lastRun ? { phase: w.phase, n: w.week, actual: actualKm(w), planned: plannedKm(w), lastRun } : null,
@@ -598,19 +599,22 @@ function fuelChips(date) {
     ${f ? '<div class="small muted">Logged. Adjust any time.</div>' : `<button class="btn ghost sm" data-flsave="${date}" data-g="${gels}" data-dk="${drinks}">That's right</button>`}</div>`;
 }
 // The chart changes with the run: easy runs show heart rate against the cap (the brief), paced runs show pace on an honest scale.
-function repsChart(db) {
-  const rp = db.reps || []; if (rp.length < 3) return '';
+// One bar per effort (hill climbs or session reps): taller is quicker, optional target band, heart-rate line
+function barsChart(db) {
+  const B = db.bars; const rp = B?.items || []; if (rp.length < 2) return '';
   const W = 340, H = 140, top = 14, bot = 22, ih = H - top - bot; const n = rp.length, gap = 4, bw = (W - gap * (n - 1)) / n, cx = (i) => i * (bw + gap) + bw / 2;
-  const sp = rp.map((r) => r.gain / r.sec); const lo = Math.min(...sp), hi = Math.max(...sp); const rng = Math.max(hi * 0.15, hi - lo);
-  const bars = rp.map((r, i) => { const h = ih * (0.35 + 0.65 * ((r.gain / r.sec - lo) / rng)); return `<rect x="${(cx(i) - bw / 2).toFixed(1)}" y="${(top + ih - h).toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="var(--line)"/><text x="${cx(i).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="10" fill="var(--muted)">${r.sec}s</text>`; }).join('');
-  const hrs = rp.map((r) => r.hrMax).filter(Boolean); let line = '';
-  if (hrs.length >= 3) { const a = Math.min(...hrs) - 3, b = Math.max(...hrs) + 3; line = `<polyline fill="none" stroke="var(--hr, #f87171)" stroke-width="2" stroke-linejoin="round" points="${rp.map((r, i) => r.hrMax ? `${cx(i).toFixed(1)},${(top + ih - ih * (r.hrMax - a) / (b - a)).toFixed(1)}` : '').filter(Boolean).join(' ')}"/>`; }
-  const n3 = Math.min(3, Math.floor(n / 2)); const f = rp.slice(0, n3).reduce((x, r) => x + r.sec, 0) / n3, l = rp.slice(-n3).reduce((x, r) => x + r.sec, 0) / n3;
-  const cap = `Time up each climb${hrs.length >= 3 ? ', with heart rate at the top of each rep' : ''}. ${Math.abs(l - f) <= 2 ? 'First and last reps took the same time.' : l > f ? `Last reps about ${Math.round(l - f)} s slower than the first.` : `Last reps about ${Math.round(f - l)} s quicker than the first.`}`;
-  return `<div class="db-chart"><div class="db-ck"><span>Each rep · taller is quicker</span></div><svg viewBox="0 0 ${W} ${H}" width="100%" preserveAspectRatio="none">${bars}${line}</svg><p class="db-cap">${esc(cap)}</p></div>`;
+  const vs = rp.map((r) => r.v); let lo = Math.min(...vs), hi = Math.max(...vs); if (B.band) { lo = Math.min(lo, B.band[0]); hi = Math.max(hi, B.band[1]); }
+  const span = Math.max(hi * 0.08, hi - lo); const yOf = (v) => top + ih - ih * (0.3 + 0.7 * ((v - lo) / span));
+  const band = B.band ? `<rect x="0" y="${yOf(B.band[1]).toFixed(1)}" width="${W}" height="${Math.max(2, yOf(B.band[0]) - yOf(B.band[1])).toFixed(1)}" fill="var(--good, #34d399)" opacity=".28"/>` : '';
+  const bars = rp.map((r, i) => `<rect x="${(cx(i) - bw / 2).toFixed(1)}" y="${yOf(r.v).toFixed(1)}" width="${bw.toFixed(1)}" height="${(top + ih - yOf(r.v)).toFixed(1)}" rx="3" fill="var(--line)"/><text x="${cx(i).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="10" fill="var(--muted)">${r.lab}</text>`).join('');
+  const hrs = rp.map((r) => r.hr).filter(Boolean); let line = '';
+  if (hrs.length >= 2) { const a = Math.min(...hrs) - 3, b = Math.max(...hrs) + 3; line = `<polyline fill="none" stroke="var(--hr, #f87171)" stroke-width="2" stroke-linejoin="round" points="${rp.map((r, i) => r.hr ? `${cx(i).toFixed(1)},${(top + ih - ih * (r.hr - a) / (b - a)).toFixed(1)}` : '').filter(Boolean).join(' ')}"/>`; }
+  const cap = `${B.band ? 'Green band is the target pace. ' : ''}${hrs.length >= 2 ? `Red line is ${B.hrLabel.toLowerCase()}.` : ''}`;
+  return `<div class="db-chart"><div class="db-ck"><span>${esc(B.title)}</span></div><svg viewBox="0 0 ${W} ${H}" width="100%" preserveAspectRatio="none">${bars}${band}${line}</svg>${cap ? `<p class="db-cap">${esc(cap)}</p>` : ''}</div>`;
 }
 function splitsChart(db) {
-  if (db.hill) return repsChart(db);
+  if (db.bars) return barsChart(db);
+  if (db.hill) return '';
   const sp = db.splits; if (!sp || sp.length < 2) return '';
   const W = 340, H = 150, top = 14, bot = 22, ih = H - top - bot;
   const n = sp.length, gap = 4, bw = (W - gap * (n - 1)) / n, cx = (i) => i * (bw + gap) + bw / 2;
@@ -655,6 +659,7 @@ function splitsChart(db) {
       : diff >= 12 ? `You slowed ${diff} s/km after halfway${hrUp >= 5 ? ` while heart rate rose ${hrUp} beats: the tank was running low` : (sp[slowI].gain || 0) >= 15 ? `, mostly on the climbs` : ''}.`
         : `Steady: every km within ${spread} s${hrUp != null ? `, heart rate ${hrUp >= 5 ? `up ${hrUp} beats by the end` : 'flat throughout'}` : ''}.${(sp[slowI].gain || 0) >= 15 ? ` Slowest was the km ${slowI + 1} climb.` : ''}`;
   }
+  if (db.work) caption = `Per-km splits for the whole run, warm-up and cool-down included. The quicker bars are the ${db.work.name} ${db.work.type === 'reps' ? 'reps' : 'block'}.`;
   return `<div class="db-chart"><div class="db-ck"><span>${title}</span></div>
     <svg viewBox="0 0 ${W} ${H}" width="100%" preserveAspectRatio="none">${svg}</svg>
     <p class="db-cap">${esc(caption)}</p></div>
@@ -665,7 +670,7 @@ function debriefSheet(runId) {
   const moving = run.moving || run.sec; const st = Object.fromEntries(db.stats);
   const easyRun = ['easy', 'rest', 'strength'].includes(db.kind); const te = parseFloat(st['Aerobic TE']);
   const minor = [['Climbing', st.Climbing], ['Steps / min', st.Cadence && st.Cadence.replace(' spm', '')], ['Max HR', !easyRun && run.maxHr], ['HR rise, 2nd half', st['HR drift']], ['Flat-ground pace', st['Hill-adjusted'] && st['Hill-adjusted'].replace('/km', '')], ['Training effect', st['Aerobic TE'] && (!easyRun || te >= 3.5) && st['Aerobic TE'] + ' / 5'], ['Temp', st.Temp && (!easyRun || parseFloat(st.Temp) >= 20) && st.Temp]].filter(([, v]) => v).slice(0, easyRun ? 3 : 6);
-  if (db.hill) for (let i = minor.length - 1; i >= 0; i--) if (['Steps / min', 'Flat-ground pace', 'HR rise, 2nd half'].includes(minor[i][0])) minor.splice(i, 1);
+  if (db.hill || db.work) for (let i = minor.length - 1; i >= 0; i--) if (['Steps / min', 'Flat-ground pace', 'HR rise, 2nd half'].includes(minor[i][0])) minor.splice(i, 1);
   const items = db.all.filter((x) => !x.ctx && x.long && x.k !== 'fuel-ask');
   const groups = [['good', 'What went well', 'check'], ['warn', 'To work on', 'triangle-alert'], ['info', 'Worth knowing', 'info']]
     .map(([tag, title, ic]) => ({ title, ic, tag, list: items.filter((x) => x.tag === tag) })).filter((g) => g.list.length);
@@ -674,10 +679,10 @@ function debriefSheet(runId) {
   sheet(`<div class="db-kick">${icon('chart-line', 14)} Run debrief · ${fmtDate(run.date, { weekday: 'short', day: 'numeric', month: 'short' })}${run.start ? ' · ' + run.start : ''}</div>
     <div class="db-v">${esc(db.verdict)}</div>
     <div class="db-hero"><div class="db-big">${db.hill ? `${Math.round(Math.max(moving, run.elapsed || 0) / 60)}<span>min</span>` : `${run.km}<span>km</span>`}</div>
-      <div class="db-sub">${db.hill ? `<span>${run.km} km</span>${(db.reps || []).length >= 3 ? `<span>${db.reps.length} reps</span>` : ''}` : `<span>${Math.floor(moving / 3600) ? `${Math.floor(moving / 3600)}:${String(Math.floor(moving % 3600 / 60)).padStart(2, '0')} h` : `${Math.round(moving / 60)} min`}</span><span>${fmtPaceStr(moving / run.km)}/km</span>`}${run.hr ? `<span>${icon('heart-pulse', 14)} ${run.hr}</span>` : ''}</div></div>
+      <div class="db-sub">${db.hill ? `<span>${run.km} km</span>${(db.reps || []).length >= 3 ? `<span>${db.reps.length} reps</span>` : ''}` : `<span>${Math.floor(moving / 3600) ? `${Math.floor(moving / 3600)}:${String(Math.floor(moving % 3600 / 60)).padStart(2, '0')} h` : `${Math.round(moving / 60)} min`}</span><span>${db.workPace ? `${fmtPaceStr(db.workPace)}/km ${db.work.type === 'reps' ? 'reps' : 'block'}` : `${fmtPaceStr(moving / run.km)}/km`}</span>`}${run.hr ? `<span>${icon('heart-pulse', 14)} ${run.hr}</span>` : ''}</div></div>
     ${minor.length ? `<div class="db-grid">${minor.map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join('')}</div>` : ''}
     ${splitsChart(db)}
-    ${db.fix ? `<div class="db-next"><div class="db-next-k">${icon('flag', 14)} ${db.hill ? 'Next time' : 'Next run'}</div><p>${esc(db.fix)}</p></div>` : ''}
+    ${db.fix ? `<div class="db-next"><div class="db-next-k">${icon('flag', 14)} ${db.hill || db.work ? 'Next time' : 'Next run'}</div><p>${esc(db.fix)}</p></div>` : ''}
     ${groups.map((g) => `<div class="db-group ${g.tag}"><h4>${g.title}</h4>${g.list.map((x) => `<div class="db-item"><span class="db-ic">${icon(g.ic, 14)}</span><div><b>${esc(x.h || x.sec)}</b><p>${esc(x.long)}</p></div></div>`).join('')}</div>`).join('')}
     ${showFuel ? fuelChips(run.date) : ''}
     <button class="btn ghost db-share" id="dbShare">${icon('share', 16)} Share this debrief</button>
@@ -686,8 +691,8 @@ function debriefSheet(runId) {
   $('#dbShare')?.addEventListener('click', async () => {
     const pd = dayFor(run.date); const ttl = /long/i.test(pd?.kind || '') || run.km >= 15 ? 'Long run' : pd?.title && pd.km ? pd.title.replace(/\s*\(.*\)$/, '') : 'Run';
     const data = { verdict: db.verdict, title: ttl, date: fmtDate(run.date, { weekday: 'short', day: 'numeric', month: 'short' }), km: run.km,
-      time: Math.floor(moving / 3600) ? `${Math.floor(moving / 3600)}:${String(Math.floor(moving % 3600 / 60)).padStart(2, '0')}` : `${Math.round(moving / 60)} min`, pace: `${fmtPaceStr(moving / run.km)}/km`, hr: run.hr,
-      splits: db.splits, hill: db.hill, reps: db.reps, mins: Math.round(Math.max(moving, run.elapsed || 0) / 60), next: db.fix || '', groups: groups.map((g) => ({ title: g.title, tag: g.tag, list: g.list.map((x) => ({ h: x.h || x.sec, long: x.long })) })),
+      time: Math.floor(moving / 3600) ? `${Math.floor(moving / 3600)}:${String(Math.floor(moving % 3600 / 60)).padStart(2, '0')}` : `${Math.round(moving / 60)} min`, pace: `${fmtPaceStr(db.workPace || moving / run.km)}/km`, paceLabel: db.workPace ? (db.work.type === 'reps' ? 'Rep pace' : 'Block pace') : null, work: !!db.work, hr: run.hr,
+      splits: db.splits, hill: db.hill, reps: db.reps, bars: db.bars, mins: Math.round(Math.max(moving, run.elapsed || 0) / 60), next: db.fix || '', groups: groups.map((g) => ({ title: g.title, tag: g.tag, list: g.list.map((x) => ({ h: x.h || x.sec, long: x.long })) })),
       points: [...db.short.map((x) => x.short), ...items.filter((x) => x.tag === 'good').map((x) => x.h)].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).slice(0, 3) };
     try { await sharePicker(data, `run-${run.date}`); } catch (e) { toast('Couldn\'t share: ' + (e.message || 'unknown')); }
   });
@@ -736,9 +741,11 @@ async function syncRunDetails(log = () => {}) {
   const want = S.activities.filter((a) => a.src === 'garmin' && a.type === 'run' && a.km >= 2 && daysBetween(a.date, today()) <= 21
     && (!S.runDetail[a.id] || (S.runDetail[a.id].fail && Date.now() - S.runDetail[a.id].at > 864e5)
       // hill sessions fetched before rep detection existed: fetch once more to find the reps
-      || (S.runDetail[a.id].src === 'series' && !('reps' in S.runDetail[a.id]) && /hill repeats/i.test(dayFor(a.date)?.title || '')))).slice(0, 6);
+      || (S.runDetail[a.id].src === 'series' && !('reps' in S.runDetail[a.id]) && /hill repeats/i.test(dayFor(a.date)?.title || ''))
+      // structured sessions fetched before effort detection existed: fetch once more for the series and laps
+      || (S.runDetail[a.id].src === 'series' && !('ser' in S.runDetail[a.id]) && structured(dayFor(a.date))))).slice(0, 6);
   for (const a of want) {
-    try { const r = await fetchRunDetail(a.id); S.runDetail[a.id] = r ? { ...r, at: Date.now() } : { fail: true, at: Date.now() }; }
+    try { const r = await fetchRunDetail(a.id, structured(dayFor(a.date))); S.runDetail[a.id] = r ? { ...r, at: Date.now() } : { fail: true, at: Date.now() }; }
     catch (e) { S.runDetail[a.id] = { fail: true, at: Date.now(), err: String(e.message).slice(0, 80) }; log('Splits unavailable: ' + e.message); }
   }
   // keep storage small: drop detail older than 120 days

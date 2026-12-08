@@ -57,16 +57,42 @@ function pick(o) { return Object.fromEntries(Object.entries(o).filter(([, v]) =>
 
 // ---------- Per-km splits for the debrief ----------
 // Tries the full time series first (true 1 km splits even when laps follow workout steps), then laps.
-export async function fetchRunDetail(gid) {
+// full: structured sessions (reps, tempo, race-pace blocks) also keep a compact time series and the watch laps,
+// so the debrief can find each effort and judge it against its own target.
+export async function fetchRunDetail(gid, full = false) {
   const id = String(gid).replace(/^g/, '');
   try {
     const j = await gget(`/activity-service/activity/${id}/details`, { maxChartSize: 3000 });
-    const sp = splitsFromDetails(j); if (sp && sp.length >= 2) return { src: 'series', splits: sp, reps: repsFromDetails(j) };
+    const sp = splitsFromDetails(j);
+    if (sp && sp.length >= 2) {
+      const out = { src: 'series', splits: sp, reps: repsFromDetails(j) };
+      if (full) {
+        out.ser = seriesFromDetails(j);
+        try { const lj = await gget(`/activity-service/activity/${id}/splits`); out.laps = lapsFrom(lj); } catch { out.laps = null; }
+      }
+      return out;
+    }
   } catch (e) { /* fall through to laps */ }
   const j = await gget(`/activity-service/activity/${id}/splits`);
   const laps = (j?.lapDTOs || firstArray(j)).filter((l) => l && l.distance > 50);
   if (!laps.length) return null;
   return { src: 'laps', splits: laps.map((l) => ({ d: Math.round(l.distance) / 1000, sec: Math.round(l.movingDuration || l.duration || 0), hr: num(l.averageHR), gain: num(l.elevationGain) || 0, loss: num(l.elevationLoss) || 0, cad: num(l.averageRunCadence), gap: l.avgGradeAdjustedSpeed ? Math.round(1000 / l.avgGradeAdjustedSpeed) : null })).filter((x) => x.sec > 0) };
+}
+function lapsFrom(j) {
+  const laps = (j?.lapDTOs || firstArray(j) || []).filter((l) => l && l.distance > 20);
+  return laps.length ? laps.map((l) => ({ m: Math.round(l.distance), sec: Math.round(l.movingDuration || l.duration || 0), hr: num(l.averageHR), hrMax: num(l.maxHR), type: l.intensityType || l.wktStepType || null })) : null;
+}
+// Compact series for effort detection: time (s, moving if available), distance (m), heart rate, about every 3 s
+export function seriesFromDetails(j) {
+  const desc = j?.metricDescriptors; const rows = j?.activityDetailMetrics;
+  if (!Array.isArray(desc) || !Array.isArray(rows) || rows.length < 30) return null;
+  const ix = Object.fromEntries(desc.map((m) => [m.key, m.metricsIndex]));
+  const g = (r, k) => (ix[k] == null ? null : r.metrics[ix[k]]);
+  const tKey = ix.sumMovingDuration != null ? 'sumMovingDuration' : ix.sumDuration != null ? 'sumDuration' : 'sumElapsedDuration';
+  if (ix.sumDistance == null || ix[tKey] == null) return null;
+  const t = [], d = [], hr = []; let lastT = -9;
+  rows.forEach((r) => { const tt = g(r, tKey), dd = g(r, 'sumDistance'); if (tt == null || dd == null || tt - lastT < 3) return; lastT = tt; t.push(Math.round(tt)); d.push(Math.round(dd)); hr.push(Math.round(g(r, 'directHeartRate') || 0)); });
+  return t.length >= 30 ? { t, d, hr } : null;
 }
 // Hill reps from the elevation trace: each climb of 5 m or more in the main part of the session (warm-up and cool-down
 // trimmed off by time), with how long it took, how much it climbed and the heart rate it reached.

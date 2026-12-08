@@ -35,10 +35,76 @@ function halves(sp) {
   return [seg(a), seg(b)];
 }
 
+// ---------- What the session prescribed ----------
+// reps: n × distance at a target; cont: one block at a target (tempo, race-pace run, race-pace finish);
+// pickups: an easy run with short fast bits (strides, sprints, a tune-up) that shouldn't count against easy-day checks.
+export function parseWork(p) {
+  if (!p || !p.km) return null;
+  const det = p.detail || ''; const ttl = p.title || '';
+  const key = (name) => (/threshold/i.test(name) ? 'tempo' : /interval/i.test(name) ? 'interval' : 'mp');
+  const nameOf = (k, raw) => (k === 'tempo' ? 'threshold' : k === 'interval' ? 'interval pace' : (raw || 'race pace').trim());
+  let m;
+  if (p.hillSprints || /strides|×\s*\d+\s*min @|×1 min @/i.test(det) || /strides|tune-up|shake-out/i.test(ttl)) return { type: 'pickups' };
+  if ((m = det.match(/(\d+)×([\d.]+)\s*(km|m)\s*@\s*([a-z0-9 -]*?pace|threshold)/i))) { const k = key(m[4]); return { type: 'reps', n: +m[1], km: m[3] === 'm' ? +m[2] / 1000 : +m[2], key: k, name: nameOf(k, m[4]) }; }
+  if ((m = det.match(/(\d+)\s*min continuous @ threshold/i))) return { type: 'cont', min: +m[1], key: 'tempo', name: 'threshold' };
+  if ((m = det.match(/([\d.]+)\s*km continuous @ threshold/i))) return { type: 'cont', km: +m[1], key: 'tempo', name: 'threshold' };
+  if ((m = det.match(/finish with ([\d.]+)\s*km @\s*([a-z -]*?pace)/i))) return { type: 'cont', km: +m[1], key: 'mp', name: m[2].trim(), finish: true };
+  if ((m = det.match(/([\d.]+)\s*km @\s*([a-z -]*?pace)/i))) { const k = key(m[2]); return { type: 'cont', km: +m[1], key: k, name: nameOf(k, m[2]) }; }
+  return null;
+}
+// The prescribed range itself (race pace gets ±3 s/km). Judging adds its own small tolerance on top.
+const workRange = (w, P) => (!P ? null : w.key === 'mp' ? [P.mp - 3, P.mp + 3] : P[w.key] ? [P[w.key][0], P[w.key][1]] : null);
+
+// ---------- What you actually did ----------
+// Prefers watch laps marked as work steps; otherwise finds the fast stretches in the time series.
+export function findEfforts(det, w, P) {
+  const R = workRange(w, P); if (!det || !R || !P) return null;
+  const tgt = (R[0] + R[1]) / 2; const easy = (P.easy[0] + P.easy[1]) / 2;
+  const thr = (tgt + easy) / 2; // s/km: anything quicker than halfway between target and easy counts as effort
+  const expSec = w.km ? w.km * tgt : w.min * 60; const expM = w.km ? w.km * 1000 : (w.min * 60 / tgt) * 1000;
+  const planned = w.type === 'reps' ? w.n * expM : expM;
+  const mk = (sec, m, hr, hrMax, d0) => ({ sec, m, pace: m > 0 ? sec / (m / 1000) : null, hr: hr || null, hrMax: hrMax || null, d0 });
+  // 1. Watch laps from the structured workout
+  const laps = (det.laps || []).filter((l) => l.sec > 0 && l.m > 0);
+  if (laps.some((l) => l.type)) {
+    let acc = 0; const work = [];
+    laps.forEach((l) => { if (!/warm|cool|rest|recov/i.test(l.type || '') && l.sec / (l.m / 1000) < thr) work.push(mk(l.sec, l.m, l.hr, l.hrMax, acc)); acc += l.m; });
+    const tot = sum(work, (x) => x.m);
+    if (work.length && tot >= planned * 0.5 && tot <= planned * 1.6) return { src: 'laps', list: w.type === 'cont' ? [merge(work)] : work, R };
+  }
+  // 2. Time series: smoothed speed over ~30 s, stretches quicker than the threshold
+  const S = det.ser; if (!S || S.t.length < 30) return { src: null, list: [], R };
+  const n = S.t.length; const v = new Array(n); let a = 0, b = 0;
+  for (let i = 0; i < n; i++) { while (S.t[i] - S.t[a] > 15) a++; while (b < n - 1 && S.t[b + 1] - S.t[i] <= 15) b++; v[i] = S.t[b] > S.t[a] ? (S.d[b] - S.d[a]) / (S.t[b] - S.t[a]) : 0; }
+  const vThr = 1000 / thr; const gap = w.type === 'cont' ? 90 : 15;
+  let segs = []; let st = -1;
+  for (let i = 0; i < n; i++) { const on = v[i] >= vThr; if (on && st < 0) st = i; if ((!on || i === n - 1) && st >= 0) { segs.push([st, on ? i : i - 1]); st = -1; } }
+  segs = segs.reduce((o, sg) => { const l = o[o.length - 1]; if (l && S.t[sg[0]] - S.t[l[1]] < gap) l[1] = sg[1]; else o.push([...sg]); return o; }, []);
+  const minSec = w.type === 'cont' ? expSec * 0.3 : Math.max(30, expSec * 0.5);
+  let list = segs.filter(([i, j]) => S.t[j] - S.t[i] >= minSec).map(([i, j]) => {
+    const hs = S.hr.slice(i, j + 1).filter(Boolean);
+    return { ...mk(S.t[j] - S.t[i], S.d[j] - S.d[i], hs.length ? Math.round(hs.reduce((x, y) => x + y, 0) / hs.length) : null, hs.length ? Math.max(...hs) : null, S.d[i]), i, j };
+  });
+  if (w.type === 'cont' && list.length) {
+    // one block: the longest stretch, with first and second half for evenness and drift
+    const e = list.reduce((x, y) => (y.sec > x.sec ? y : x));
+    const mid = S.d[e.i] + e.m / 2; let k = e.i; while (k < e.j && S.d[k] < mid) k++;
+    const half = (i, j) => { const hs = S.hr.slice(i, j + 1).filter(Boolean); return { pace: (S.t[j] - S.t[i]) / ((S.d[j] - S.d[i]) / 1000), hr: hs.length ? hs.reduce((x, y) => x + y, 0) / hs.length : null }; };
+    e.h1 = half(e.i, k); e.h2 = half(k, e.j); list = [e];
+  }
+  if (w.type === 'reps' && list.length > w.n + 2) list = [...list].sort((x, y) => y.sec - x.sec).slice(0, w.n).sort((x, y) => x.d0 - y.d0);
+  return { src: 'series', list, R };
+  function merge(ws) { const sec = sum(ws, (x) => x.sec), m = sum(ws, (x) => x.m); const hrs = ws.filter((x) => x.hr); return mk(sec, m, hrs.length ? Math.round(sum(hrs, (x) => x.hr * x.sec) / sum(hrs, (x) => x.sec)) : null, Math.max(0, ...ws.map((x) => x.hrMax || 0)) || null, ws[0].d0); }
+}
+
 export function buildDebrief(ctx) {
   ctx._v = {};
   const r = ctx.run; const p = ctx.plan || {};
-  const kind = r.race ? 'race' : p.kind || 'easy';
+  const work = parseWork(p); const pickups = work?.type === 'pickups';
+  // An easy run with strides or a tune-up is an easy run: judge it like one
+  const kind = r.race ? 'race' : pickups && p.kind === 'quality' ? 'easy' : p.kind || 'easy';
+  const isHill = /hill repeats/i.test(p.title || '') || p.title === 'Hills';
+  const isWork = !isHill && work && (work.type === 'reps' || work.type === 'cont');
   const easyDay = ['easy', 'long', 'rest', 'strength'].includes(kind);
   const cap = kind === 'long' ? ctx.caps.long : ctx.caps.easy;
   const moving = r.moving || r.sec; const pace = moving / r.km;
@@ -110,15 +176,19 @@ export function buildDebrief(ctx) {
 
   // ---------- Vs the plan ----------
   if (easyDay && r.hr) {
-    const over = sp.filter((x) => x.hr && x.hr > cap + 2);
-    const share = sp.length ? sum(over, (x) => x.d) / sum(sp, (x) => x.d) : null;
+    // Strides, sprints or pickups put the fastest km over the cap on purpose: leave that km out of the check
+    const fastest = pickups && sp.length >= 3 ? sp.reduce((m, x) => (x.sec / x.d < m.sec / m.d ? x : m), sp[0]) : null;
+    const spc = fastest ? sp.filter((x) => x !== fastest) : sp;
+    const hrC = fastest && spc.some((x) => x.hr) ? Math.round(seg(spc).hr) : r.hr;
+    const over = spc.filter((x) => x.hr && x.hr > cap + 2);
+    const share = spc.length ? sum(over, (x) => x.d) / sum(spc, (x) => x.d) : null;
     st.overShare = share;
-    if (r.hr <= cap && (share == null || share < 0.2)) add({ k: 'plan-ok', h: `Under the ${cap} cap`, sec: 'Vs the plan', tag: 'good', score: 30,
-      short: variant('plan-ok', [`Brief was under ${cap}. You averaged ${r.hr}. Done.`, `HR ${r.hr} against a ${cap} cap. Exactly the effort I asked for.`, `${r.hr} average, cap ${cap}. Disciplined.`], ctx),
-      long: `The brief was to stay under ${cap} bpm and you averaged ${r.hr}${share != null ? `, with ${Math.round(share * 100)}% of the distance above it` : ''}. Easy running at this effort is what builds the engine without wearing you down.` });
-    else if (r.hr > cap + 2 || (share != null && share >= 0.35)) add({ k: 'plan-hot', h: `Over the ${cap} cap`, sec: 'Vs the plan', tag: 'warn', score: 70,
-      short: share != null ? `${Math.round(share * 100)}% of the run was over your ${cap} cap.` : `Averaged ${r.hr} against a ${cap} cap. Too hard for an easy day.`,
-      long: `The cap was ${cap} bpm; you averaged ${r.hr}${share != null ? ` and spent ${Math.round(share * 100)}% of the distance above it` : ''}. Easy days run too hard leave you tired for the sessions that matter and don't build much extra fitness.`, fix: `Keep it under ${cap}: walk the hills if you have to.` });
+    if (hrC <= cap && (share == null || share < 0.2)) add({ k: 'plan-ok', h: `Under the ${cap} cap`, sec: 'Vs the plan', tag: 'good', score: 30,
+      short: variant('plan-ok', [`Brief was under ${cap}. You averaged ${hrC}. Done.`, `HR ${hrC} against a ${cap} cap. Exactly the effort I asked for.`, `${hrC} average, cap ${cap}. Disciplined.`], ctx),
+      long: `The brief was to stay under ${cap} bpm and you averaged ${hrC}${fastest ? ', not counting the km with your fast bits' : ''}${share != null ? `, with ${Math.round(share * 100)}% of the distance above it` : ''}. Easy running at this effort is what builds the engine without wearing you down.` });
+    else if (hrC > cap + 2 || (share != null && share >= 0.35)) add({ k: 'plan-hot', h: `Over the ${cap} cap`, sec: 'Vs the plan', tag: 'warn', score: 70,
+      short: share != null ? `${Math.round(share * 100)}% of the run was over your ${cap} cap.` : `Averaged ${hrC} against a ${cap} cap. Too hard for an easy day.`,
+      long: `The cap was ${cap} bpm; you averaged ${hrC}${share != null ? ` and spent ${Math.round(share * 100)}% of the distance above it` : ''}. Easy days run too hard leave you tired for the sessions that matter and don't build much extra fitness.`, fix: `Keep it under ${cap}: walk the hills if you have to.` });
   }
   if (p.km && r.km < p.km * 0.85 && kind !== 'race') add({ k: 'short', h: 'Cut short', sec: 'Vs the plan', tag: 'info', score: 35, short: `${r.km} of ${p.km} km planned. Don't tack the rest onto the next run.`, long: `You ran ${r.km} km of the ${p.km} planned. That's fine when life intervenes. Don't add it onto the next run: missing a bit is far better than doubling up.` });
   const overTime = p.min ? moving / 60 > p.min * 1.15 : null;
@@ -136,10 +206,10 @@ export function buildDebrief(ctx) {
 
   // ---------- Vs past runs ----------
   const pastLike = (ctx.acts || []).filter((a) => a.type === 'run' && a.id !== r.id && a.hr && a.km && a.date < r.date && Math.abs(a.km - r.km) <= Math.max(2, r.km * 0.25)
-    && ctx.daysBetween(a.date, r.date) >= 14 && ctx.daysBetween(a.date, r.date) <= 70 && Math.abs((a.gain || 0) / a.km - (r.gain || 0) / r.km) < 5 && !a.race && r.hr && Math.abs(a.hr - r.hr) <= 4)
+    && ctx.daysBetween(a.date, r.date) >= 14 && ctx.daysBetween(a.date, r.date) <= 70 && Math.abs((a.gain || 0) / a.km - (r.gain || 0) / r.km) < 5 && !a.race && hrC && Math.abs(a.hr - hrC) <= 4)
     .sort((x, y) => y.date.localeCompare(x.date)).slice(0, 3);
   if (pastLike.length >= 2) {
-    const eff = (1000 / pace) / r.hr;
+    const eff = (1000 / pace) / hrC;
     const ds = pastLike.map((a) => Math.round((eff / ((1000 / ((a.moving || a.sec) / a.km)) / a.hr) - 1) * 100));
     const allUp = ds.every((x) => x >= 3), allDown = ds.every((x) => x <= -5);
     const a = pastLike[0]; const ap = (a.moving || a.sec) / a.km; const dp = Math.round(ap - pace);
@@ -167,7 +237,8 @@ export function buildDebrief(ctx) {
   // ---------- Fuel ----------
   if (moving >= 75 * 60) {
     const f = ctx.fuel;
-    const weak = (st.split ?? 0) >= 12 || (st.drift ?? 0) >= 5;
+    // On a session with a fast block, whole-run splits and drift reflect the plan, not fuel: judge fuel on the block instead (below)
+    const weak = isWork ? false : (st.split ?? 0) >= 12 || (st.drift ?? 0) >= 5;
     if (!f) add({ k: 'fuel-ask', h: 'Fuel', sec: 'Fuel', tag: 'info', score: weak ? 50 : 20, ask: true, short: weak ? 'Did you fuel? The second half suggests you ran low.' : 'Did you take your fuel as planned?', long: `Runs over 75 minutes need carbs on the go. Tell me what you took and I'll factor it in.` });
     else if (f === 'none' && weak) add({ k: 'fuel-miss', h: 'No fuel, and it showed', sec: 'Fuel', tag: 'warn', score: 70, short: (st.drift ?? 0) >= 5 ? 'Ran it with no fuel. That explains most of the HR drift.' : 'Ran it with no fuel. That explains the fade.', long: 'Your fade lines up with running out of carbs. From about 75 minutes, your stored glycogen runs low and your body has to work harder for the same pace.', fix: 'First gel at 40–45 min, then every 30–40 min.' });
     else if (f === 'all' && !weak) add({ k: 'fuel-ok', h: 'Fuelled to plan', sec: 'Fuel', tag: 'good', score: 30, short: 'Fuelled as planned, and no fade. That\'s the pattern for race day.', long: 'Taking fuel early and regularly is why the second half held. Keep rehearsing it: your gut trains just like your legs.' });
@@ -217,7 +288,7 @@ export function buildDebrief(ctx) {
 
   // ---------- Hill repeats: judged on the reps, not on distance or pacing ----------
   // Walking down between reps makes pace, cadence and the second half look bad on purpose, and the session is set by time.
-  const hillReps = /hill repeats/i.test(p.title || '');
+  const hillReps = /hill repeats/i.test(p.title || '') || p.title === 'Hills';
   if (hillReps) {
     const drop = new Set(['neg', 'fade', 'even', 'slowkm', 'drift-ok', 'drift-hi', 'drift-mid', 'plan-ok', 'plan-hot', 'short', 'long', 'past-up', 'past-down', 'pb-dist', 'cad-drop', 'cad-ok', 'cad-low', 'gct', 'te-hi']);
     for (let i = ins.length - 1; i >= 0; i--) if (drop.has(ins[i].k)) ins.splice(i, 1);
@@ -242,7 +313,8 @@ export function buildDebrief(ctx) {
       const first = med(reps.slice(0, n3).map((x) => x.sec)); const last = med(reps.slice(-n3).map((x) => x.sec));
       const slower = Math.round((last / first - 1) * 100);
       const slowSec = Math.round(last - first);
-      add({ k: 'h-reps', h: `${reps.length} reps`, sec: 'The reps', tag: 'info', score: 50, short: `${reps.length} reps, about ${secA} s and ${gainA} m of climbing each.`,
+      const planN = +((p.detail || '').match(/(\d+)×\d+\s*s hard uphill/) || [])[1] || null;
+      add({ k: 'h-reps', h: `${reps.length} reps`, sec: 'The reps', tag: 'info', score: 50, short: `${reps.length}${planN ? ` of ${planN}` : ''} reps, about ${secA} s and ${gainA} m of climbing each.`,
         long: `${reps.length} climbs found in the main block, about ${secA} seconds and ${gainA} m up each. ${reps.map((x) => `${x.sec}s`).join(', ')}. Counted from your watch's elevation, so it can miss or merge the odd rep.` });
       if (slower <= 8) add({ k: 'h-even', h: 'Held your speed to the end', sec: 'The reps', tag: 'good', score: 60, short: `Your last reps were as quick as your first${slower > 0 ? ` (within ${slower}%)` : ''}.`,
         long: `Your last ${n3} reps were ${slower <= 0 ? 'as quick as or quicker than' : `within ${slower}% of`} your first ${n3}. That's the point of the session: every rep at the same quality, so your legs learn good form under load.` });
@@ -259,6 +331,76 @@ export function buildDebrief(ctx) {
       }
     } else if (ctx.splits) {
       add({ k: 'h-noreps', h: 'Reps not counted', sec: 'The reps', tag: 'info', score: 20, short: '', long: 'I couldn\'t pick out individual reps from your watch\'s elevation for this one, so this debrief only covers time and conditions.' });
+    }
+  }
+
+  // ---------- Structured sessions: judge the efforts against their own target ----------
+  // Whole-run pacing, drift and cadence mix warm-up, recoveries and the fast work together, so they say nothing here.
+  const structured = !hillReps && work && (work.type === 'reps' || work.type === 'cont');
+  let eff = null;
+  if (structured) {
+    const P = ctx.paces;
+    const drop = new Set(['neg', 'fade', 'even', 'slowkm', 'drift-ok', 'drift-hi', 'drift-mid', 'plan-ok', 'plan-hot', 'short', 'long', 'past-up', 'past-down', 'cad-drop', 'cad-ok', 'cad-low', 'gct', 'te-hi']);
+    for (let i = ins.length - 1; i >= 0; i--) if (drop.has(ins[i].k)) ins.splice(i, 1);
+    eff = findEfforts(ctx.detail, work, P);
+    const R = eff?.R; const L = eff?.list || [];
+    const nm = work.name; const sess = { tempo: 'threshold session', interval: 'interval session', mp: 'race-pace session' }[work.key]; const rng = R ? `${fmtP(R[0])}–${fmtP(R[1])}/km` : '';
+    const hot = ctx.wx ? (ctx.wx.t >= 22 || ctx.wx.dp >= 16) : (r.tmin ?? 0) >= 20;
+    const why = { tempo: 'Threshold should feel comfortably hard: a pace you could hold for about an hour. Faster turns it into a harder session than planned, with more fatigue and no extra benefit, and it eats into your next runs.',
+      interval: 'Interval reps are meant to be hard but repeatable. Going quicker than prescribed usually means the last reps fall apart, and it costs more recovery than the session is worth.',
+      mp: 'Race pace should feel controlled. Running it quicker teaches your legs the wrong pace for race day and costs more recovery.' }[work.key];
+    if (!R || !L.length) {
+      add({ k: 'w-none', h: 'Efforts not found', sec: 'The session', tag: 'info', score: 30, short: '', long: ctx.detail?.ser || ctx.detail?.laps ? `I couldn't pick out the ${nm} efforts from your watch data, so I can't judge them. Running the workout from your watch makes this reliable: its laps mark each effort.` : 'Effort detail arrives with the next Garmin sync.' });
+    } else {
+      const avgP = sum(L, (x) => x.sec) / (sum(L, (x) => x.m) / 1000);
+      const fastBy = Math.round(R[0] - avgP), slowBy = Math.round(avgP - R[1]); const inside = fastBy <= 1 && slowBy <= 1;
+      st.workPace = avgP;
+      if (work.type === 'reps') {
+        const n = L.length, N = work.n;
+        if (n >= N) add({ k: 'w-all', h: `All ${N} reps done`, sec: 'The session', tag: 'good', score: 40, short: `All ${N} reps done.`, long: `${N} × ${work.km >= 1 ? `${work.km} km` : `${Math.round(work.km * 1000)} m`} at ${nm}, all done.` });
+        else add({ k: 'w-few', h: `${n} of ${N} reps`, sec: 'The session', tag: 'info', score: 45, short: `${n} of ${N} reps.`, long: `I found ${n} of the ${N} reps. If you stopped because the pace was going, that was the right call. If you felt fine, do the full set next time. (If you did them all, the watch data may have merged two.)` });
+        const inR = L.filter((x) => x.pace >= R[0] && x.pace <= R[1]).length;
+        if (fastBy > 3) add({ k: 'w-fast', h: `Reps ${fastBy} s/km too quick`, sec: 'The session', tag: 'warn', score: 70, short: `Reps averaged ${fmtP(avgP)}/km against ${rng}.`, long: `Your reps averaged ${fmtP(avgP)}/km; the target was ${rng}. ${why}`, fix: `Next ${sess}: hold ${rng}, even if the first rep feels too easy.` });
+        else if (slowBy > 4) add({ k: 'w-slow', h: `Reps ${slowBy} s/km off the target`, sec: 'The session', tag: 'info', score: 55, short: `Reps averaged ${fmtP(avgP)}/km against ${rng}.`, long: `Your reps averaged ${fmtP(avgP)}/km; the target was ${rng}. ${hot ? 'It was warm, which explains some of that: heat slows you at the same effort. ' : ''}${st.hilly ? 'The climbing explains some of it too. ' : ''}One slow session isn't a trend. If the next one is the same, your target paces may be ahead of your current fitness.` });
+        else if (!inside) add({ k: 'w-on', h: 'Close to target', sec: 'The session', tag: 'good', score: 55, short: `Reps averaged ${fmtP(avgP)}/km, a few seconds ${fastBy > 1 ? 'quick of' : 'off'} ${rng}.`, long: `Your reps averaged ${fmtP(avgP)}/km against a target of ${rng}: close enough that it's the session as prescribed.` });
+        else add({ k: 'w-on', h: 'On target', sec: 'The session', tag: 'good', score: 60, short: `Reps averaged ${fmtP(avgP)}/km, right in ${rng}.`, long: `Your reps averaged ${fmtP(avgP)}/km against a target of ${rng}, with ${inR} of ${n} inside the range. That's the session as prescribed.` });
+        if (n >= 3) {
+          const k = Math.min(3, Math.floor(n / 2)); const med = (a) => { const b = [...a].sort((x, y) => x - y); return b.length % 2 ? b[(b.length - 1) / 2] : (b[b.length / 2 - 1] + b[b.length / 2]) / 2; };
+          const f = med(L.slice(0, k).map((x) => x.pace)), l = med(L.slice(-k).map((x) => x.pace));
+          const rest = med(L.slice(1).map((x) => x.pace));
+          if (l > f * 1.03) add({ k: 'w-fade', h: 'Reps faded', sec: 'The session', tag: 'warn', score: 62, short: `Reps slowed from about ${fmtP(f)} to ${fmtP(l)}/km.`, long: `Your first reps averaged about ${fmtP(f)}/km and your last about ${fmtP(l)}. The usual cause is starting too fast. Even reps get more out of the session than fast ones that fade.`, fix: `Next ${sess}: run the first rep at the slow end of ${rng}.` });
+          else if (L[0].pace < rest * 0.97) add({ k: 'w-first', h: 'First rep too keen', sec: 'The session', tag: 'info', score: 40, short: `First rep ${fmtP(L[0].pace)}/km, the rest about ${fmtP(rest)}.`, long: `Your first rep was ${fmtP(L[0].pace)}/km and the rest settled around ${fmtP(rest)}. A quick first rep is the most common pacing mistake. It got away with it today, but it's the rep that sets up a fade.` });
+          else { const ps = L.map((x) => x.pace); add({ k: 'w-even', h: 'Even reps', sec: 'The session', tag: 'good', score: 50, short: `Every rep within ${Math.round(Math.max(...ps) - Math.min(...ps))} s/km of each other.`, long: `Your reps were all within ${Math.round(Math.max(...ps) - Math.min(...ps))} s/km of each other. Even pacing is the skill these sessions train.` }); }
+          const h1 = L[0].hr, hN = L[n - 1].hr;
+          if (h1 && hN && ctx.maxHr) add({ k: 'w-hr', h: 'Heart rate across the reps', sec: 'The session', tag: 'info', score: 25, short: `Heart rate ${h1} on the first rep, ${hN} on the last.`, long: `Your heart rate averaged ${h1} on the first rep and ${hN} on the last (${Math.round(hN / ctx.maxHr * 100)}% of max). A steady rise across reps is normal: it's fatigue and heat building up, not a problem in itself.${work.key === 'tempo' && hN / ctx.maxHr > 0.93 ? ' Above about 92% of max is past threshold, though, so the last reps were harder than the session asks.' : ''}` });
+        }
+      } else {
+        const e = L[0]; const plannedM = work.km ? work.km * 1000 : null; const plannedS = work.min ? work.min * 60 : null;
+        const doneTxt = plannedM ? `${round1(e.m / 1000)} of ${work.km} km` : `${Math.round(e.sec / 60)} of ${work.min} min`;
+        const short = plannedM ? e.m < plannedM * 0.8 : e.sec < plannedS * 0.8;
+        if (short) add({ k: 'w-few', h: 'Block cut short', sec: 'The session', tag: 'info', score: 45, short: `${doneTxt} at ${nm}.`, long: `You held ${nm} for ${doneTxt}. If you eased off because it felt too hard, that's fine. If something else got in the way, there's no need to make it up.` });
+        else add({ k: 'w-all', h: `${work.finish ? 'Finish' : 'Block'} done`, sec: 'The session', tag: 'good', score: 40, short: `${doneTxt} at ${nm}.`, long: `The ${nm} block was ${plannedM ? `${work.km} km` : `${work.min} minutes`} and you held it for ${doneTxt}.` });
+        if (fastBy > 3) add({ k: 'w-fast', h: `${fastBy} s/km too quick`, sec: 'The session', tag: 'warn', score: 70, short: `${fmtP(avgP)}/km against ${rng}.`, long: `The block averaged ${fmtP(avgP)}/km; the target was ${rng}. ${why}`, fix: `Next time: settle into ${rng} from the first kilometre.` });
+        else if (slowBy > 4) add({ k: 'w-slow', h: `${slowBy} s/km off the target`, sec: 'The session', tag: 'info', score: 55, short: `${fmtP(avgP)}/km against ${rng}.`, long: `The block averaged ${fmtP(avgP)}/km; the target was ${rng}. ${hot ? 'It was warm, which explains some of that. ' : ''}${st.hilly ? 'The climbing explains some too. ' : ''}${work.finish ? 'Hitting race pace on tired legs at the end of a long run is hard, and it gets easier with practice. ' : ''}If it keeps happening, your target may be ahead of your current fitness.` });
+        else if (!inside) add({ k: 'w-on', h: 'Close to target', sec: 'The session', tag: 'good', score: 55, short: `${fmtP(avgP)}/km, a few seconds ${fastBy > 1 ? 'quick of' : 'off'} ${rng}.`, long: `The block averaged ${fmtP(avgP)}/km against a target of ${rng}: close enough that it's the session as prescribed.` });
+        else add({ k: 'w-on', h: 'On target', sec: 'The session', tag: 'good', score: 60, short: `${fmtP(avgP)}/km, right in ${rng}.`, long: `The block averaged ${fmtP(avgP)}/km against a target of ${rng}. That's the session as prescribed.` });
+        if (e.h1 && e.h2) {
+          const dp = Math.round(e.h2.pace - e.h1.pace);
+          if (dp >= 8) add({ k: 'w-fade', h: 'Slowed in the second half', sec: 'The session', tag: 'warn', score: 58, short: `${fmtP(e.h1.pace)} then ${fmtP(e.h2.pace)}/km.`, long: `First half of the block ${fmtP(e.h1.pace)}/km, second half ${fmtP(e.h2.pace)}. Usually that means the start was too quick${work.finish ? ' or fuel ran short earlier in the run' : ''}.`, fix: work.finish ? 'Next time: take your fuel on schedule from early on, and start the finish at the slow end of the range.' : `Next time: start the block at the slow end of ${rng}.` });
+          else if (dp <= -5) add({ k: 'w-neg', h: 'Finished stronger', sec: 'The session', tag: 'good', score: 50, short: `${fmtP(e.h1.pace)} then ${fmtP(e.h2.pace)}/km.`, long: `Second half of the block ${-dp} s/km quicker than the first. Controlled start, strong finish: exactly how to race.` });
+          else add({ k: 'w-even', h: 'Even pacing', sec: 'The session', tag: 'good', score: 48, short: `Both halves within ${Math.abs(dp)} s/km.`, long: `Both halves of the block were within ${Math.abs(dp)} s/km. Even pacing is what race day needs.` });
+          if (e.h1.hr && e.h2.hr && work.key === 'mp' && !work.finish) { const dr = (e.h2.hr - e.h1.hr) / e.h1.hr * 100; add({ k: 'w-drift', h: dr <= 5 ? 'Heart rate held steady' : 'Heart rate crept up', sec: 'The session', tag: dr <= 5 ? 'good' : 'info', score: 35, short: `Heart rate ${Math.round(e.h1.hr)} then ${Math.round(e.h2.hr)} at ${nm}.`, long: `Heart rate averaged ${Math.round(e.h1.hr)} in the first half of the block and ${Math.round(e.h2.hr)} in the second (${dr >= 0 ? '+' : ''}${round1(dr)}%). ${dr <= 5 ? 'Under 5% means race pace is sitting comfortably in your aerobic range.' : 'Over 5% means race pace is still costing you more as you tire. More long runs and race-pace work bring it down.'}` }); }
+        }
+        if (work.finish && ins.some((x) => x.k === 'w-fade')) { const fa = ins.find((x) => x.k === 'fuel-ask'); if (fa) { fa.score = 50; fa.short = 'Did you fuel? The finish faded, which often means you ran low.'; } else if (ctx.fuel && ctx.fuel !== 'all') add({ k: 'fuel-part', h: 'Fuel and the fade', sec: 'Fuel', tag: 'warn', score: 50, short: 'Not fully fuelled, and the finish faded. Probably linked.', long: 'Skipped or late gels and a fading finish usually go together. Race-pace finishes on long runs are where race-day fuelling gets practised.' }); }
+        // Race-pace finish on a long run: the easy part still has a cap
+        if (work.finish && ctx.caps?.long && sp.length) {
+          const easySp = sp.filter((x, i) => sum(sp.slice(0, i + 1), (y) => y.d) * 1000 <= e.d0 + 200);
+          const hrs = easySp.filter((x) => x.hr);
+          if (hrs.length >= 3) { const h = Math.round(seg(easySp).hr); const c = ctx.caps.long;
+            if (h <= c) add({ k: 'w-easyok', h: `Easy part under ${c}`, sec: 'Vs the plan', tag: 'good', score: 35, short: `Easy part averaged ${h}, cap ${c}.`, long: `Before the ${nm} finish you averaged ${h} against a cap of ${c}. Keeping the first part easy is what makes a strong finish possible.` });
+            else if (h > c + 2) add({ k: 'w-easyhot', h: `Easy part over ${c}`, sec: 'Vs the plan', tag: 'warn', score: 60, short: `Easy part averaged ${h} against a ${c} cap.`, long: `Before the ${nm} finish you averaged ${h}; the cap was ${c}. Running the easy part too hard leaves less for the finish, which is the part that matters.`, fix: `Next long run: keep the easy part under ${c}, so you have something left for the finish.` }); }
+        }
+      }
     }
   }
 
@@ -279,6 +421,14 @@ export function buildDebrief(ctx) {
     verdict = hf ? variant('v-hill-f', ['Hard work. The last few reps were extra.', 'Good session. Stop a rep or two sooner next time.'], ctx)
       : he ? variant('v-hill-a', ['Quality reps, start to finish.', 'Strong hills. Every rep counted.', 'That\'s how hill reps should look.'], ctx)
         : hs ? 'Short session. Fine if your form called it.' : variant('v-hill', ['Hill session done.', 'Hills in the bank.'], ctx);
+  } else if (structured) {
+    const k = (x) => ins.some((y) => y.k === x);
+    verdict = k('w-none') ? 'Session logged.' : k('w-fast') ? variant('v-w-fast', ['Strong legs, wrong pace.', 'Too quick for the brief.', 'Fit enough, but faster than prescribed.'], ctx)
+      : k('w-easyhot') ? 'Good finish, but the easy part was too hard.'
+        : k('w-fade') ? variant('v-w-fade', ['Good work. Pace it more evenly.', 'Solid session that faded at the end.'], ctx)
+          : k('w-on') && (k('w-even') || k('w-neg')) && !k('w-few') ? variant('v-w-a', ['Nailed the session.', 'Exactly what was prescribed.', 'Textbook session.'], ctx)
+            : k('w-slow') ? variant('v-w-slow', ['Session done, a bit off the pace.', 'Work done, just short of the target pace.'], ctx)
+              : variant('v-w-b', ['Solid session.', 'Good work today.'], ctx);
   } else if (kind === 'race') verdict = variant('v-race', ['Race done. Recover like it mattered.', 'That\'s a race in the legs. Now earn it back.'], ctx);
   else if (ins.some((x) => x.k === 'pb-dist')) verdict = variant('v-pb', ['New territory. Furthest you\'ve ever gone.', 'Longest run of your life. Let that sink in.'], ctx);
   else if (easyBrief && passed && !serious.length) verdict = ctx.readiness && ctx.readiness !== 'green'
@@ -294,7 +444,7 @@ export function buildDebrief(ctx) {
     const keep = []; ins.forEach((x) => { if (x.tag === 'warn') { if (w++ < 1) keep.push(x); } else if (x.tag === 'info' && !x.ctx && x.k !== 'fuel-ask') { if (i++ < 2) keep.push(x); } else keep.push(x); });
     ins.length = 0; ins.push(...keep);
   }
-  const fix = ins.filter((x) => x.tag === 'warn').find((x) => x.fix)?.fix || (hillReps && ins.some((x) => x.k === 'h-even') ? 'Next hill session: same again. Add one rep only if the last one still felt strong.' : null);
+  const fix = ins.filter((x) => x.tag === 'warn').find((x) => x.fix)?.fix || (hillReps && ins.some((x) => x.k === 'h-even') ? 'Next hill session: same again. Add one rep only if the last one still felt strong.' : structured && ins.some((x) => x.k === 'w-on') ? 'Next session: same control. The target paces move up as your fitness does.' : null);
   const shortPick = [];
   for (const x of ins) { if (shortPick.length >= 2) break; if (x.ctx && shortPick.some((y) => y.ctx)) continue; if (!x.short || x.k === 'fuel-ask' || (x.k === 'pb-dist' && /furthest|longest/i.test(verdict))) continue; shortPick.push(x); }
 
@@ -310,6 +460,8 @@ export function buildDebrief(ctx) {
     ...(r.tmin != null ? [['Temp', `${Math.round(r.tmin)}–${Math.round(r.tmax ?? r.tmin)}°C`]] : []),
     ...(r.elapsed && r.moving && r.elapsed - r.moving >= 300 ? [['Stopped', fmtDur(r.elapsed - r.moving)]] : []),
   ].slice(0, 9);
-  return { verdict, short: shortPick, all: ins, fix, stats, splits: sp, reps: hillReps ? (st.reps || []) : null, hill: hillReps, planMin: p.min || null, cap, kind, keys: shortPick.map((x) => x.k), variants: ctx._v, askFuel: ins.some((x) => x.k === 'fuel-ask') };
+  return { verdict, short: shortPick, all: ins, fix, stats, splits: sp, reps: hillReps ? (st.reps || []) : null, hill: hillReps, work: structured ? work : null, workPace: structured ? st.workPace || null : null,
+    bars: hillReps && (st.reps || []).length >= 3 ? { title: 'Each rep · taller is quicker', hrLabel: 'Peak heart rate', items: st.reps.map((x) => ({ v: x.gain / x.sec, lab: `${x.sec}s`, hr: x.hrMax })) }
+      : structured && work.type === 'reps' && (eff?.list || []).length >= 2 ? { title: `Each rep · pace against ${work.name}`, hrLabel: 'Heart rate', band: eff.R ? [1000 / eff.R[1], 1000 / eff.R[0]] : null, items: eff.list.map((x) => ({ v: 1000 / x.pace, lab: fmtP(x.pace), hr: x.hr })) } : null, planMin: p.min || null, cap, kind, keys: shortPick.map((x) => x.k), variants: ctx._v, askFuel: ins.some((x) => x.k === 'fuel-ask') };
 }
 function round1(x) { return Math.round(x * 10) / 10; }
