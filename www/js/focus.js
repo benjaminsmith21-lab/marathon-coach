@@ -6,7 +6,7 @@ const pick = (list, seed) => list[hash(seed) % list.length];
 
 export function buildFocus(ctx) {
   const { d, t } = ctx; const cues = [];
-  const add = (c) => c && cues.push(c);
+  const add = (c) => c && !(ctx.skip || []).includes(c.k) && cues.push(c);
   const easy = ['easy', 'long'].includes(d.kind);
   const cap = d.kind === 'long' ? ctx.caps.long : ctx.caps.easy;
   const runs = (ctx.acts || []).filter((a) => a.type === 'run' && a.km >= 2 && a.date < t && ctx.daysBetween(a.date, t) <= 21).sort((a, b) => b.date.localeCompare(a.date));

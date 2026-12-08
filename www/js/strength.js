@@ -307,12 +307,12 @@ export function mobilityFocus(d) {
 // ---------- Warm-ups ----------
 const W = (id, name, sets, kg = 'BW') => ({ id, name, sets, kg });
 export const WARMUPS = {
-  runEasy: { title: 'Warm-up · 3 min', note: 'Then start slower than easy pace for the first km.', ex: [
+  runEasy: { title: 'Pre-run drills · 3 min', note: 'Then start slower than easy pace for the first km.', ex: [
     W('ankle-circles', 'Ankle circles', '10/direction each foot'),
     W('leg-swing', 'Leg swings (front-back + side)', '10 each way/leg'),
     W('walking-lunge-reach', 'Walking lunge with reach', '4/side'),
   ] },
-  runHard: { title: 'Warm-up · 8 min', note: 'Do this before the warm-up jog. Then jog the easy km in the workout.', ex: [
+  runHard: { title: 'Pre-run drills · 8 min', note: 'Do this before the warm-up jog. Then jog the easy km in the workout.', ex: [
     W('leg-swing', 'Leg swings (front-back + side)', '10 each way/leg'),
     W('walking-lunge-reach', 'Walking lunge with reach', '6/side'),
     W('glute-bridge', 'Glute bridge', '10'),
@@ -321,7 +321,7 @@ export const WARMUPS = {
     W('a-skip', 'A-skips', '2×20 m'),
     W('pogo-hops', 'Pogo hops', '1×20'),
   ] },
-  runFast: { title: 'Warm-up · 10 min', note: 'Drills before the jog; strides at the end of the warm-up jog, right before the first rep.', ex: [
+  runFast: { title: 'Pre-run drills · 10 min', note: 'Drills before the jog; strides at the end of the warm-up jog, right before the first rep.', ex: [
     W('leg-swing', 'Leg swings (front-back + side)', '10 each way/leg'),
     W('walking-lunge-reach', 'Walking lunge with reach', '6/side'),
     W('glute-bridge', 'Glute bridge', '10'),

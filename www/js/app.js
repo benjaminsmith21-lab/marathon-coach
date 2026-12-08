@@ -15,7 +15,8 @@ import { unfilteredLine, pliLine, unlockPack, hasPack } from './unfiltered.js';
 import { LIB } from './exlib.js';
 import { PREHAB, mobilityFocus, isLegFree, strengthSession, expressSession, runWarmup, strengthWarmup, stepLoad, DB_LB, applyTime, WHY, dbLadder, stepTime, MINI, miniLabel, setMiniOwned, miniFor } from './strength.js';
 import { appReady, checkForUpdate, nativeVersion } from './updater.js';
-import { pushToIntervals, thresholdPaceLabel } from './intervals.js';
+import { pushToIntervals, thresholdPaceLabel, workoutText } from './intervals.js';
+import { sessionBrief } from './brief.js';
 import { store, today, addDays, mondayOf, fmtDate, daysBetween, fmtDuration, parseHms, round1, esc, DAY_NAMES, dayIndex, tap, buzz } from './util.js';
 import { generatePlan, marathonFromVo2, paces, paceLabel, raceProfile, marathonEquivalent } from './plan.js';
 import { buildDebrief, parseWork } from './debrief.js';
@@ -764,17 +765,37 @@ function bodyAlertsHtml() {
     <details class="ba-why"><summary>${icon('info', 15)} Why this matters</summary><p>${esc(a.why)}</p><p class="fc-src">${esc(a.src)}</p></details>
     ${a.action?.id === 'easy' ? `<div class="ba-btns"><button class="btn sm" data-symeasy="${esc(a.key)}">${esc(a.action.label)}</button><button class="btn ghost sm" data-alert="${esc(a.key)}">Keep the plan</button></div>` : `<button class="btn ghost sm" data-alert="${esc(a.key)}">${esc(a.action?.label || 'Got it')}</button>`}</section>`).join('');
 }
+// ---------- Session brief: the walkthrough before a run ----------
+function briefFor(d, date) {
+  if (!S.plan || !d || !d.km) return null;
+  const w = weekFor(date); const inPhase = w ? S.plan.weeks.filter((x) => x.phase === w.phase) : [];
+  const races = [...(S.settings.bRaces || []).filter((b) => b.date).map((b) => ({ date: b.date, name: b.name || 'your B race', gain: +b.gain || 0 })),
+    ...(S.settings.raceDate && !S.settings.noRace ? [{ date: S.settings.raceDate, name: raceName(), gain: 0 }] : [])].filter((r) => r.date >= date).sort((a, b) => a.date.localeCompare(b.date));
+  const toR = (r) => r && { ...r, days: daysBetween(date, r.date) };
+  let txt = null; try { txt = workoutText(d, planPaces(), watchHr()); } catch { /* fall back to the plan text */ }
+  return sessionBrief(d, { watchText: txt, caps: hrCaps(), max: maxHrEst(), paces: planPaces(), detail: S.settings.coachDetail || 'more',
+    phase: w ? { name: w.phase, n: inPhase.indexOf(w) + 1, of: inPhase.length, cutback: !!w.cutback } : null,
+    nextRace: toR(races[0]), trailRace: toR(races.find((r) => r.gain >= 300)), goal: S.settings.goal ? String(S.settings.goal).replace(/:00$/, '') : '' });
+}
+function briefHtml(b) {
+  if (!b || !b.parts.length) return '';
+  return `<div class="sb">${b.context ? `<div class="sb-ctx">${esc(b.context)}</div>` : ''}${b.why ? `<p class="sb-why">${esc(b.why)}</p>` : ''}
+    <ol class="sb-steps">${b.parts.map((p) => `<li><div class="sb-h"><b>${esc(p.k)}</b><span>${esc(p.meta)}</span></div>${p.text ? `<p>${esc(p.text)}</p>` : ''}${p.sub ? `<ul>${p.sub.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}</li>`).join('')}</ol>
+    ${b.mindset ? `<div class="sb-mind">${icon('sparkles', 14)}<span>${esc(b.mindset)}</span></div>` : ''}</div>`;
+}
 function coachHtml() {
   if (!S.plan) return '';
   // A run still to do today: the coach card becomes a short pre-run focus, not yesterday's debrief
   { const t = today(); const d = dayFor(t);
     if (d && d.km && d.kind !== 'rest' && kmOnDate(S.activities, t) < d.km * 0.6) {
-      const f = buildFocus({ d, t, zoneHint: zoneHint(d.kind === 'long' ? hrCaps().long : hrCaps().easy), acts: S.activities, splits: (id) => S.runDetail[id]?.splits || null, caps: hrCaps(), cadTarget: cadenceTarget(t),
+      const br = briefFor(d, t); const skip = [...(br?.kind === 'sprints' ? ['sprints'] : []), ...(br?.parts.some((p) => (p.sub || []).some((x) => /^At [\d.]+ km/.test(x))) ? ['fuel'] : [])];
+      const f = buildFocus({ skip, d, t, zoneHint: zoneHint(d.kind === 'long' ? hrCaps().long : hrCaps().easy), acts: S.activities, splits: (id) => S.runDetail[id]?.splits || null, caps: hrCaps(), cadTarget: cadenceTarget(t),
         niggles: S.niggles, readiness: readiness(S.recovery)?.level, kindOf: (dt) => dayFor(dt)?.kind, daysBetween, fuel: runFuel(d) && (d.km * longPaceSec()) >= 75 * 60 ? runFuel(d) : null });
-      if (d.kind === 'long' && hrCaps().held) { const ld = lastLongDecoupling(); f.cues.unshift({ icon: 'heart-pulse', title: 'Hold back', line: `First half under ${hrCaps().long - 3}, then under ${hrCaps().long}. Aim to finish with the second half no harder than the first.`, why: `On a well-paced long run your heart rate barely rises in the second half. The gap between halves (decoupling) under 5% means your aerobic system handles the distance. ${ld ? `Your last long run was ${ld.dec}%. ` : ''}Until you're under 5%, your long-run cap stays at your easy cap, and the higher cap comes back once you've earned it.`, src: 'Pa:HR decoupling, a common endurance-coaching guide (Friel). Under 5% is a rule of thumb, not a tested cut-off.' }); }
+      if (d.kind === 'long' && hrCaps().held) { const ld = lastLongDecoupling(); const hz = zoneHint(hrCaps().long); f.cues = f.cues.filter((c) => c.k !== 'hr'); f.cues.unshift({ k: 'hr', icon: 'heart-pulse', title: 'Hold back', line: `First half under ${hrCaps().long - 3}, then under ${hrCaps().long}. Aim to finish with the second half no harder than the first. Talk test: if you can't say a full sentence, ease off.${hz ? ` ${hz}` : ''}`, why: `On a well-paced long run your heart rate barely rises in the second half. The gap between halves (decoupling) under 5% means your aerobic system handles the distance. ${ld ? `Your last long run was ${ld.dec}%. ` : ''}Until you're under 5%, your long-run cap stays at your easy cap, and the higher cap comes back once you've earned it.`, src: 'Pa:HR decoupling, a common endurance-coaching guide (Friel). Under 5% is a rule of thumb, not a tested cut-off.' }); }
       if (S.settings.leaks && S.settings.sex === 'f') f.cues.push({ icon: 'droplet', title: 'Bladder', line: 'Toilet just before you leave, and drink as normal. Squeeze before steep downhills.', why: 'Cutting back on water makes urine more concentrated, which irritates the bladder and can make leaks worse, not better. Leaks are most common late in a run when the pelvic floor tires, so a quick squeeze before a downhill or a cough (the knack) helps.', src: 'Continence Foundation of Australia guidance; Dumoulin et al., Cochrane 2018.' });
       return `<section class="coach focus"><div class="coach-k">${icon('sparkles', 14)} Coach · before you run</div>
         <div class="coach-h">${esc(isBirthday() ? bdayHead() : named(f.headline, 'focus'))}</div>${isBirthday() ? `<p>${esc(bdayLine())}</p>` : ''}
+        ${briefHtml(br)}${br && f.cues.length ? '<div class="sb-fk">What to focus on</div>' : ''}
         ${f.cues.map((c) => `<details class="fc"><summary><span class="fc-ic">${icon(c.icon, 16)}</span><span class="fc-t"><b>${esc(c.title)}</b><span>${esc(c.line)}</span></span><span class="fc-i" aria-label="Why">${icon('info', 16)}</span></summary>
           <div class="fc-why"><p>${esc(c.why)}</p><p class="fc-src">${esc(c.src)}</p></div></details>`).join('')}</section>`;
     } }
@@ -1090,11 +1111,7 @@ function runCoach(d, date) {
     if (longest && d.km > longest) lines.push(`<b>New ground:</b> ${d.km} km beats anything in your recent history (${longest} km). The last 3 km will feel long; that's the adaptation happening.`);
     if (d.km >= 14) lines.push(`<b>Fuel:</b> gel at 45 min, then every 30–40 min. You're training your gut as much as your legs. By race day this needs to be automatic.`);
   }
-  if (mine === 'hills') {
-    const reps = Math.max(10, (d.min || 35) - 15);
-    lines.push(`<b>How it works:</b> 10 minutes easy to warm up. Then the ${reps}-minute block on your watch is the repeats: hard up, walk all the way down, again until the block ends. 5 minutes easy to finish.`);
-    lines.push('No heart-rate target on purpose: the reps are too short for heart rate to catch up, so go by feel. If your form falls apart before the block ends, the session\'s done.');
-  }
+  // Hill sessions: the step-by-step lives in the session brief below the coach card
   return { head: named(head, 'run', date), lines, hasHistory: !!last };
 }
 function pliDone(t) {
@@ -1508,7 +1525,7 @@ function renderToday() {
       <div class="p-actions">${d.paused ? `<button class="btn" id="backBtn">${icon('play', 16)} I'm back</button>` : ''}
         ${d.strength && !strDone ? `<button class="btn" id="startWo">${icon('play', 16)} ${S.wo?.[t] ? 'Resume' : 'Start'} ${d.kind === 'strength' ? 'session' : 'strength'} · ${d.strength.mins || 40} min</button>` : ''}
         ${((d.strength && !strDone) || (d.km && !runDone)) && !d.paused && d.kind !== 'race' ? `<button class="btn ghost" id="sotBtn">${icon('timer', 16)} ${d.express ? `${d.express}-min version · change` : 'Short on time?'}</button>` : ''}
-        ${wu && !runDone ? `<button class="btn ghost" id="wuBtn">${icon('timer', 16)} Warm-up</button>` : ''}
+        ${wu && !runDone ? `<button class="btn ghost" id="wuBtn">${icon('timer', 16)} Drills</button>` : ''}
         ${runDone && !allDone ? `<span class="donepill">${icon('check', 15)} ${done} km run</span>` : ''}
         ${strDone && !allDone ? `<span class="donepill">${icon('check', 15)} Strength done</span>` : ''}
       </div>
@@ -1791,7 +1808,7 @@ function openDay(date) {
     <div class="small muted">${fmtDate(date, { weekday: 'long', day: 'numeric', month: 'long' })} · Week ${w.week} · ${w.phase}</div>
     <div class="sh-h">${esc(d.title)}</div>
     ${d.km ? `<div class="m small-m">${d.km}<small>km</small>${targetText(d) ? `<span class="pace">${esc(targetText(d))}</span>` : ''}${targetText(d) !== d.paceText && d.paceText ? `<span class="pace soft">≈ ${esc(d.paceText)}</span>` : ''}</div>` : ''}
-    ${d.kind === 'strength' ? whyHtml(d.strength?.type) : (() => { const rc = runCoach(d, date); return rc ? `<section class="coach sheet-coach"><div class="coach-k">${icon('sparkles', 14)} Coach</div><div class="coach-h">${esc(rc.head)}</div>${d.detail && !rc.hasHistory ? `<p>${esc(d.detail.replace(/ Take a gel every[^.]*\./, ''))}</p>` : ''}${rc.lines.map((l) => `<p>${l}</p>`).join('')}</section>` : `<div class="detail">${esc(d.detail || '')}</div>`; })()}
+    ${d.kind === 'strength' ? whyHtml(d.strength?.type) : (() => { const rc = runCoach(d, date); return rc ? `<section class="coach sheet-coach"><div class="coach-k">${icon('sparkles', 14)} Coach</div><div class="coach-h">${esc(rc.head)}</div>${d.detail && !rc.hasHistory && !briefFor(d, date) ? `<p>${esc(d.detail.replace(/ Take a gel every[^.]*\./, ''))}</p>` : ''}${rc.lines.map((l) => `<p>${l}</p>`).join('')}</section>${(() => { const b = briefFor(d, date); return b ? `<section class="sheet-brief"><div class="coach-k">${icon('list', 14)} The session</div>${briefHtml(b)}</section>` : ''; })()}` : `<div class="detail">${esc(d.detail || '')}</div>`; })()}
     ${d.km ? `<div class="strength">${warmupHtml(runWarmup(d))}</div>` : ''}
     ${d.km ? watchTipsHtml(d) : ''}
     ${d.strength ? `<div class="str-row" style="margin-top:12px"><div>${d.kind === 'strength' ? '' : `<b>${esc(d.strength.title)}</b>`}<div class="small muted">~${d.strength.mins || 40} min</div></div>${S.sDone[date] ? '<div class="donepill">✓ Done</div>' : `<button class="btn" id="sheetWo" style="width:auto;margin:0">Start</button>`}</div>` : ''}

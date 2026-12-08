@@ -786,3 +786,22 @@ details.adjust.watch { margin-top: 10px; border-top: 0; padding-top: 0; }
 /* Badges on the hero sit on solid colour, so the moving scene can't show through them */
 .poster .p-ready { background: #2a2414; box-shadow: 0 0 0 1px rgba(251,191,36,.18); } .poster .p-ready.red { background: #2c1719; box-shadow: 0 0 0 1px rgba(248,113,113,.2); }
 .m .pace.soft { background: none; color: var(--muted); padding-left: 4px; }
+
+/* Session brief: the walkthrough before a run */
+.sb { margin: 10px 0 4px; }
+.sb-ctx { font-size: 12px; font-weight: 700; letter-spacing: .02em; color: var(--act); margin-bottom: 6px; }
+.sb-why { font-size: 14px; line-height: 1.5; color: var(--soft, var(--text)); margin: 0 0 12px; }
+.sb-steps { list-style: none; margin: 0; padding: 0; position: relative; }
+.sb-steps > li { position: relative; padding: 0 0 14px 22px; }
+.sb-steps > li::before { content: ''; position: absolute; left: 4px; top: 6px; width: 9px; height: 9px; border-radius: 50%; background: var(--act); }
+.sb-steps > li:not(:last-child)::after { content: ''; position: absolute; left: 8px; top: 18px; bottom: 2px; width: 1px; background: var(--line); }
+.sb-steps > li:first-child::before, .sb-steps > li:last-child::before { background: var(--muted); }
+.sb-h { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.sb-h b { font-size: 15px; }
+.sb-h span { font-size: 13px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+.sb-steps p { margin: 3px 0 0; font-size: 14px; line-height: 1.45; color: var(--soft, var(--text)); }
+.sb-steps ul { margin: 6px 0 0; padding-left: 16px; font-size: 13px; color: var(--muted); line-height: 1.5; }
+.sb-mind { display: flex; gap: 8px; align-items: flex-start; margin: 2px 0 6px; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--act) 10%, transparent); font-size: 14px; line-height: 1.45; }
+.sb-mind svg { flex: none; margin-top: 2px; color: var(--act); }
+.sb-fk { font-size: 12px; font-weight: 700; color: var(--muted); margin: 12px 0 2px; text-transform: uppercase; letter-spacing: .04em; }
+.sheet-brief { margin: 14px 0 6px; }
