@@ -783,6 +783,11 @@ function briefHtml(b) {
     <ol class="sb-steps">${b.parts.map((p) => `<li><div class="sb-h"><b>${esc(p.k)}</b><span>${esc(p.meta)}</span></div>${p.text ? `<p>${esc(p.text)}</p>` : ''}${p.sub ? `<ul>${p.sub.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}</li>`).join('')}</ol>
     ${b.mindset ? `<div class="sb-mind">${icon('sparkles', 14)}<span>${esc(b.mindset)}</span></div>` : ''}</div>`;
 }
+function errCard(e, where) {
+  const msg = `${where}: ${e?.message || e}${e?.stack ? ` @ ${String(e.stack).split('\n').slice(1, 3).map((l) => l.trim().replace(/^at /, '').replace(/https?:\/\/[^/]+\//, '')).join(' < ')}` : ''}`;
+  return `<section class="card body-alert lv1"><b class="ba-t">Something broke on this card</b><p class="ba-b small">Screenshot this and send it to me. The rest of the app still works.</p><p class="small muted" style="word-break:break-word;user-select:text">${esc(msg)} · build ${BUILD}</p></section>`;
+}
+function safeHtml(fn, where) { try { return fn(); } catch (e) { console.error(e); return errCard(e, where); } }
 function coachHtml() {
   if (!S.plan) return '';
   // A run still to do today: the coach card becomes a short pre-run focus, not yesterday's debrief
@@ -1573,8 +1578,8 @@ function renderToday() {
     <button class="ci ${td != null ? 'ok' : ''}" id="ciD">${icon('wine', 20)}<span class="ci-k">Drinks</span><b>${td == null ? 'Log' : td === 0 ? 'None' : td === 1 ? '1–2' : '3+'}</b></button>
   </div>`;
   if (an && !(tn && tn.pain >= 4)) html += `<p class="inline-warn">${icon('triangle-alert', 15)} ${esc(an.area)} ${an.pain}/10 logged recently. The next few days are adjusted.</p>`;
-  html += bodyAlertsHtml();
-  html += coachHtml();
+  html += safeHtml(bodyAlertsHtml, 'alerts');
+  html += safeHtml(coachHtml, 'coach');
   // This week
   // Mobility
   if (!S.mobility[t]) {
@@ -2329,7 +2334,9 @@ function scheduleReminders() {
 function render() {
   scheduleReminders();
   document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === S.tab));
-  ({ today: renderToday, plan: renderPlan, data: renderData, settings: renderSettings })[S.tab]();
+  // A bug in one screen should never leave a blank page: show what broke so it can be reported
+  try { ({ today: renderToday, plan: renderPlan, data: renderData, settings: renderSettings })[S.tab](); }
+  catch (e) { console.error(e); view.innerHTML = errCard(e, S.tab) + view.innerHTML; }
 }
 document.querySelectorAll('.ti-ic').forEach((el) => { el.innerHTML = icon(el.dataset.ic, 22); });
 document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => go(b.dataset.tab)));
