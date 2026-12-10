@@ -2433,7 +2433,7 @@ if (S.plan) { let n = 0;
   S.settings.restMigrated = true; if (changed) save(); else store.set('settings', S.settings);
 })();
 if (fixDoubles().length) save();
-render();
+try { render(); } catch (e) { console.error('startup render', e); }
 // ---------- Live updates ----------
 function updateStatus(kind, info, manual) {
   if (kind === 'ready') { showBar(`Update ready (build ${info.build})`, 'Restart now', info.apply); if (manual) toast({ t: `Build ${info.build} is ready`, s: 'Tap Restart now at the bottom, or close and reopen the app' }); }
@@ -2448,7 +2448,8 @@ function showBar(text, label, fn) {
   bar.innerHTML = `<span>${esc(text)}</span><button class="btn">${esc(label)}</button>`;
   bar.querySelector('button').addEventListener('click', fn);
 }
-const checkUpdate = (manual = false) => { if (manual) toast('Checking for updates…'); return checkForUpdate((k, i) => updateStatus(k, i, manual), manual, () => manual && toast('Downloading update…', 6000)); };
+// A function declaration, so the Settings button works even if something earlier in startup failed
+function checkUpdate(manual = false) { if (manual) toast('Checking for updates…'); return checkForUpdate((k, i) => updateStatus(k, i, manual), manual, () => manual && toast('Downloading update…', 6000)); }
 appReady();
 startPickers();
 setTimeout(() => checkUpdate(false), 2000);
