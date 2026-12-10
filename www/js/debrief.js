@@ -206,10 +206,10 @@ export function buildDebrief(ctx) {
 
   // ---------- Vs past runs ----------
   const pastLike = (ctx.acts || []).filter((a) => a.type === 'run' && a.id !== r.id && a.hr && a.km && a.date < r.date && Math.abs(a.km - r.km) <= Math.max(2, r.km * 0.25)
-    && ctx.daysBetween(a.date, r.date) >= 14 && ctx.daysBetween(a.date, r.date) <= 70 && Math.abs((a.gain || 0) / a.km - (r.gain || 0) / r.km) < 5 && !a.race && hrC && Math.abs(a.hr - hrC) <= 4)
+    && ctx.daysBetween(a.date, r.date) >= 14 && ctx.daysBetween(a.date, r.date) <= 70 && Math.abs((a.gain || 0) / a.km - (r.gain || 0) / r.km) < 5 && !a.race && r.hr && Math.abs(a.hr - r.hr) <= 4)
     .sort((x, y) => y.date.localeCompare(x.date)).slice(0, 3);
   if (pastLike.length >= 2) {
-    const eff = (1000 / pace) / hrC;
+    const eff = (1000 / pace) / r.hr;
     const ds = pastLike.map((a) => Math.round((eff / ((1000 / ((a.moving || a.sec) / a.km)) / a.hr) - 1) * 100));
     const allUp = ds.every((x) => x >= 3), allDown = ds.every((x) => x <= -5);
     const a = pastLike[0]; const ap = (a.moving || a.sec) / a.km; const dp = Math.round(ap - pace);
