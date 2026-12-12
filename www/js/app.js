@@ -2,7 +2,7 @@ import { BUILD } from './version.js';
 import { openWorkout } from './workout.js';
 import { icon } from './icons.js';
 import { coachNote, repeatOffences } from './coach.js';
-import { fuelPlan as fuelPlanRaw, DIY_DRINK, DRINK_G, caffeinePlan, longRunFuel } from './fuel.js';
+import { fuelPlan as fuelPlanRaw, drinkRecipe, DRINK_G, caffeinePlan, longRunFuel } from './fuel.js';
 import { activePause, returnInfo, pauseAdjust, detectGap, REASONS } from './pause.js';
 import { exportBackup, readBackupFile, summarise, restore } from './backup.js';
 import { predict, fmtRace } from './predict.js';
@@ -197,6 +197,10 @@ if (/pliability/i.test(S.settings.mobName || '')) S.settings.mobName = 'Mobility
 const mobName = () => S.settings.mobName || 'Mobility';
 const fuelStyle = () => S.settings.fuelStyle || (S.settings.owner ? 'diy' : 'gels');
 const gelG = () => +S.settings.gelCarbs || 25;
+const drinkG = () => +S.settings.drinkCarbs || DRINK_G; // sugar per bottle of drink mix
+const DIY_DRINK_NOW = () => drinkRecipe(drinkG());
+// Drink carbs logged for a run: grams if logged that way, else bottles × the bottle's sugar (older logs)
+const loggedDrinkG = (f) => (f?.drinkG != null ? f.drinkG : (f?.drinks || 0) * drinkG());
 const longPaceSec = () => (S.plan ? (planPaces().long[0] + planPaces().long[1]) / 2 : 420);
 // Race-day carry/fuel setup. No vest means gels from a pocket and water at aid stations.
 function raceSetup(race) {
@@ -211,8 +215,8 @@ function fuelSetupFor(date) {
   const next = allRaces().find((r) => r.date >= (date || today()));
   return next ? raceSetup(next) : { carry: 'vest', fuel: fuelStyle() };
 }
-function runFuel(d) { return d && d.km ? longRunFuel(d.km * longPaceSec(), fuelSetupFor(d.date), gelG()) : null; }
-const fuelPlan = (d, w) => fuelPlanRaw(d, w, { fasted: !!S.settings.fasted, raceKm: raceKm(), fuelStyle: fuelStyle(), longPace: longPaceSec(), rehearsal: !!d?.date && rehearsalDates().has(d.date), setup: fuelSetupFor(d?.date), gelG: gelG() });
+function runFuel(d) { return d && d.km ? longRunFuel(d.km * longPaceSec(), fuelSetupFor(d.date), gelG(), drinkG()) : null; }
+const fuelPlan = (d, w) => fuelPlanRaw(d, w, { drinkG: drinkG(), fasted: !!S.settings.fasted, raceKm: raceKm(), fuelStyle: fuelStyle(), longPace: longPaceSec(), rehearsal: !!d?.date && rehearsalDates().has(d.date), setup: fuelSetupFor(d?.date), gelG: gelG() });
 const raceKm = () => +S.settings.raceKm || 42.195;
 const raceName = () => S.settings.raceName || raceProfile(raceKm()).label;
 // Training paces come from the pace basis (current fitness, once you accept a suggestion) or the goal.
@@ -592,12 +596,12 @@ function debriefFor(run, record = false) {
 function fuelChips(date) {
   // Log exactly what went in, so carbs per hour can be tracked toward 60 g. Starts from the plan's amounts.
   const f = S.fuelLog[date]; const pd = dayFor(date); const plan = runFuel(pd) || {};
-  const gels = f?.gels ?? plan.gels ?? 0, drinks = f?.drinks ?? (plan.diy ? 1 : 0);
+  const gels = f?.gels ?? plan.gels ?? 0, dg = f ? loggedDrinkG(f) : (plan.diy ? drinkG() : 0);
   const run = S.activities.find((a) => a.date === date && a.type === 'run' && a.km >= 10);
-  const g = gels * gelG() + drinks * DRINK_G; const ph = run ? Math.round(g / ((run.moving || run.sec) / 3600)) : null;
+  const g = gels * gelG() + dg; const ph = run ? Math.round(g / ((run.moving || run.sec) / 3600)) : null;
   const step = (k, v, l) => `<div class="fl-step"><span>${l}</span><button class="pb" data-fl="${k}" data-dv="-1" data-rdate="${date}">−</button><b>${v}</b><button class="pb" data-fl="${k}" data-dv="1" data-rdate="${date}">+</button></div>`;
-  return `<div class="db-fuel fl"><div class="fl-h"><span>What did you take?</span>${ph != null ? `<b class="fl-ph">${ph} g/hr</b>` : ''}</div>${step('gels', gels, `Gels (${gelG()} g)`)}${step('drinks', drinks, `Drink bottles (${DRINK_G} g)`)}
-    ${f ? '<div class="small muted">Logged. Adjust any time.</div>' : `<button class="btn ghost sm" data-flsave="${date}" data-g="${gels}" data-dk="${drinks}">That's right</button>`}</div>`;
+  return `<div class="db-fuel fl"><div class="fl-h"><span>What did you take?</span>${ph != null ? `<b class="fl-ph">${ph} g/hr</b>` : ''}</div>${step('gels', gels, `Gels (${gelG()} g)`)}${step('drinkG', `${dg} g`, 'Sugar in your drink')}
+    ${f ? '<div class="small muted">Logged. Adjust any time.</div>' : `<button class="btn ghost sm" data-flsave="${date}" data-g="${gels}" data-dk="${dg}">That's right</button>`}</div>`;
 }
 // The chart changes with the run: easy runs show heart rate against the cap (the brief), paced runs show pace on an honest scale.
 // One bar per effort (hill climbs or session reps): taller is quicker, optional target band, heart-rate line
@@ -699,10 +703,13 @@ function debriefSheet(runId) {
   });
 }
 function bindFuelChips(after) {
-  const sync = (date) => { const f = S.fuelLog[date]; const plan = runFuel(dayFor(date)) || {}; const want = (plan.gels || 0) + (plan.diy ? 1 : 0); const got = (f.gels || 0) + (f.drinks || 0); S.runFuel[date] = got === 0 ? 'none' : got >= want ? 'all' : 'some'; };
+  const sync = (date) => { const f = S.fuelLog[date]; const plan = runFuel(dayFor(date)) || {}; const want = (plan.gels || 0) * gelG() + (plan.diy ? drinkG() : 0); const got = (f.gels || 0) * gelG() + loggedDrinkG(f); S.runFuel[date] = got === 0 ? 'none' : got >= want * 0.9 ? 'all' : 'some'; };
   document.querySelectorAll('[data-fl]').forEach((b) => b.addEventListener('click', () => { const d = b.dataset.rdate; const plan = runFuel(dayFor(d)) || {};
-    const f = (S.fuelLog[d] ||= { gels: plan.gels || 0, drinks: plan.diy ? 1 : 0 }); f[b.dataset.fl] = Math.max(0, Math.min(12, (f[b.dataset.fl] || 0) + +b.dataset.dv)); sync(d); save(); after(); }));
-  document.querySelectorAll('[data-flsave]').forEach((b) => b.addEventListener('click', () => { const d = b.dataset.flsave; S.fuelLog[d] = { gels: +b.dataset.g, drinks: +b.dataset.dk }; sync(d); save(); after(); }));
+    const f = (S.fuelLog[d] ||= { gels: plan.gels || 0, drinkG: plan.diy ? drinkG() : 0 });
+    if (f.drinkG == null) { f.drinkG = loggedDrinkG(f); delete f.drinks; }
+    // Drink sugar steps in 5 g; gels in ones
+    if (b.dataset.fl === 'drinkG') f.drinkG = f.drinkG === 0 && +b.dataset.dv > 0 ? drinkG() : Math.max(0, Math.min(300, f.drinkG + 5 * +b.dataset.dv)); else f[b.dataset.fl] = Math.max(0, Math.min(12, (f[b.dataset.fl] || 0) + +b.dataset.dv)); sync(d); save(); after(); }));
+  document.querySelectorAll('[data-flsave]').forEach((b) => b.addEventListener('click', () => { const d = b.dataset.flsave; S.fuelLog[d] = { gels: +b.dataset.g, drinkG: +b.dataset.dk }; sync(d); save(); after(); }));
   document.querySelectorAll('[data-rfuel]').forEach((b) => b.addEventListener('click', () => { S.runFuel[b.dataset.rdate] = b.dataset.rfuel; save(); after(); }));
 }
 // Weather for each run: the actual temperature and dew point at its start point and hours, from Open-Meteo
@@ -737,7 +744,7 @@ function halvesOf(a) {
   return { a: f[0], b: f[1], dec: dec == null ? null : Math.round(dec * 10) / 10 };
 }
 // Carbs per hour on long runs, from what you logged (gels + bottles of your drink mix)
-function carbsPerHour(a) { const f = S.fuelLog[a?.date]; if (!f || !a?.sec) return null; const g = (f.gels || 0) * gelG() + (f.drinks || 0) * DRINK_G; return { g, perH: Math.round(g / ((a.moving || a.sec) / 3600)) }; }
+function carbsPerHour(a) { const f = S.fuelLog[a?.date]; if (!f || !a?.sec) return null; const g = (f.gels || 0) * gelG() + loggedDrinkG(f); return { g, perH: Math.round(g / ((a.moving || a.sec) / 3600)) }; }
 async function syncRunDetails(log = () => {}) {
   const want = S.activities.filter((a) => a.src === 'garmin' && a.type === 'run' && a.km >= 2 && daysBetween(a.date, today()) <= 21
     && (!S.runDetail[a.id] || (S.runDetail[a.id].fail && Date.now() - S.runDetail[a.id].at > 864e5)
@@ -775,7 +782,7 @@ function briefFor(d, date) {
   let txt = null; try { txt = workoutText(d, planPaces(), watchHr()); } catch { /* fall back to the plan text */ }
   return sessionBrief(d, { watchText: txt, caps: hrCaps(), max: maxHrEst(), paces: planPaces(), detail: S.settings.coachDetail || 'more',
     phase: w ? { name: w.phase, n: inPhase.indexOf(w) + 1, of: inPhase.length, cutback: !!w.cutback } : null,
-    nextRace: toR(races[0]), trailRace: toR(races.find((r) => r.gain >= 300)), goal: S.settings.goal ? String(S.settings.goal).replace(/:00$/, '') : '' });
+    fuel: d.kind === 'long' ? runFuel(d) : null, nextRace: toR(races[0]), trailRace: toR(races.find((r) => r.gain >= 300)), goal: S.settings.goal ? String(S.settings.goal).replace(/:00$/, '') : '' });
 }
 function briefHtml(b) {
   if (!b || !b.parts.length) return '';
@@ -793,7 +800,7 @@ function coachHtml() {
   // A run still to do today: the coach card becomes a short pre-run focus, not yesterday's debrief
   { const t = today(); const d = dayFor(t);
     if (d && d.km && d.kind !== 'rest' && kmOnDate(S.activities, t) < d.km * 0.6) {
-      const br = briefFor(d, t); const skip = [...(br?.kind === 'sprints' ? ['sprints'] : []), ...(br?.parts.some((p) => (p.sub || []).some((x) => /^At [\d.]+ km/.test(x))) ? ['fuel'] : [])];
+      const br = briefFor(d, t); const skip = [...(br?.kind === 'sprints' ? ['sprints'] : []), ...(br?.parts.some((p) => (p.sub || []).some((x) => /^Fuel:/.test(x))) ? ['fuel'] : [])];
       const f = buildFocus({ skip, d, t, zoneHint: zoneHint(d.kind === 'long' ? hrCaps().long : hrCaps().easy), acts: S.activities, splits: (id) => S.runDetail[id]?.splits || null, caps: hrCaps(), cadTarget: cadenceTarget(t),
         niggles: S.niggles, readiness: readiness(S.recovery)?.level, kindOf: (dt) => dayFor(dt)?.kind, daysBetween, fuel: runFuel(d) && (d.km * longPaceSec()) >= 75 * 60 ? runFuel(d) : null });
       if (d.kind === 'long' && hrCaps().held) { const ld = lastLongDecoupling(); const hz = zoneHint(hrCaps().long); f.cues = f.cues.filter((c) => c.k !== 'hr'); f.cues.unshift({ k: 'hr', icon: 'heart-pulse', title: 'Hold back', line: `First half under ${hrCaps().long - 3}, then under ${hrCaps().long}. Aim to finish with the second half no harder than the first. Talk test: if you can't say a full sentence, ease off.${hz ? ` ${hz}` : ''}`, why: `On a well-paced long run your heart rate barely rises in the second half. The gap between halves (decoupling) under 5% means your aerobic system handles the distance. ${ld ? `Your last long run was ${ld.dec}%. ` : ''}Until you're under 5%, your long-run cap stays at your easy cap, and the higher cap comes back once you've earned it.`, src: 'Pa:HR decoupling, a common endurance-coaching guide (Friel). Under 5% is a rule of thumb, not a tested cut-off.' }); }
@@ -1139,7 +1146,7 @@ function allRaces() {
 }
 function raceWeekRace(t = today()) { return allRaces().find((r) => r.date >= t && daysBetween(t, r.date) <= 7) || null; }
 function racePlanSheet(race, tab = 'pace') {
-  const plan = racePlan(race, { weight: latestWeight(), fasted: !!S.settings.fasted, maxHr: maxHrEst(), fuelStyle: raceSetup(race).fuel, carry: raceSetup(race).carry, diy: DIY_DRINK });
+  const plan = racePlan(race, { weight: latestWeight(), fasted: !!S.settings.fasted, maxHr: maxHrEst(), fuelStyle: raceSetup(race).fuel, carry: raceSetup(race).carry, diy: DIY_DRINK_NOW() });
   const kitDone = S.raceKit[race.date] || {};
   const tabs = [['pace', 'Pacing'], ['fuel', 'Fuel'], ['morning', 'Morning'], ['kit', `Kit ${Object.values(kitDone).filter(Boolean).length}/${plan.kit.length}`]];
   let body = '';
@@ -2111,8 +2118,8 @@ function renderSettings() {
           ${raceSetupPicker(String(i), { name: r.name, gain: +r.gain || 0, isB: true, idx: i })}
           <button class="btn danger" data-brm="${i}">Remove</button></div>`).join('')}
         <button class="btn ghost" id="bAdd">+ Add B race</button></div>
-        <div class="card"><b>Your gels</b><label>Carbs per gel (g)</label><input id="gelCarbs" inputmode="numeric" value="${esc(s.gelCarbs || 25)}">
-        <div class="small muted" style="margin-top:6px">It's on the label. PURE fluid gels are about 25 g. The app uses this to tell you how many to carry.</div></div>`;
+        <div class="card"><b>Your fuel</b><div class="grid2"><div><label>Carbs per gel (g)</label><input id="gelCarbs" inputmode="numeric" value="${esc(s.gelCarbs || 25)}"></div><div><label>Sugar per drink bottle (g)</label><input id="drinkCarbs" inputmode="numeric" value="${esc(s.drinkCarbs || DRINK_G)}"></div></div>
+        <div class="small muted" style="margin-top:6px">Both are on the label (PURE fluid gels are about 25 g). Used to plan what to carry. After each long run you log what you actually took, so varying the drink is fine.</div></div>`;
     }
     if (pg === 'schedule') {
       body += `<div class="card"><label style="margin-top:0">Run days per week (incl. club + long run)</label><select id="runDays">${[3, 4, 5, 6].map((n) => opt(n, s.runDays, n + ' runs')).join('')}</select>
@@ -2133,7 +2140,7 @@ function renderSettings() {
         <div class="grid2"><div><label>Age</label><input id="fAge" inputmode="numeric" value="${esc(s.birthday ? ageOn(today(), s) : (s.age || ''))}" ${s.birthday ? 'disabled title="From your date of birth in Settings → You"' : ''}></div><div><label>Max HR</label><input id="fMax" inputmode="numeric" value="${esc(s.maxHr || '')}" placeholder="${S.recovery?.maxHr ? `Garmin: ${S.recovery.maxHr}` : 'optional'}"></div></div>
         <label>Easy cap override</label><input id="fCap" inputmode="numeric" value="${esc(s.hrEasy || '')}" placeholder="auto from age / max"></div>
       <div class="card"><b>Long-run fuel</b><div class="small muted">Long runs copy the race-day setup of your next race (Settings → Races). This is used when no race is coming up.</div><div class="seg3 seg2" style="margin-top:8px">${[['diy', 'DIY drink + water'], ['gels', 'Gels']].map(([v, l]) => `<button class="pb ${fuelStyle() === v ? 'on' : ''}" data-fuel="${v}">${l}</button>`).join('')}</div>
-        <div class="small muted" style="margin-top:8px">${fuelStyle() === 'diy' ? `Two bottles: ${DIY_DRINK}, plus one of water. Road race day still uses gels (no vest).` : 'A gel every 30–40 minutes on runs over about 90 minutes.'}</div></div>
+        <div class="small muted" style="margin-top:8px">${fuelStyle() === 'diy' ? `Two bottles: ${DIY_DRINK_NOW()}, plus one of water. Road race day still uses gels (no vest).` : 'A gel every 30–40 minutes on runs over about 90 minutes.'}</div></div>
       <div class="card"><b>Before early sessions</b><div class="seg3 seg2" style="margin-top:8px">${[['1', 'Coffee or nothing'], ['0', 'Eat something']].map(([v, l]) => `<button class="pb ${(s.fasted ? '1' : '0') === v ? 'on' : ''}" data-fast="${v}">${l}</button>`).join('')}</div></div>
       <div class="card"><div class="small muted">From your data: ${f.weeklyKm} km/week, longest ${f.longestKm} km. Override only if that's wrong.</div>
       <div class="grid2"><div><label>Weekly km</label><input id="weeklyOverride" inputmode="decimal" value="${esc(s.weeklyOverride)}" placeholder="${f.weeklyKm || 25}"></div><div><label>Longest recent run</label><input id="longOverride" inputmode="decimal" value="${esc(s.longOverride)}" placeholder="${f.longestKm || 12}"></div></div></div>`;
@@ -2211,6 +2218,7 @@ function renderSettings() {
     if (key === 'main') S.settings[k === 'carry' ? 'raceCarry' : 'raceFuelType'] = v; else (S.settings.bRaces[+key] ||= {})[k] = v;
     save(); renderSettings();
   }));
+  $('#drinkCarbs')?.addEventListener('change', (e) => { const v = Math.round(+e.target.value); if (v >= 0 && v <= 150) { S.settings.drinkCarbs = v; save(); toast(`${v} g of sugar per bottle`); render(); } else toast('Between 0 and 150 g'); });
   $('#gelCarbs')?.addEventListener('change', (e) => { const v = Math.round(+e.target.value); if (v >= 10 && v <= 120) { S.settings.gelCarbs = v; save(); toast(`${v} g per gel`); } });
   $('#noRace')?.addEventListener('click', () => { saveSettings(); S.settings.noRace = !S.settings.noRace; save(); renderSettings(); toast(S.settings.noRace ? 'Rebuild the plan to switch to base building' : 'Add your race, then rebuild the plan'); });
   view.querySelectorAll('[data-b]').forEach((el) => el.addEventListener('change', () => { S.settings.bRaces[+el.dataset.b][el.dataset.f] = el.value.trim(); save(); }));

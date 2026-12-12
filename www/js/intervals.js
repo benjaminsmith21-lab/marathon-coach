@@ -16,118 +16,92 @@ const pr = (range) => `${fmtPace(range[0])}-${fmtPace(range[1])}/km Pace`;
 const p1 = (sec) => `${fmtPace(sec)}/km Pace`;
 const km = (n) => `${round1(n)}km`;
 
-function jogStep(txt, p) {
+// Recovery jogs carry no target: a pace alert during a jog only nags
+function jogStep(txt) {
   // "2 min jog", "90 s jog", "2:30 jog", "3 min jog"
   let m;
-  if ((m = txt.match(/(\d+):(\d\d)\s*jog/))) return `- Jog ${+m[1] * 60 + +m[2]}s ${pr(p.recovery)}`;
-  if ((m = txt.match(/(\d+)\s*min\s*jog/))) return `- Jog ${m[1]}m ${pr(p.recovery)}`;
-  if ((m = txt.match(/(\d+)\s*s\s*jog/))) return `- Jog ${m[1]}s ${pr(p.recovery)}`;
-  return `- Jog 2m ${pr(p.recovery)}`;
+  if ((m = txt.match(/(\d+):(\d\d)\s*jog/))) return `- Jog, no target ${+m[1] * 60 + +m[2]}s`;
+  if ((m = txt.match(/(\d+)\s*min\s*jog/))) return `- Jog, no target ${m[1]}m`;
+  if ((m = txt.match(/(\d+)\s*s\s*jog/))) return `- Jog, no target ${m[1]}s`;
+  return '- Jog, no target 2m';
 }
 
 // Heart-rate band as % of max HR (Intervals.icu can't take absolute bpm): cap at the top, ~10% below it at the bottom
 // Cap only: the floor sits around 100 bpm so the watch never nags 'heart rate too low' (which pushes you to run faster)
 const hrBand = (cap, max) => { const hi = Math.floor((cap / max) * 100); const lo = Math.max(40, Math.floor((100 / max) * 100)); return `${lo}-${hi}% HR`; };
-const OPEN_WU = 'Warmup\n- Easy, no target 10m\n\n';
-const OPEN_CD = '\n\nCooldown\n- Easy, no target 5m';
-// Long easy runs over ~90 min become time steps so the watch beeps at every gel: each new step = gel + water
-// Fuel steps are laid out in km (converted from minutes at the planned pace), so the steps add up to the
-// planned distance exactly. The watch then ends the workout at the right distance, not at a guessed time.
-// target can be a string or a function of the step's start km (used to hold the first half lower)
-function fuelSteps(totalSec, target, fp, totalKm) {
-  if (!fp || !totalKm) return null;
-  const T = typeof target === 'function' ? target : () => target;
-  const spk = totalSec / totalKm; const toKm = (min) => Math.max(0.5, Math.round((min * 60 / spk) * 10) / 10);
-  const steps = []; let at = 0; const push = (label, k) => { steps.push(`- ${label} ${km(k)} ${T(at)}`); at = Math.round((at + k) * 10) / 10; };
-  if (fp.diy) {
-    const drinkEnd = (fp.first + fp.drinkMin) * 60; if (!fp.gels || drinkEnd > totalSec - 15 * 60) return null;
-    const a = toKm(drinkEnd / 60), g = toKm(fp.every); if (totalKm - a - fp.gels * g < 0.5) return null;
-    push('Drink + water', a); for (let n = 0; n < fp.gels; n++) push('Gel + water', g);
-  } else {
-    if (fp.gels < 1) return null;
-    const a = toKm(fp.first), g = toKm(fp.every || fp.first); if (totalKm - a - (fp.gels - 1) * g < 0.5) return null;
-    push('Settle in', a); for (let n = 1; n < fp.gels; n++) push('Gel + water', g);
-  }
-  const rest = Math.round((totalKm - at) * 10) / 10; push(fp.diy ? 'Finish' : 'Gel, then finish', rest);
-  return steps.join('\n');
-}
+// ---------- How runs are laid out on the watch ----------
+// Every step is a distance, so the workout ends exactly at the planned km (time steps made the total drift with pace).
+// Warm-ups have no target: heart rate takes a few minutes to settle, and an early alert only pushes you faster.
+// Easy and long runs are just warm-up + one capped step, no extra stages. Fuel timings live in the app's session brief
+// (and the watch's own recurring time alert), not as workout steps.
+const easyMid = (p) => (p.easy[0] + p.easy[1]) / 2;
+const wuKm = (p) => Math.max(0.5, Math.round((300 / easyMid(p)) * 10) / 10); // about 5 minutes of easy running
+const openWu = (k) => `Warmup\n- Easy, no target ${km(k)}\n\n`;
+const hardWu = (k = 2) => `Warmup\n- Easy, no target ${km(k)}\n`;
+const hardCd = (k = 2) => `\n\nCooldown\n- Easy, no target ${km(k)}`;
+
 // Convert a plan day into Intervals.icu workout text. Returns null for non-runs.
 // hr: { easy, long, max, mode: 'hr' | 'pace' }. In HR mode easy and long runs target heart rate instead of pace.
 export function workoutText(d, p, hr = null) {
   if (!d || !d.km || d.kind === 'rest') return null;
   const useHr = hr && hr.mode !== 'pace' && hr.max;
   const det = d.detail || '';
-  const wu = `Warmup\n- ${km(2)} ${pr(p.easy)}\n`;
-  const cd = `\n\nCooldown\n- ${km(2)} ${pr(p.easy)}`;
+  const w = wuKm(p);
+  // Capped main step: warm-up first, the cap for the rest of the distance (short runs stay one step)
+  const capped = (total, tgt) => (total - w >= 2 ? `${openWu(w)}- ${km(total - w)} ${tgt}` : `- ${km(total)} ${tgt}`);
   let m;
 
   if (d.kind === 'race') {
     if (/^B RACE/.test(d.title)) return `- ${km(d.km)} Z3 HR`;
     return `- ${km(d.km)} ${p1(p.mp)}`;
   }
-  if (d.title === 'Trail long run') return `- ${km(d.km)} Z2 HR`;
+  if (d.title === 'Trail long run') return capped(d.km, 'Z2 HR');
   if (d.kind === 'long') {
-    // Base phase: hold the first half a few beats lower than the cap, so the second half doesn't fade
-    const half = d.km / 2; const lowFirst = useHr && hr.firstHalf;
     const tgt = useHr ? hrBand(hr.long, hr.max) : pr(p.long);
     if ((m = det.match(/finish with (\d+) km/))) {
       const mp = +m[1];
-      return `- ${km(d.km - mp)} ${tgt}\n- Race pace ${km(mp)} ${p1(p.mp)}`;
+      return `${openWu(w)}- ${km(d.km - mp - w)} ${tgt}\n- Race pace ${km(mp)} ${p1(p.mp)}`;
     }
-    const spk = (p.long[0] + p.long[1]) / 2; const est = d.km * spk;
-    if (!useHr) return `- ${km(d.km)} ${tgt}`;
-    // Warm-up 10 min and cool-down 5 min with no target; the capped main part fills the rest of the distance
-    const mainKm = Math.round((d.km - 15 * 60 / spk) * 10) / 10; const mh = Math.round(mainKm / 2 * 10) / 10;
-    const tgtMain = (k) => (lowFirst && k < mainKm / 2 ? hrBand(hr.long - 3, hr.max) : tgt);
-    const fp = hr.fuelFor?.(d); const fpMain = fp && { ...fp, first: Math.max(5, (fp.first || 0) - 10) };
-    const main = (est >= 90 * 60 && fuelSteps(mainKm * spk, tgtMain, fpMain, mainKm)) || (lowFirst ? `- First half ${km(mh)} ${tgtMain(0)}\n- Second half ${km(Math.round((mainKm - mh) * 10) / 10)} ${tgt}` : `- ${km(mainKm)} ${tgt}`);
-    return `${OPEN_WU}${main}${OPEN_CD}`;
+    return capped(d.km, tgt);
   }
+  const easyT = (rec) => (useHr ? hrBand(rec ? hr.easy - 5 : hr.easy, hr.max) : pr(rec ? p.recovery : p.easy));
   if (/strides/i.test(d.title) || /strides/i.test(det)) {
-    return `- ${km(Math.max(1, d.km - 0.6))} ${pr(p.easy)}\n\nStrides 6x\n- Stride 20s ${pr(p.interval)}\n- Walk/jog 40s ${pr(p.recovery)}`;
+    // Easy running, then the strides at the very end (short and quick: no target)
+    const n = +((det.match(/(\d+)\s*×\s*20 s strides/) || det.match(/\+\s*(\d+)\s*strides/) || [])[1]) || 6;
+    const main = Math.max(1, Math.round((d.km - n * 0.12) * 10) / 10);
+    return `${capped(main, easyT(/shake/i.test(d.title)))}\n\nStrides ${n}x\n- Stride, quick and relaxed 20s\n- Walk or jog back 40s`;
   }
   if (/hill repeats/i.test(d.title)) {
-    // Match the plan exactly: the watch total is the planned session length, not the club's full hour
-    const total = d.min || Math.round(d.km * ((p.easy[0] + p.easy[1]) / 2) / 60);
-    // No heart-rate target on the climbs: heart rate lags too far behind on short hills to steer by. Effort only.
-    return `${OPEN_WU}- Hill repeats: hard up, walk down ${Math.max(10, total - 15)}m\n\nCooldown\n- Easy, then stop 5m`;
+    // Club hill session: set by time to match the club. No target on the climbs: heart rate lags too far behind.
+    const total = d.min || Math.round(d.km * easyMid(p) / 60);
+    return `Warmup\n- Easy, no target 5m\n\n- Hill repeats: hard up, walk down ${Math.max(10, total - 10)}m\n\nCooldown\n- Easy, then stop 5m`;
   }
   if (/\+ marathon pace/.test(d.title) && (m = det.match(/(\d+) km @ marathon pace/))) {
-    const mp = +m[1]; return `- ${km(2)} ${pr(p.easy)}\n- Marathon pace ${km(mp)} ${p1(p.mp)}\n- ${km(Math.max(0.5, d.km - 2 - mp))} ${pr(p.easy)}`;
+    const mp = +m[1]; return `${hardWu(2)}\n- Marathon pace ${km(mp)} ${p1(p.mp)}\n\nCooldown\n- Easy, no target ${km(Math.max(0.5, d.km - 2 - mp))}`;
   }
   if (d.title === 'Hills') {
     const reps = (det.match(/(\d+)×60 s/) || [])[1] || 6;
-    return `${OPEN_WU}Hills ${reps}x\n- Hard uphill 60s\n- Jog down 90s${OPEN_CD}`;
+    return `${hardWu(2)}\nHills ${reps}x\n- Hard uphill 60s\n- Jog down 90s${hardCd(2)}`;
   }
   if (d.title === 'Race-week tune-up') {
-    return `- ${km(3)} ${pr(p.easy)}\n\n4x\n- Marathon pace 1m ${p1(p.mp)}\n- Easy 1m ${pr(p.easy)}\n\n- ${km(1)} ${pr(p.easy)}`;
+    return `${hardWu(3)}\n4x\n- Marathon pace 1m ${p1(p.mp)}\n- Easy 1m\n\nCooldown\n- Easy, no target ${km(1)}`;
   }
   // Rep sessions: "N×X km @ ...", "N×800 m @ ..."
-  if ((m = det.match(/(\d+)×([\d.]+)\s*(km|m)\s*@\s*(threshold|interval pace|marathon pace)/))) {
+  if ((m = det.match(/(\d+)×([\d.]+)\s*(km|m)\s*@\s*(threshold|interval pace|marathon pace|race pace)/))) {
     const reps = m[1];
     const dist = m[3] === 'm' ? +m[2] / 1000 : +m[2];
     const target = m[4].startsWith('threshold') ? pr(p.tempo) : m[4].startsWith('interval') ? pr(p.interval) : p1(p.mp);
-    return `${wu}\nMain set ${reps}x\n- ${km(dist)} ${target}\n${jogStep(det, p)}\n${cd}`;
+    return `${hardWu()}\nMain set ${reps}x\n- ${km(dist)} ${target}\n${jogStep(det)}${hardCd()}`;
   }
-  if ((m = det.match(/(\d+)\s*min continuous @ threshold/))) return `${wu}\n- ${m[1]}m ${pr(p.tempo)}${cd}`;
-  if ((m = det.match(/([\d.]+)\s*km continuous @ threshold/))) return `${wu}\n- ${km(+m[1])} ${pr(p.tempo)}${cd}`;
-  if ((m = det.match(/([\d.]+)\s*km @ marathon pace/))) return `${wu}\n- Marathon pace ${km(+m[1])} ${p1(p.mp)}${cd}`;
+  if ((m = det.match(/(\d+)\s*min continuous @ threshold/))) return `${hardWu()}\n- ${m[1]}m ${pr(p.tempo)}${hardCd()}`;
+  if ((m = det.match(/([\d.]+)\s*km continuous @ threshold/))) return `${hardWu()}\n- ${km(+m[1])} ${pr(p.tempo)}${hardCd()}`;
+  if ((m = det.match(/([\d.]+)\s*km @ marathon pace/))) return `${hardWu()}\n- Marathon pace ${km(+m[1])} ${p1(p.mp)}${hardCd()}`;
   if (d.hillSprints) {
-    // Same shape as an easy run: open warm-up, capped easy running, then the sprints (no target) and an open cool-down
-    if (!useHr) return `- ${km(Math.max(1, d.km - 0.8))} ${pr(p.easy)}\n\nHill sprints 7x\n- Sprint uphill 10s\n- Walk back down 90s`;
-    const spk = (p.easy[0] + p.easy[1]) / 2; const main = Math.round((d.km - 0.8 - 10 * 60 / spk) * 10) / 10;
-    const body = main >= 2 ? `${OPEN_WU}- ${km(main)} ${hrBand(hr.easy, hr.max)}` : `- ${km(Math.max(1, d.km - 0.8))} ${hrBand(hr.easy, hr.max)}`;
-    return `${body}\n\nHill sprints 7x\n- Sprint uphill 10s\n- Walk back down 90s${OPEN_CD}`;
+    // Easy run under the cap, finishing with the sprints (no target), then the workout ends
+    return `${capped(Math.max(1, Math.round((d.km - 0.8) * 10) / 10), easyT(false))}\n\nHill sprints 7x\n- Sprint uphill 10s\n- Walk back down 90s`;
   }
   // Easy / recovery / shake-out / anything else
-  const rng = /recovery|shake/i.test(d.title) ? p.recovery : p.easy;
-  if (useHr) {
-    const band = hrBand(/recovery|shake/i.test(d.title) ? hr.easy - 5 : hr.easy, hr.max);
-    const spk = (p.easy[0] + p.easy[1]) / 2; const main = Math.round((d.km - 15 * 60 / spk) * 10) / 10;
-    // 10 min warm-up with no target (heart rate takes a while to settle), capped main run, 5 min cool-down
-    return main >= 2 ? `${OPEN_WU}- ${km(main)} ${band}${OPEN_CD}` : `- ${km(d.km)} ${band}`;
-  }
-  return `- ${km(d.km)} ${pr(rng)}`;
+  return capped(d.km, easyT(/recovery|shake/i.test(d.title)));
 }
 
 // Push the next `days` days. Upserts by external_id; deletes events for days that are no longer runs.

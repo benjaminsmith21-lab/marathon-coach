@@ -91,10 +91,10 @@ export function sessionBrief(d, o) {
   const wuText = {
     hillreps: 'Jog easy to the hill. No target, so just settle in.',
     hills: 'Jog easy to the hill. No target, so just settle in.',
-    long: 'Start slower than feels right: the first kilometre should feel almost too easy. There\'s no target, because heart rate takes about 10 minutes to settle and early readings mean little.',
+    long: 'About 5 minutes easy with no target while your heart rate settles. Start slower than feels right: the first kilometre should feel almost too easy.',
     trail: 'Ease in. On a trail, walk the first steep climb if it comes early.',
   }[kind] || (openWu
-    ? (more ? 'Start slower than feels right. There\'s no target, because heart rate takes about 10 minutes to settle and early readings mean little.' : 'Start slow. No target while your heart rate settles.')
+    ? (more ? 'About 5 minutes easy with no target while your heart rate settles. Start slower than feels right: the cap kicks in after this.' : 'Start slow. No target while your heart rate settles.')
     : (more ? 'Easy running to warm up. Over the last couple of minutes, lift the pace slightly so the first hard effort isn\'t a shock.' : 'Easy, lifting slightly at the end.'));
   if (wuSt) part('Warm-up', wuMeta, wuText);
 
@@ -140,9 +140,13 @@ export function sessionBrief(d, o) {
     const fuel = easySt.map((s) => s.label).filter((l) => /gel|drink|sip|water/i.test(l));
     const sub = [];
     if (first && first !== tgt) sub.push(`First half ${first}, then ${tgt}. Finishing with something left is the point.`);
-    if (fuel.length) { let at = 0; easySt.forEach((s) => { if (/gel|drink|sip|water/i.test(s.label)) sub.push(`At ${Math.round(at * 10) / 10} km: ${s.label.replace(/, then finish/i, '').toLowerCase()}.`); at += s.unit === 'km' ? s.v : 0; }); }
+    const F = o.fuel;
+    if (F) {
+      sub.push(`Fuel: ${F.how}`);
+      if (more) sub.push(`Your watch won't prompt you for fuel. For a buzz on schedule, add a recurring Time alert every ${F.diy ? 15 : F.every || 35} min in your watch's Run alert settings.`);
+    }
     part(kind === 'longmp' ? 'Easy part' : 'Main', kmE ? `${Math.round(kmE * 10) / 10} km · ${tgt}` : tgt,
-      kind === 'trail' ? 'Easy effort on the trail. Walk the steep climbs, run the flats and gentle descents. Heart rate is your guide, not pace.' : 'Easy and steady. The watch beeps at each step, so you\'ll know when to fuel.', sub.length ? sub : null);
+      kind === 'trail' ? 'Easy effort on the trail. Walk the steep climbs, run the flats and gentle descents. Heart rate is your guide, not pace.' : 'Easy and steady under the cap for the rest of the distance. The workout ends exactly at the planned km.', sub.length ? sub : null);
     if (mp) part('Race-pace finish', `${durTxt(mp)} · ${targetTxt(mp.target, o)}`, 'Lift straight to goal race pace and hold it. It gets hard near the end: that\'s the race simulation working. Stay tall, quick steps, relaxed shoulders.');
   } else if (kind === 'brace') {
     part('Race', `${d.km} km · ${firstMain ? targetTxt(firstMain.target, o) : 'controlled effort'}`, 'A training race, not your main event. Run it controlled, at about your easy-to-steady effort on the climbs. Finish wanting more.');

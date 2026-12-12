@@ -2,7 +2,9 @@
 // General sports-nutrition guidance, not medical advice.
 
 // Two-bottle DIY setup: one strong drink, one water; alternating sips mixes to roughly 6–8% in the stomach
-export const DIY_DRINK = '450 ml water + 55 g sugar (about 4½ tbsp) + ¼ tsp salt + a squeeze of lemon';
+// The drink recipe follows the sugar per bottle set in Settings (a level tablespoon of sugar is about 12.5 g)
+export const drinkRecipe = (g = DRINK_G) => { const tb = Math.round(g / 12.5 * 2) / 2; return `450 ml water + ${g} g sugar (about ${String(tb).replace('.5', '½')} tbsp) + ¼ tsp salt + a squeeze of lemon`; };
+export const DIY_DRINK = drinkRecipe(55);
 // Caffeine: ~3 mg/kg (ISSN 2021: 3–6 mg/kg works; ~2 mg/kg may too). Owner's usual: 300 ml filter coffee ≈ 120 mg
 // (brewed specialty coffee averages ~40 mg/100 ml but varies a lot). Top-up rounded to 100 mg tablets.
 export const COFFEE_MG = 120;
@@ -23,13 +25,13 @@ export function caffeinePlan(weightKg) {
 
 // How much to carry and when to take it on a long run. setup: { carry: 'vest'|'none', fuel: 'gels'|'diy' }, gelG = carbs per gel
 export const DRINK_G = 55;
-export function longRunFuel(durSec, setup = {}, gelG = 25) {
+export function longRunFuel(durSec, setup = {}, gelG = 25, drinkG = DRINK_G) {
   const T = durSec / 60; if (T < 75) return null;
   const rate = T > 150 ? 60 : 50; // g/h: inside the 30–60 g/h guideline; 60 for runs over 2.5 h
   const carbs = Math.round(rate * Math.max(0, T - 45) / 60 / 5) * 5; // from ~30 min to ~15 min before the end
   if (setup.fuel === 'diy' && setup.carry !== 'none') {
-    const drinkMin = Math.round(DRINK_G / rate * 60);
-    const gels = Math.max(0, Math.ceil((carbs - DRINK_G) / gelG));
+    const drinkMin = Math.round(drinkG / rate * 60);
+    const gels = Math.max(0, Math.ceil((carbs - drinkG) / gelG));
     const every = Math.round(gelG / rate * 60 / 5) * 5;
     return { diy: true, carbs, rate, gels, drinkMin, every, first: 20,
       what: `1 drink bottle + 1 bottle of water${gels ? ` + ${gels} gel${gels > 1 ? 's' : ''} (+1 spare)` : ''}`,
@@ -82,12 +84,12 @@ export function fuelPlan(d, weightKg = 100, opts = {}) {
     const setup = opts.setup || { carry: 'vest', fuel: opts.fuelStyle };
     const gelG = +opts.gelG || 25;
     const dur = km * (opts.longPace || 420);
-    const f = longRunFuel(dur, setup, gelG);
+    const f = longRunFuel(dur, setup, gelG, opts.drinkG || DRINK_G);
     const caf = caffeinePlan(weightKg);
     const rows = [
       ['Before', '1.5–2 h before', `Toast with honey and a banana (60–80 g of carbs)${coffee}.`, 'Race morning needs breakfast, so long runs are where you train your stomach for it.'],
       ...(f ? [
-        ['Pack', f.what, f.diy ? `Drink bottle: ${DIY_DRINK}. Second bottle: plain water.${f.gels ? ` Gels: ${gelG} g of carbs each.` : ''}` : `${gelG} g of carbs each, about ${f.carbs} g in total.`, `About ${f.rate} g of carbs an hour, the range that keeps the late-run fade away.${setup.race ? ` Set up like ${setup.race}${setup.carry === 'none' ? ' (no vest)' : ' (vest)'}.` : ''}`],
+        ['Pack', f.what, f.diy ? `Drink bottle: ${drinkRecipe(opts.drinkG || DRINK_G)}. Second bottle: plain water.${f.gels ? ` Gels: ${gelG} g of carbs each.` : ''}` : `${gelG} g of carbs each, about ${f.carbs} g in total.`, `About ${f.rate} g of carbs an hour, the range that keeps the late-run fade away.${setup.race ? ` Set up like ${setup.race}${setup.carry === 'none' ? ' (no vest)' : ' (vest)'}.` : ''}`],
         ['During', f.diy ? 'From 20 min' : `From ${f.first} min`, `${f.how} ${f.water}`, f.diy ? 'Chased with water, the strong drink mixes to about 6–8% in your stomach: the range that empties fast without sloshing.' : 'Fuelling early stops the late-run fade. Use the gels you\'ll race with.'],
       ] : [['During', 'Water only', 'Under about 75 minutes your stored fuel covers it. Carry water if it\'s warm.', 'Save the gels for the long ones.']]),
       ...(opts.rehearsal ? [['Rehearse', 'Race rehearsal: this run', `Run it exactly like race day, including caffeine: ${caf.text}`, 'Nothing new on race day. Your gut and your heart rate both need a trial run.']] : []),
