@@ -1,3 +1,4 @@
+import { overPlan, underPlan } from './session.js';
 // Run debrief: turns a run (+ optional per-km splits) into a blunt verdict, a few ranked insights and one fix.
 // Insights are scored for relevance, then penalised if the same angle was used in recent debriefs, so it doesn't repeat itself.
 
@@ -190,9 +191,10 @@ export function buildDebrief(ctx) {
       short: share != null ? `${Math.round(share * 100)}% of the run was over your ${cap} cap.` : `Averaged ${hrC} against a ${cap} cap. Too hard for an easy day.`,
       long: `The cap was ${cap} bpm; you averaged ${hrC}${share != null ? ` and spent ${Math.round(share * 100)}% of the distance above it` : ''}. Easy days run too hard leave you tired for the sessions that matter and don't build much extra fitness.`, fix: `Keep it under ${cap}: walk the hills if you have to.` });
   }
-  if (p.km && r.km < p.km * 0.85 && kind !== 'race') add({ k: 'short', h: 'Cut short', sec: 'Vs the plan', tag: 'info', score: 35, short: `${r.km} of ${p.km} km planned. Don't tack the rest onto the next run.`, long: `You ran ${r.km} km of the ${p.km} planned. That's fine when life intervenes. Don't add it onto the next run: missing a bit is far better than doubling up.` });
-  const overTime = p.min ? moving / 60 > p.min * 1.15 : null;
-  if (p.km && (overTime ?? r.km > p.km * 1.15) && kind !== 'race') add({ k: 'long', h: 'Longer than planned', sec: 'Vs the plan', tag: 'warn', score: 45, short: p.min ? `${Math.round(moving / 60)} min vs ${p.min} planned. Extra time isn't free.` : `${r.km} km vs ${p.km} planned. Extra km aren't free.`, long: `You ran ${round1(r.km - p.km)} km more than planned. The plan ramps volume carefully; extras add up and that's where niggles come from.`, fix: 'Stick to the planned distance, even if you feel great.' });
+  // Over or under the plan, judged in the unit the session was set in (session.js), never a mix
+  const under = kind !== 'race' ? underPlan(p, r) : null, over = kind !== 'race' ? overPlan(p, r) : null;
+  if (under) add({ k: 'short', h: 'Cut short', sec: 'Vs the plan', tag: 'info', score: 35, short: `${under.did} of ${under.plan} ${under.by} planned. Don't tack the rest onto the next run.`, long: `You ran ${under.did} ${under.by} of the ${under.plan} planned. That's fine when life intervenes. Don't add it onto the next run: missing a bit is far better than doubling up.` });
+  if (over) add({ k: 'long', h: 'Longer than planned', sec: 'Vs the plan', tag: 'warn', score: 45, short: `${over.did} ${over.by} vs ${over.plan} planned. Extra ${over.by === 'min' ? 'time' : 'km'} isn't free.`, long: `You ran ${over.extra} ${over.by} more than planned. The plan ramps volume carefully; extras add up and that's where niggles come from.`, fix: `Stick to the planned ${over.by === 'min' ? 'time' : 'distance'}, even if you feel great.` });
 
   // ---------- Hills & effort ----------
   if (hilly) {

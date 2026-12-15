@@ -92,7 +92,7 @@ export function buildFocus(ctx) {
       title: late ? 'Long hill or short? The long one.' : 'Long hill or short? The short one.',
       line: late
         ? 'Run the full climb at a strong, steady effort you could hold for the whole hill, about 7/10, not a sprint. Walk or jog all the way down. Two or three good climbs beat four ragged ones.'
-        : `Use the short top section, about 30 seconds of running. Go hard, about 8/10, then walk all the way back down before the next one. Expect about ${Math.round(Math.max(10, (d.min || 35) - 15) / 2)} reps in the ${Math.max(10, (d.min || 35) - 15)} minutes. The full climb can wait for the Build phase.`,
+        : `Use the short top section, about 30 seconds of running. Go hard, about 8/10, then walk all the way back down before the next one. Expect about ${Math.round(Math.max(10, (d.min || 35) - 10) / 2)} reps in the ${Math.max(10, (d.min || 35) - 10)} minutes. The full climb can wait for the Build phase.`,
       why: late
         ? 'Longer climbs keep you working hard for minutes at a time, which builds the strength and stamina you need late in a marathon. Your legs and tendons have had the base phase to get ready for it.'
         : 'Short, hard hill reps build leg power and running economy, and the full walk-down means every rep is good quality. Longer, harder climbs put more strain on calves and Achilles, so they come later, once the base phase has toughened them up.',

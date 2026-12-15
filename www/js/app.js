@@ -17,6 +17,9 @@ import { PREHAB, mobilityFocus, isLegFree, strengthSession, expressSession, runW
 import { appReady, checkForUpdate, nativeVersion } from './updater.js';
 import { pushToIntervals, thresholdPaceLabel, workoutText } from './intervals.js';
 import { sessionBrief } from './brief.js';
+import { normalizeSession, prescription, overPlan, underPlan } from './session.js';
+// The session amount as it's prescribed: '35 min' for timed sessions, '6 km' otherwise
+const amt = (d) => prescription(d)?.label || '';
 import { store, today, addDays, mondayOf, fmtDate, daysBetween, fmtDuration, parseHms, round1, esc, DAY_NAMES, dayIndex, tap, buzz } from './util.js';
 import { generatePlan, marathonFromVo2, paces, paceLabel, raceProfile, marathonEquivalent } from './plan.js';
 import { buildDebrief, parseWork } from './debrief.js';
@@ -364,7 +367,8 @@ function targetText(d) {
 function dayFor(date) {
   const d0 = flattenIfSore(dayForInner(date), date);
   const d1 = S.plan ? pauseAdjust(d0, date, S.pauses, paceLabel(planPaces(), 'easy')) : d0;
-  const d2 = expressAdjust(d1, date);
+  // Every day passes through normalizeSession: one prescription (distance or time), no leftovers from a changed day
+  const d2 = normalizeSession(expressAdjust(d1, date));
   // Hill sprints always show up in the title, so they're never a surprise on the watch
   if (d2?.hillSprints && !/hill sprints/i.test(d2.title || '')) return { ...d2, title: `${d2.title} + hill sprints`, detail: /sprint/i.test(d2.detail || '') ? d2.detail : `${d2.detail || ''} Near the end: 6–8 × 10-second hill sprints, fast but relaxed, walking all the way back down.`.trim() };
   return d2;
@@ -546,8 +550,8 @@ function runReview(a) {
     else if (a.cad >= tgt - 3) out.push(`🟡 Cadence ${a.cad} (target ${tgt}). Close: think "quick, quiet feet".`);
     else out.push(`🔴 Cadence ${a.cad} (target ${tgt}). On your next easy run, use your watch's metronome set to ${tgt} for 3×2 min and match it. Shorter steps, same effort; don't force it.`);
   } else out.push('No cadence data on this run yet (sync again after the next run).');
-  if (d?.km && a.km < d.km * 0.8 && kind !== 'race') out.push(`Ran ${a.km} of ${d.km} km planned. Fine if life got in the way; just don't add it to the next run.`);
-  if (d?.km && a.km > d.km * 1.2) out.push(`Ran ${a.km} vs ${d.km} km planned. Extra kilometres add up; stick to the plan, it's built to keep you healthy.`);
+  { const u = kind !== 'race' && underPlan(d, a); if (u) out.push(`Ran ${u.did} of ${u.plan} ${u.by} planned. Fine if life got in the way; just don't add it to the next run.`); }
+  { const o = kind !== 'race' && overPlan(d, a); if (o) out.push(`Ran ${o.did} vs ${o.plan} ${o.by} planned. Extra ${o.by === 'min' ? 'time adds' : 'kilometres add'} up; stick to the plan, it's built to keep you healthy.`); }
   return { d, out, score: total ? good / total : null };
 }
 function reviewHtml() {
@@ -911,7 +915,7 @@ function checkinText(mon) {
   L.push('');
   weekDays(w).forEach((d, i) => {
     const runs = S.activities.filter((a) => a.date === d.date && a.type === 'run');
-    const plan = d.km ? (/\d\s*km/i.test(d.title) ? d.title : `${d.title} ${d.km} km`) : d.strength && !d.km ? 'Strength day' : d.title;
+    const plan = d.km ? (/\d\s*km/i.test(d.title) ? d.title : `${d.title} ${amt(d)}`) : d.strength && !d.km ? 'Strength day' : d.title;
     const did = runs.length ? runs.map(fmtRun).join(' + ') : (d.km && d.date <= today() ? 'MISSED' : '');
     const st = d.strength ? ` | Strength: ${fmtStrength(d)}` : '';
     const nb = S.niggles[d.date]; const dr = S.drinks[addDays(d.date, 1)]; // logged the next morning
@@ -1261,7 +1265,7 @@ function morningLogSheet(t) {
 function ringSheet(t, d) {
   const parts = ringParts(t); const n = parts.filter((x) => x.ok).length;
   const miss = [S.weights[t] == null && 'weight', S.niggles[t] == null && 'body check', S.drinks[t] == null && 'drinks'].filter(Boolean);
-  const sess = d ? (d.kind === 'rest' && !d.strength ? 'Counts as done' : d.km ? `${d.km} km${targetText(d) ? ' · ' + targetText(d) : ''}` : `~${d.strength?.mins || 45} min`) : '';
+  const sess = d ? (d.kind === 'rest' && !d.strength ? 'Counts as done' : d.km ? `${amt(d)}${targetText(d) ? ' · ' + targetText(d) : ''}` : `~${d.strength?.mins || 45} min`) : '';
   const st = streak((x) => S.mobility[x]);
   const rows = [
     { k: sessionLabel(d), sub: sess, ic: d?.km ? 'footprints' : 'dumbbell', act: 'session' },
@@ -1530,7 +1534,7 @@ function renderToday() {
       ${r && r.level !== 'green' && !(dayFor(today())?.kind === 'rest' && !dayFor(today())?.strength) ? `<button class="p-ready ${r.level}" id="readyBtn">${icon('heart-pulse', 14)} ${r.level === 'red' ? 'Recovery day' : 'Go easier today'} ${icon('chevron-right', 13)}</button>` : ''}
       ${allDone ? `<h1>${esc(doneHead)}</h1>` : (() => { const h = headline(d); return `<h1${h.callout ? ' class="callout"' : ''}>${esc(h.text)}</h1>${h.sub ? `<p class="p-hsub">${esc(h.sub)}</p>` : ''}`; })()}
       ${allDone ? `<div class="p-meta done">${icon('check', 16)}<span>${esc(sessionLabel(d))}</span>${d.km ? `<b>${done} km</b>${main?.sec && main?.km ? `<span class="muted">${fmtPaceStr(main.sec / main.km)}/km</span>` : ''}${main?.hr ? `<span class="muted">HR ${main.hr}</span>` : ''}` : ''}${d.km && d.strength ? `<span class="muted">+ strength</span>` : ''}</div>`
-      : `<div class="p-meta"><span class="dot k-${d.kind}"></span><span>${esc(d.title)}</span>${d.km ? `<b>${d.km} km</b>` : ''}${targetText(d) ? `<span class="muted">${esc(targetText(d))}</span>` : ''}</div>`}
+      : `<div class="p-meta"><span class="dot k-${d.kind}"></span><span>${esc(d.title)}</span>${d.km ? `<b>${amt(d)}</b>` : ''}${targetText(d) ? `<span class="muted">${esc(targetText(d))}</span>` : ''}</div>`}
       ${d.detail && !allDone && !['strength', 'rest'].includes(d.kind) ? `<details class="p-more"><summary>${icon('info', 15)} Details</summary><p>${esc(d.detail)}</p></details>` : ''}
       ${d.niggleNote ? `<p class="p-warn">${icon('triangle-alert', 15)} ${esc(d.niggleNote)}</p>` : ''}
       ${d.returning ? `<p class="p-sub2">${icon('play', 14)} Easing back in after ${d.returning.off} days off · until ${fmtDate(d.returning.endsOn, { day: 'numeric', month: 'short' })}</p>` : ''}
@@ -1819,7 +1823,7 @@ function openDay(date) {
   sheet(`
     <div class="small muted">${fmtDate(date, { weekday: 'long', day: 'numeric', month: 'long' })} · Week ${w.week} · ${w.phase}</div>
     <div class="sh-h">${esc(d.title)}</div>
-    ${d.km ? `<div class="m small-m">${d.km}<small>km</small>${targetText(d) ? `<span class="pace">${esc(targetText(d))}</span>` : ''}${targetText(d) !== d.paceText && d.paceText ? `<span class="pace soft">≈ ${esc(d.paceText)}</span>` : ''}</div>` : ''}
+    ${d.km ? `<div class="m small-m">${prescription(d).by === 'min' ? `${d.min}<small>min</small>` : `${d.km}<small>km</small>`}${targetText(d) ? `<span class="pace">${esc(targetText(d))}</span>` : ''}${targetText(d) !== d.paceText && d.paceText ? `<span class="pace soft">≈ ${esc(d.paceText)}</span>` : ''}</div>` : ''}
     ${d.kind === 'strength' ? whyHtml(d.strength?.type) : (() => { const rc = runCoach(d, date); return rc ? `<section class="coach sheet-coach"><div class="coach-k">${icon('sparkles', 14)} Coach</div><div class="coach-h">${esc(rc.head)}</div>${d.detail && !rc.hasHistory && !briefFor(d, date) ? `<p>${esc(d.detail.replace(/ Take a gel every[^.]*\./, ''))}</p>` : ''}${rc.lines.map((l) => `<p>${l}</p>`).join('')}</section>${(() => { const b = briefFor(d, date); return b ? `<section class="sheet-brief"><div class="coach-k">${icon('list', 14)} The session</div>${briefHtml(b)}</section>` : ''; })()}` : `<div class="detail">${esc(d.detail || '')}</div>`; })()}
     ${d.km ? `<div class="strength">${warmupHtml(runWarmup(d))}</div>` : ''}
     ${d.km ? watchTipsHtml(d) : ''}
@@ -1853,7 +1857,7 @@ function openDay(date) {
   $('#scrDone')?.addEventListener('click', () => { S.settings.screensSet = true; save(); toast('Got it. No more screen tips.'); openDay(date); });
   $('#mvLong')?.addEventListener('click', () => pickDaySheet(date, 'Move the long run to…', true, (to, block) => moveLongRun(date, to, block)));
   // Rest and easy replace the whole day, strength included: one session a day, and a rest day means rest
-  $('#mkEasy')?.addEventListener('click', () => { const { strength: _s, prehab: _p, ...base } = strip(d); S.overrides[date] = { ...base, kind: 'easy', title: 'Easy run', km: d.km || 6, pace: 'easy', paceText: paceLabel(p, 'easy'), detail: 'Relaxed, conversational.' }; save(); close(); toast('Switched to an easy run'); });
+  $('#mkEasy')?.addEventListener('click', () => { const { strength: _s, prehab: _p, min: _m, hillSprints: _h, ...base } = strip(d); S.overrides[date] = { ...base, kind: 'easy', title: 'Easy run', km: d.km || 6, pace: 'easy', paceText: paceLabel(p, 'easy'), detail: 'Relaxed, conversational.' }; save(); close(); toast('Switched to an easy run'); });
   $('#mkRest')?.addEventListener('click', () => { const { strength: _s, prehab: _p, ...base } = strip(d); S.overrides[date] = { ...base, kind: 'rest', title: 'Rest', km: 0, pace: null, paceText: '', detail: 'Rest day. Recovery is training too.' }; save(); close(); toast({ t: 'Rest day', s: 'Nothing else in the plan moves' }); });
   $('#rpOpen')?.addEventListener('click', () => racePlanSheet(allRaces().find((r) => r.date === date)));
   $('#pauseBtn')?.addEventListener('click', () => pauseSheet(date >= today() ? today() : date));

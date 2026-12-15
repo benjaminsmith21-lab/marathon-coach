@@ -31,6 +31,10 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Every session must tell the same story on every surface (plan, watch, brief, debrief). A failure stops the build.
+      - name: Consistency checks
+        run: node --experimental-default-type=module tests/consistency.mjs
+
       - name: Stamp build number
         run: |
           echo "export const BUILD = ${{ github.run_number }};" > www/js/version.js
