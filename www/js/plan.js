@@ -394,7 +394,7 @@ function hillyEasyBefore(weeks, races, clubHills) {
       const back = daysBetween(d.date, r.date);
       if (back > 7 && back <= 28 && d.kind === 'easy' && dayIdx(d.date) === 0 && !d.hillSprints) {
         d.title = d.title.replace(/: (\d+(\.\d)?) km$/, ': $1 km, over the hill'); d.hillyEasy = true;
-        d.detail = `Take the easy route over the hill: climbing practice for ${r.name || 'the trail race'} without a hard session. Easy heart rate the whole way; walk the steep bits if it climbs.`;
+        d.detail = `Route this easy run over the hill on purpose: one full climb at easy effort. Climbing practice for ${r.name || 'the trail race'} without a hard session. Easy heart rate the whole way; walk the steep bits if it climbs.`;
       }
     });
   });

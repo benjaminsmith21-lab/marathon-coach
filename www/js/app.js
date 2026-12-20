@@ -79,6 +79,7 @@ const S = {
   leakLog: store.get('leakLog', {}),
   hrvHist: store.get('hrvHist', {}),
   vo2Hist: store.get('vo2Hist', {}),
+  rhrHist: store.get('rhrHist', {}), rpe: store.get('rpe', {}), missWhy: store.get('missWhy', {}),
   pauses: store.get('pauses', []),
   predHist: store.get('predHist', {}),
   weekFeel: store.get('weekFeel', {}),
@@ -105,6 +106,7 @@ async function doPush(manual) {
 const save = () => {
   schedulePush();
   store.set('settings', S.settings); store.set('activities', S.activities); store.set('recovery', S.recovery);
+  store.set('rhrHist', S.rhrHist); store.set('rpe', S.rpe); store.set('missWhy', S.missWhy);
   store.set('plan', S.plan); store.set('overrides', S.overrides); store.set('feel', S.feel); store.set('symptoms', S.symptoms); store.set('runWx', S.runWx); store.set('fuelLog', S.fuelLog); store.set('pfDone', S.pfDone); store.set('leakLog', S.leakLog); store.set('repAdj', S.repAdj); store.set('lastSync', S.lastSync); store.set('niggles', S.niggles); store.set('weights', S.weights); store.set('loads', S.loads); store.set('loadLog', S.loadLog); store.set('exNotes', S.exNotes); store.set('exTimes', S.times); store.set('fueled', S.fueled); store.set('prehabDone', S.prehabDone); store.set('runDetail', S.runDetail); store.set('runFuel', S.runFuel); store.set('dbHist', S.dbHist); store.set('sleepHist', S.sleepHist); store.set('alertsSeen', S.alertsSeen); store.set('sleepNights', S.sleepNights); store.set('express', S.express); store.set('sDone', S.sDone); store.set('busy', S.busy); store.set('drinks', S.drinks); store.set('hrvHist', S.hrvHist); store.set('vo2Hist', S.vo2Hist); store.set('pauses', S.pauses); store.set('predHist', S.predHist); store.set('weekFeel', S.weekFeel); store.set('exHist', S.exHist); store.set('raceKit', S.raceKit); store.set('pbs', S.pbs); store.set('sleepHist', S.sleepHist); store.set('mobility', S.mobility);
 };
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -586,7 +588,7 @@ function debriefFor(run, record = false) {
   const w = weekFor(run.date);
   const lastRun = w && !weekDays(w).some((x) => x.date > run.date && x.km > 0);
   const db = buildDebrief({
-    run, plan: dayFor(run.date), splits: S.runDetail[run.id]?.splits || null, reps: S.runDetail[run.id]?.reps || null, detail: S.runDetail[run.id] || null, paces: S.plan ? planPaces() : null, maxHr: maxHrEst(), acts: S.activities, caps: hrCaps(), cadTarget: cadenceTarget(run.date),
+    run: { ...run, cad: runCad(run) }, plan: dayFor(run.date), splits: S.runDetail[run.id]?.splits || null, reps: S.runDetail[run.id]?.reps || null, detail: S.runDetail[run.id] || null, paces: S.plan ? planPaces() : null, maxHr: maxHrEst(), acts: S.activities, caps: hrCaps(), cadTarget: cadenceTarget(run.date),
     raceDate: S.settings.raceDate, raceName: raceName(), raceKm: raceKm(), birthday: S.settings.birthday || '', bRaces: (S.settings.bRaces || []).filter((b) => b.date),
     fuel: S.runFuel[run.date], wx: wxOf(run), hist: { runs: prior, v }, daysBetween, fmtDate, readiness: run.date === today() ? readiness(S.recovery)?.level : null,
     week: w && lastRun ? { phase: w.phase, n: w.week, actual: actualKm(w), planned: plannedKm(w), lastRun } : null,
@@ -597,6 +599,33 @@ function debriefFor(run, record = false) {
   }
   return db;
 }
+// One tap after a run: how hard did it feel (RPE 1–10)? Goes into the check-in next to the numbers.
+const RPE_WORD = ['', 'very easy', 'easy', 'easy', 'comfortable', 'steady', 'somewhat hard', 'hard', 'very hard', 'near max', 'max'];
+function rpeRow(runId) {
+  const v = S.rpe[runId];
+  return `<div class="rpe" data-rpebox="${runId}"><div class="rpe-h"><b>How hard did it feel?</b><span>${v ? `${v}/10 · ${RPE_WORD[v]}` : 'tap 1–10'}</span></div>
+    <div class="rpe-row">${Array.from({ length: 10 }, (_, i) => `<button class="${v === i + 1 ? 'on' : ''}" data-rpe="${runId}" data-v="${i + 1}">${i + 1}</button>`).join('')}</div></div>`;
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-rpe]'); if (!b) return;
+  S.rpe[b.dataset.rpe] = +b.dataset.v; save(); tap();
+  document.querySelectorAll(`[data-rpebox="${b.dataset.rpe}"]`).forEach((box) => { box.outerHTML = rpeRow(b.dataset.rpe); });
+});
+// A planned strength day from the last 3 days that wasn't done and has no reason yet: ask once, one tap
+const planDay = (date) => S.plan?.weeks.flatMap((w) => w.days).find((x) => x.date === date);
+function missedStrengthHtml() {
+  const t = today();
+  const date = [1, 2, 3].map((k) => addDays(t, -k)).find((dt) => (planDay(dt)?.strength || dayFor(dt)?.strength) && !S.sDone[dt] && !strengthOnDate(S.activities, dt) && !S.missWhy[dt] && dt >= (S.plan?.weeks[0]?.mon || dt));
+  if (!date) return '';
+  const st = dayFor(date)?.strength || planDay(date)?.strength;
+  return `<section class="card miss-q"><div class="small muted">${fmtDate(date, { weekday: 'long' })}'s strength (${esc(st?.title || 'strength')}) wasn't logged. What happened?</div>
+    <div class="chips" style="margin-top:8px">${['sick', 'time', 'tired', 'skipped'].map((k) => `<button class="chip" data-misswhy="${date}" data-k="${k}">${WHY_MISS[k][0].toUpperCase() + WHY_MISS[k].slice(1)}</button>`).join('')}<button class="chip" data-didit="${date}">I did it</button></div></section>`;
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-misswhy]'); const d = e.target.closest('[data-didit]');
+  if (b) { S.missWhy[b.dataset.misswhy] = b.dataset.k; save(); render(); toast('Noted for your check-in'); }
+  if (d) { S.sDone[d.dataset.didit] = true; save(); render(); toast('Marked done'); }
+});
 function fuelChips(date) {
   // Log exactly what went in, so carbs per hour can be tracked toward 60 g. Starts from the plan's amounts.
   const f = S.fuelLog[date]; const pd = dayFor(date); const plan = runFuel(pd) || {};
@@ -693,6 +722,7 @@ function debriefSheet(runId) {
     ${splitsChart(db)}
     ${db.fix ? `<div class="db-next"><div class="db-next-k">${icon('flag', 14)} ${db.hill || db.work ? 'Next time' : 'Next run'}</div><p>${esc(db.fix)}</p></div>` : ''}
     ${groups.map((g) => `<div class="db-group ${g.tag}"><h4>${g.title}</h4>${g.list.map((x) => `<div class="db-item"><span class="db-ic">${icon(g.ic, 14)}</span><div><b>${esc(x.h || x.sec)}</b><p>${esc(x.long)}</p></div></div>`).join('')}</div>`).join('')}
+    ${rpeRow(run.id)}
     ${showFuel ? fuelChips(run.date) : ''}
     <button class="btn ghost db-share" id="dbShare">${icon('share', 16)} Share this debrief</button>
     ${noSplits ? `<p class="db-foot">${S.runDetail[run.id]?.fail ? 'Garmin didn\'t share per-km detail for this run, so this read uses the summary only.' : 'Per-km splits, pacing and heart-rate drift appear after the next Garmin sync.'}</p>` : ''}`);
@@ -742,8 +772,8 @@ const wxOf = (a) => { const w = S.runWx[a?.id]; return w && !w.fail ? w : null; 
 function halvesOf(a) {
   const sp = (S.runDetail[a?.id]?.splits || []).filter((x) => x.sec > 0 && x.d > 0); if (sp.length < 4) return null;
   const tot = sp.reduce((s2, x) => s2 + x.d, 0); let acc = 0; const H = [{ d: 0, sec: 0, hrs: 0 }, { d: 0, sec: 0, hrs: 0 }];
-  sp.forEach((x) => { const h = acc + x.d / 2 < tot / 2 ? H[0] : H[1]; h.d += x.d; h.sec += x.sec; h.hrs += (x.hr || 0) * x.sec; h.cads = (h.cads || 0) + (x.cad || 0) * x.sec; h.cs = (h.cs || 0) + (x.cad ? x.sec : 0); acc += x.d; });
-  const f = H.map((h) => ({ pace: h.sec / h.d, hr: h.hrs ? h.hrs / h.sec : null, cad: h.cs ? Math.round(h.cads / h.cs) : null }));
+  sp.forEach((x) => { const h = acc + x.d / 2 < tot / 2 ? H[0] : H[1]; h.d += x.d; h.sec += x.sec; h.gain = (h.gain || 0) + (x.gain || 0); h.hrs += (x.hr || 0) * x.sec; h.cads = (h.cads || 0) + (x.cad || 0) * x.sec; h.cs = (h.cs || 0) + (x.cad ? x.sec : 0); acc += x.d; });
+  const f = H.map((h) => ({ pace: h.sec / h.d, hr: h.hrs ? h.hrs / h.sec : null, cad: h.cs ? Math.round(h.cads / h.cs) : null, gain: Math.round(h.gain || 0) }));
   const dec = f[0].hr && f[1].hr ? (((f[1].hr * f[1].pace) / (f[0].hr * f[0].pace)) - 1) * 100 : null;
   return { a: f[0], b: f[1], dec: dec == null ? null : Math.round(dec * 10) / 10 };
 }
@@ -879,20 +909,47 @@ function coachHtml() {
     <div class="coach-h">${esc(db || n.bday ? n.headline : named(n.headline, 'note'))}</div>
     ${n.lines.map((l) => `<p>${l}</p>`).join('')}
     ${n.debrief && db?.askFuel ? fuelChips(n.debrief.date) : ''}
+    ${n.debrief && !S.rpe[n.debrief.id] ? rpeRow(n.debrief.id) : ''}
     ${n.debrief ? `<button class="db-open" data-debrief="${n.debrief.id}">${icon('chart-line', 15)} Full debrief${icon('chevron-right', 15)}</button>` : ''}
     ${n.lesson ? `<details class="lesson"><summary>${icon('info', 15)} ${esc(n.lesson.title)}</summary><p>${esc(n.lesson.text)}</p></details>` : ''}</section>`;
 }
 
 // ---------- Weekly check-in export ----------
+// Running cadence: time-weighted over the km splits, leaving out walking (under 120 steps/min). Garmin's own
+// average counts walk breaks and stops, which is why it can sit below both halves.
+function runCad(a) {
+  const sp = (S.runDetail[a?.id]?.splits || []).filter((x) => x.cad >= 120 && x.sec > 0);
+  if (sp.length < 2) return a?.cad || null;
+  return Math.round(sp.reduce((t, x) => t + x.cad * x.sec, 0) / sp.reduce((t, x) => t + x.sec, 0));
+}
+const isLongRun = (a) => (a.moving || a.sec) >= 3600 || dayFor(a.date)?.kind === 'long';
+function runTag(a) {
+  const d = dayFor(a.date) || {};
+  if (a.trail || /trail/i.test(`${d.title || ''} ${a.name || ''}`)) return 'trail';
+  if (/hill/i.test(d.title || '') || (a.km && (a.gain || 0) / a.km >= 15)) return 'hills';
+  return 'road';
+}
+// Resting HR for a date: nearest earlier reading in the last week
+function rhrOn(date) { for (let k = 0; k < 7; k++) { const v = S.rhrHist[addDays(date, -k)]; if (v) return v; } return null; }
+// Fitness benchmark on flat runs (under 50 m of climbing): pace at the average HR, and an estimate at HR 145
+// using heart-rate reserve (speed scales with HR above resting). Only when the run's HR is within 15 bpm of 145.
+function benchmark(a) {
+  if (!a.km || !a.hr || (a.gain || 0) >= 50 || runTag(a) !== 'road') return null;
+  const pace = (a.moving || a.sec) / a.km; const rhr = rhrOn(a.date);
+  let at = null;
+  if (rhr && Math.abs(a.hr - 145) <= 15 && a.hr > rhr + 20) at = pace * (a.hr - rhr) / (145 - rhr);
+  return { pace, hr: a.hr, at145: at };
+}
 function fmtRun(a) {
   const pace = a.km && a.sec ? fmtPaceStr((a.moving || a.sec) / a.km) : '';
   const dur = a.sec ? (a.sec >= 3600 ? `${Math.floor(a.sec / 3600)}:${String(Math.floor(a.sec % 3600 / 60)).padStart(2, '0')}` : `${Math.round(a.sec / 60)} min`) : '';
-  const w = wxOf(a); const h = halvesOf(a); const c = carbsPerHour(a); const long = (a.moving || a.sec) >= 3600;
-  const bits = [`${a.km} km${dur ? ' in ' + dur : ''}${pace ? ' @ ' + pace + '/km' : ''}`, a.hr ? `HR ${a.hr}${a.maxHr ? ' (max ' + a.maxHr + ')' : ''}` : '', a.gain ? `+${a.gain} m climb` : '', a.cad ? `cadence ${a.cad}` : '', a.start ? `start ${a.start}` : '',
+  const w = wxOf(a); const h = halvesOf(a); const c = carbsPerHour(a); const long = isLongRun(a); const rc = runCad(a);
+  const rpe = S.rpe[a.id];
+  const bits = [`[${runTag(a)}] ${a.km} km${dur ? ' in ' + dur : ''}${pace ? ' @ ' + pace + '/km' : ''}`, a.hr ? `HR ${a.hr}${a.maxHr ? ' (max ' + a.maxHr + ')' : ''}` : '', a.gain ? `+${a.gain} m climb` : '', rc ? `cadence ${rc}${a.cad && Math.abs(a.cad - rc) >= 4 ? ` running (Garmin avg ${a.cad} includes walking/stops)` : ''}` : '', a.start ? `start ${a.start}` : '',
     w ? `${Math.round(w.t)}°C, dew point ${Math.round(w.dp)}, humidity ${w.rh}%${w.wind >= 20 ? `, wind ${w.wind} km/h` : ''}` : '',
-    long && h ? `1st half ${fmtPaceStr(h.a.pace)}/km${h.a.hr ? ' HR ' + Math.round(h.a.hr) : ''}, 2nd half ${fmtPaceStr(h.b.pace)}/km${h.b.hr ? ' HR ' + Math.round(h.b.hr) : ''}${h.dec != null ? `, decoupling ${h.dec}%` : ''}${h.a.cad && h.b.cad ? `, cadence ${h.a.cad} → ${h.b.cad}` : ''}` : '',
+    long ? (h ? `1st half ${fmtPaceStr(h.a.pace)}/km${h.a.hr ? ' HR ' + Math.round(h.a.hr) : ''}${h.a.cad ? ' cad ' + h.a.cad : ''} +${h.a.gain} m, 2nd half ${fmtPaceStr(h.b.pace)}/km${h.b.hr ? ' HR ' + Math.round(h.b.hr) : ''}${h.b.cad ? ' cad ' + h.b.cad : ''} +${h.b.gain} m${h.dec != null ? `, decoupling ${h.dec}%` : ''}` : 'halves: run detail not synced yet') : '',
     long ? (c ? `fuel ${c.g} g carbs = ${c.perH} g/hr` : 'fuel grams not logged') : '',
-    a.te ? `aerobic TE ${a.te}` : ''];
+    a.te ? `aerobic TE ${a.te}` : '', rpe ? `RPE ${rpe}/10` : 'RPE not logged'];
   return bits.filter(Boolean).join(', ');
 }
 // Strength line for the check-in: which session, full or express, sets done, weight changes that day
@@ -900,10 +957,11 @@ function fmtStrength(d) {
   const done = S.sDone[d.date] || strengthOnDate(S.activities, d.date); const ex = S.express?.[d.date];
   const ents = Object.values(S.exHist).flatMap((h) => h.filter((x) => x.date === d.date));
   const sets = ents.length ? `${ents.reduce((s2, x) => s2 + (x.done || 0), 0)}/${ents.reduce((s2, x) => s2 + (x.n || 0), 0)} sets` : '';
-  const ch = S.loadLog.filter((x) => x.date === d.date).map((x) => `${x.id} → ${typeof x.load === 'number' ? x.load + 'kg' : x.load}`);
+  const ch = Object.values(Object.fromEntries(S.loadLog.filter((x) => x.date === d.date).map((x) => [x.id, x]))).map((x) => `${x.id} → ${typeof x.load === 'number' ? x.load + 'kg' : x.load}`); // last change per exercise only
   const base = (typeof dayForBase === 'function' ? dayForBase(d.date)?.strength?.title : null) || d.strength.title;
-  return `${base.replace(/^Express strength.*$/, 'Strength')}${ex ? ` · Express ${ex} min` : ' · Full'}${done ? ` ✓${sets ? ' ' + sets : ''}` : d.date <= today() ? ' ✗ not done' : ''}${ch.length ? ` · ${ch.join(', ')}` : ''}`;
+  return `${base.replace(/^Express strength.*$/, 'Strength')}${ex ? ` · Express ${ex} min` : ' · Full'}${done ? ` ✓ done${sets ? ' ' + sets : ''}` : d.date <= today() ? ` ✗ missed (${S.missWhy[d.date] ? WHY_MISS[S.missWhy[d.date]] : 'no reason logged'})` : ' (planned)'}${ch.length ? ` · ${ch.join(', ')}` : ''}`;
 }
+const WHY_MISS = { sick: 'sick', time: 'no time', tired: 'too tired', skipped: 'skipped', rest: 'swapped for rest' };
 function fmtPaceStr(s) { s = Math.round(s); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
 function checkinText(mon) {
   const w = weekFor(mon); if (!w) return 'No plan week found.';
@@ -917,9 +975,9 @@ function checkinText(mon) {
     const runs = S.activities.filter((a) => a.date === d.date && a.type === 'run');
     const plan = d.km ? (/\d\s*km/i.test(d.title) ? d.title : `${d.title} ${amt(d)}`) : d.strength && !d.km ? 'Strength day' : d.title;
     const did = runs.length ? runs.map(fmtRun).join(' + ') : (d.km && d.date <= today() ? 'MISSED' : '');
-    const st = d.strength ? ` | Strength: ${fmtStrength(d)}` : '';
+    const pd = planDay(d.date); const st = d.strength ? ` | Strength: ${fmtStrength(d)}` : pd?.strength ? ` | Strength: ${pd.strength.title} ✗ missed (${S.missWhy[d.date] ? WHY_MISS[S.missWhy[d.date]] : 'no reason logged'})` : '';
     const nb = S.niggles[d.date]; const dr = S.drinks[addDays(d.date, 1)]; // logged the next morning
-    L.push(`${DAY_NAMES[i]}: ${plan}${did ? ' → ' + did : ''}${st}${nb && nb.pain ? ` | Pain ${nb.pain}/10 ${nb.area}` : ''}${dr != null ? ` | Drinks that night: ${dr === 0 ? 'none' : dr === 1 ? '1–2' : '3+'}` : ''}${S.mobility[d.date] ? ` | ${mobName()} ✓` : ''}`);
+    L.push(`${DAY_NAMES[i]}: ${plan}${did ? ' → ' + did : ''}${st}${nb ? ` | Pain ${nb.pain || 0}/10${nb.pain ? ' ' + nb.area : ''}` : d.date <= today() ? ' | Pain not logged' : ''}${dr != null ? ` | Drinks that night: ${dr === 0 ? 'none' : dr === 1 ? '1–2' : '3+'}` : ''}${S.mobility[d.date] ? ` | ${mobName()} ✓` : ''}`);
   });
   const wkRuns = S.activities.filter((a) => a.type === 'run' && a.date >= mon && a.date <= sun);
   const wxs = wkRuns.map(wxOf).filter(Boolean);
@@ -935,10 +993,39 @@ function checkinText(mon) {
   const st = weightStats();
   if (ws.length) L.push(`Weight: ${ws.length}/7 weigh-ins, week avg ${(ws.reduce((a, b) => a + b, 0) / ws.length).toFixed(1)} kg${st.delta != null ? `, ${st.delta > 0 ? '+' : ''}${st.delta.toFixed(1)} vs previous week` : ''}`);
   if (symOn()) { const sy = Object.entries(S.symptoms).filter(([d, v]) => d >= mon && d <= sun && v.length); if (sy.length) L.push(`Symptoms: ${sy.map(([d, v]) => `${d.slice(5)} ${v.map(symLabel).join('/')}`).join(', ')}`); }
-  const hrv = Object.entries(S.hrvHist).filter(([d]) => d >= mon && d <= sun).map(([, v]) => v);
-  if (hrv.length) L.push(`HRV (last night avg): ${Math.round(hrv.reduce((a, b) => a + b, 0) / hrv.length)} ms over ${hrv.length} nights`);
-  const sl = Object.entries(S.sleepHist).filter(([d]) => d >= mon && d <= sun).map(([, v]) => v);
-  if (sl.length) L.push(`Sleep score avg: ${Math.round(sl.reduce((a, b) => a + b, 0) / sl.length)}`);
+  // ---------- Recovery: numbers with their context ----------
+  const avg = (xs) => (xs.length ? xs.reduce((x, y) => x + y, 0) / xs.length : null);
+  const inWk = (obj) => Object.entries(obj || {}).filter(([d]) => d >= mon && d <= sun);
+  L.push('');
+  L.push('RECOVERY');
+  { const hv = inWk(S.hrvHist).map(([, v]) => v); const rec = (S.recovery?.hrv || []).filter((h) => h.date <= sun).slice(-1)[0];
+    L.push(hv.length ? `HRV: 7-night avg ${Math.round(avg(hv))} ms (${hv.length} nights)${rec?.base ? `, Garmin baseline ${rec.base[0]}–${rec.base[1]} ms` : ''}${rec?.status ? `, status ${String(rec.status).toLowerCase()}` : ''}` : 'HRV: no data this week'); }
+  { const ns = inWk(S.sleepNights).map(([, v]) => v).filter((v) => v && (v.hours || v.score)); const hs = ns.map((v) => v.hours).filter(Boolean); const sc = ns.map((v) => v.score).filter((x) => x != null);
+    L.push(ns.length ? `Sleep: ${hs.length ? `avg ${avg(hs).toFixed(1)} h/night (${hs.filter((h) => h < 6.5).length} of ${hs.length} under 6.5 h, shortest ${Math.min(...hs).toFixed(1)} h)` : 'hours not synced'}${sc.length ? `, score avg ${Math.round(avg(sc))}` : ''}` : 'Sleep: no data this week'); }
+  { const r7 = Array.from({ length: 7 }, (_, k) => S.rhrHist[addDays(sun, -k)]).filter(Boolean); const r30 = Array.from({ length: 30 }, (_, k) => S.rhrHist[addDays(sun, -k)]).filter(Boolean);
+    L.push(r7.length ? `Resting HR: 7-day avg ${Math.round(avg(r7))}${r30.length >= 14 ? ` vs 30-day avg ${Math.round(avg(r30))} (${Math.round(avg(r7) - avg(r30)) >= 0 ? '+' : ''}${Math.round(avg(r7) - avg(r30))})` : ''}` : 'Resting HR: not synced yet'); }
+  L.push('');
+
+  // ---------- Fitness benchmark ----------
+  L.push('FITNESS');
+  const bm = wkRuns.map((a) => [a, benchmark(a)]).filter(([, b]) => b);
+  L.push(bm.length ? `Flat runs (under 50 m climb): ${bm.map(([a, b]) => `${DAY_NAMES[(new Date(a.date + 'T00:00').getDay() + 6) % 7]} ${a.km} km ${fmtPaceStr(b.pace)}/km at HR ${b.hr}${b.at145 ? ` (≈ ${fmtPaceStr(b.at145)}/km at HR 145)` : ''}`).join('; ')}` : 'Flat runs (under 50 m climb): none this week');
+  { const vs = Object.entries(S.vo2Hist).sort((x, y) => x[0].localeCompare(y[0])); const now = vs.filter(([d]) => d <= sun).slice(-1)[0]; const prev = vs.filter(([d]) => d <= addDays(sun, -7)).slice(-1)[0];
+    if (now) L.push(`Garmin VO2 max: ${now[1]}${prev ? ` (${now[1] - prev[1] >= 0 ? '+' : ''}${Math.round((now[1] - prev[1]) * 10) / 10} vs a week earlier)` : ''}`); }
+  L.push('');
+
+  // ---------- 4-week trend ----------
+  L.push('4-WEEK TREND (oldest first)');
+  L.push('Week of | km | vs prev | long run | long % of week | sleep h | HRV | weight');
+  const wk = (m) => { const e = addDays(m, 6); const rs = S.activities.filter((a) => a.type === 'run' && a.date >= m && a.date <= e);
+    const km = Math.round(rs.reduce((t, a) => t + a.km, 0) * 10) / 10; const lr = rs.reduce((x, a) => Math.max(x, a.km), 0);
+    const sl = Object.entries(S.sleepNights).filter(([d]) => d >= m && d <= e).map(([, v]) => v?.hours).filter(Boolean);
+    const hv = Object.entries(S.hrvHist).filter(([d]) => d >= m && d <= e).map(([, v]) => v);
+    const wt = Object.entries(S.weights).filter(([d]) => d >= m && d <= e).map(([, v]) => v);
+    return { m, km, lr, sl: avg(sl), hv: avg(hv), wt: avg(wt) }; };
+  const rows = [4, 3, 2, 1, 0].map((k) => wk(addDays(mon, -7 * k)));
+  rows.slice(1).forEach((r, i) => { const pv = rows[i].km;
+    L.push(`${fmtDate(r.m, { day: 'numeric', month: 'short' })} | ${r.km} | ${pv ? `${r.km >= pv ? '+' : ''}${Math.round((r.km / pv - 1) * 100)}%` : '–'} | ${r.lr ? r.lr + ' km' : '–'} | ${r.km ? Math.round(r.lr / r.km * 100) + '%' : '–'} | ${r.sl ? r.sl.toFixed(1) : '–'} | ${r.hv ? Math.round(r.hv) : '–'} | ${r.wt ? r.wt.toFixed(1) : '–'}`); });
   L.push('');
   const feel = (S.weekFeel || {})[mon]; L.push(`How the week felt: ${feel || '(add a line)'}`);
   return L.join('\n');
@@ -950,6 +1037,9 @@ function copyCheckin(mon) {
     <button class="btn" id="wkCopy">${icon('copy', 16)} Copy check-in</button><button class="wo-link" id="wkSkip">Copy without a note</button>`, () => {
     const go = async (withNote) => {
       if (withNote) { (S.weekFeel ||= {})[mon] = $('#wkFeel').value.trim(); save(); }
+      // Halves and cadence need each run's detail: fetch any this week that hasn't synced yet
+      const sun = addDays(mon, 6); const miss = S.activities.some((a) => a.src === 'garmin' && a.type === 'run' && a.date >= mon && a.date <= sun && !S.runDetail[a.id]);
+      if (miss && store.get('garminKey')) { toast('Fetching run detail…'); try { await Promise.race([syncRunDetails(), new Promise((r) => setTimeout(r, 8000))]); save(); } catch { /* copy what we have */ } }
       const txt = checkinText(mon);
       try { await navigator.clipboard.writeText(txt); closeSheet(); toast('Copied. Paste it into your chat with your coach.', 4000); }
       catch { $('#sheet-card').innerHTML = `<b>Weekly check-in</b><div class="small muted">Copy all of this and share it with your coach.</div><textarea style="min-height:320px;margin-top:8px">${esc(txt)}</textarea><button class="btn" id="close">Done</button>`; $('#close').addEventListener('click', closeSheet); }
@@ -1591,6 +1681,7 @@ function renderToday() {
   if (an && !(tn && tn.pain >= 4)) html += `<p class="inline-warn">${icon('triangle-alert', 15)} ${esc(an.area)} ${an.pain}/10 logged recently. The next few days are adjusted.</p>`;
   html += safeHtml(bodyAlertsHtml, 'alerts');
   html += safeHtml(coachHtml, 'coach');
+  html += safeHtml(missedStrengthHtml, 'missed');
   // This week
   // Mobility
   if (!S.mobility[t]) {
@@ -1858,7 +1949,7 @@ function openDay(date) {
   $('#mvLong')?.addEventListener('click', () => pickDaySheet(date, 'Move the long run to…', true, (to, block) => moveLongRun(date, to, block)));
   // Rest and easy replace the whole day, strength included: one session a day, and a rest day means rest
   $('#mkEasy')?.addEventListener('click', () => { const { strength: _s, prehab: _p, min: _m, hillSprints: _h, ...base } = strip(d); S.overrides[date] = { ...base, kind: 'easy', title: 'Easy run', km: d.km || 6, pace: 'easy', paceText: paceLabel(p, 'easy'), detail: 'Relaxed, conversational.' }; save(); close(); toast('Switched to an easy run'); });
-  $('#mkRest')?.addEventListener('click', () => { const { strength: _s, prehab: _p, ...base } = strip(d); S.overrides[date] = { ...base, kind: 'rest', title: 'Rest', km: 0, pace: null, paceText: '', detail: 'Rest day. Recovery is training too.' }; save(); close(); toast({ t: 'Rest day', s: 'Nothing else in the plan moves' }); });
+  $('#mkRest')?.addEventListener('click', () => { if (d.strength) S.missWhy[date] = 'rest'; const { strength: _s, prehab: _p, ...base } = strip(d); S.overrides[date] = { ...base, kind: 'rest', title: 'Rest', km: 0, pace: null, paceText: '', detail: 'Rest day. Recovery is training too.' }; save(); close(); toast({ t: 'Rest day', s: 'Nothing else in the plan moves' }); });
   $('#rpOpen')?.addEventListener('click', () => racePlanSheet(allRaces().find((r) => r.date === date)));
   $('#pauseBtn')?.addEventListener('click', () => pauseSheet(date >= today() ? today() : date));
   $('#rmStr')?.addEventListener('click', () => {
@@ -2048,6 +2139,8 @@ async function doSync(src, log = () => {}, quiet = false) {
       (res.recovery.vo2hist || []).forEach((x) => { S.vo2Hist[x.date] = x.v; });
       if (res.recovery.vo2max && !(res.recovery.vo2hist || []).length) S.vo2Hist[today()] = res.recovery.vo2max;
       (res.recovery.hrv || []).forEach((h) => { if (h.date && h.lastNight) S.hrvHist[h.date] = h.lastNight; });
+      (res.recovery.sleep || []).forEach((x) => { if (x.date && x.rhr && !S.rhrHist[x.date]) S.rhrHist[x.date] = x.rhr; });
+      (res.recovery.rhr || []).forEach((x) => { S.rhrHist[x.date] = x.v; });
       (res.recovery.sleep || []).forEach((x) => { if (x.date && x.score != null) S.sleepHist[x.date] = x.score; });
     }
     S.lastSync = Date.now(); save();

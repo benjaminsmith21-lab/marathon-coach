@@ -805,3 +805,11 @@ details.adjust.watch { margin-top: 10px; border-top: 0; padding-top: 0; }
 .sb-mind svg { flex: none; margin-top: 2px; color: var(--act); }
 .sb-fk { font-size: 12px; font-weight: 700; color: var(--muted); margin: 12px 0 2px; text-transform: uppercase; letter-spacing: .04em; }
 .sheet-brief { margin: 14px 0 6px; }
+
+/* RPE: one tap after a run */
+.rpe { background: var(--panel2); border-radius: 14px; padding: 12px 14px; margin: 12px 0; }
+.rpe-h { display: flex; justify-content: space-between; align-items: baseline; font-size: 14px; margin-bottom: 8px; }
+.rpe-h span { color: var(--muted); font-size: 13px; }
+.rpe-row { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px; }
+.rpe-row button { padding: 9px 0; border-radius: 8px; border: 0; background: var(--panel); color: var(--text); font-weight: 600; font-size: 14px; font-variant-numeric: tabular-nums; }
+.rpe-row button.on { background: var(--act); color: #111; }

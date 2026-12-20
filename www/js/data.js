@@ -33,7 +33,7 @@ export function normGarminActivity(a) {
   return {
     id: 'g' + (a.activityId ?? a.summaryId ?? `${date}-${meters}`),
     src: 'garmin', date, name: a.activityName ?? typeStr,
-    type: classify(typeStr), km: round1(meters / 1000), sec: Math.round(sec),
+    type: classify(typeStr), km: round1(meters / 1000), sec: Math.round(sec), trail: /trail/i.test(String(typeStr)) || undefined,
     hr: Math.round(a.averageHR ?? a.averageHeartRateInBeatsPerMinute ?? 0) || null,
     cad: Math.round(a.averageRunningCadenceInStepsPerMinute ?? a.averageRunCadenceInStepsPerMinute ?? a.averageRunCadence ?? a.avgRunCadence ?? 0) || null,
     gain: Math.round(a.elevationGain ?? a.totalElevationGainInMeters ?? 0) || null,
@@ -216,7 +216,8 @@ export async function syncGarmin(log = () => {}) {
   try {
     const hrv = await gget(`/hrv-service/hrv/daily/${addDays(end, -13)}/${end}`);
     debug.hrv = hrv;
-    const list = firstArray(hrv).map((h) => ({ date: h.calendarDate, lastNight: h.lastNightAvg ?? h.lastNight ?? null, weekly: h.weeklyAvg ?? null, status: h.status ?? null })).filter((h) => h.date);
+    // baseline: Garmin's personal 'balanced' range for your HRV (from about 3 weeks of nights)
+    const list = firstArray(hrv).map((h) => ({ date: h.calendarDate, lastNight: h.lastNightAvg ?? h.lastNight ?? null, weekly: h.weeklyAvg ?? null, status: h.status ?? null, base: h.baseline?.balancedLow != null ? [h.baseline.balancedLow, h.baseline.balancedUpper] : null })).filter((h) => h.date);
     list.sort((a, b) => a.date.localeCompare(b.date));
     recovery.hrv = list;
   } catch (e) { log('HRV unavailable: ' + e.message); }
@@ -227,9 +228,15 @@ export async function syncGarmin(log = () => {}) {
       const d = s.dailySleepDTO ?? s;
       const score = d.sleepScores?.overall?.value ?? d.overallSleepScore?.value ?? d.sleepScore ?? null;
       const secs = d.sleepTimeSeconds ?? d.durationInSeconds ?? null;
-      return { date: d.calendarDate, score, hours: secs ? round1(secs / 3600) : null };
+      return { date: d.calendarDate, score, hours: secs ? round1(secs / 3600) : null, rhr: s.restingHeartRate ?? d.restingHeartRate ?? null };
     }).filter((s) => s.date);
   } catch (e) { log('Sleep unavailable: ' + e.message); }
+  try {
+    // Resting heart rate, last 35 days (for 7-day vs 30-day)
+    const rh = await gget(`/usersummary-service/stats/heartRate/daily/${addDays(end, -34)}/${end}`);
+    debug.rhr = Array.isArray(rh) ? rh.slice(-1) : rh;
+    recovery.rhr = firstArray(rh).map((x) => ({ date: x.calendarDate, v: x.values?.restingHR ?? x.restingHeartRate ?? null })).filter((x) => x.date && x.v);
+  } catch (e) { log('Resting HR unavailable: ' + e.message); }
   try {
     // Shoes: Garmin gear with distance logged (needs the profile id first)
     const prof = await gget('/userprofile-service/socialProfile');

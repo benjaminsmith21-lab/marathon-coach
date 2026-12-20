@@ -18,7 +18,7 @@ const ok = (cond, msg) => { checks++; if (!cond) fails.push(msg); };
 const base = { raceDate: '2027-03-14', goalSec: 15600, raceKm: 42.195, runDays: 4, strengthDays: 2, longDay: 6, kb: [8, 12, 16, 20, 24] };
 const configs = {
   marathon: base,
-  'marathon + club hills & easy': { ...base, runDays: 5, clubHills: true, club: { name: 'Olivers Hill RC', days: { 2: { type: 'hills' }, 4: { type: 'easy', km: 7 } } } },
+  'marathon + club hills & easy': { ...base, runDays: 5, clubHills: true, bRaces: [{ date: '2027-01-17', name: 'Two Bays', km: 28, gain: 818 }], club: { name: 'Olivers Hill RC', days: { 0: { type: 'easy', km: 7 }, 2: { type: 'hills' }, 4: { type: 'easy', km: 7 } } } },
   'marathon + B race': { ...base, bRaces: [{ date: '2027-01-17', name: 'Two Bays', km: 28, gain: 818 }] },
   half: { ...base, raceDate: '2027-04-18', goalSec: 7200, raceKm: 21.1, runDays: 3 },
   '10k': { ...base, raceDate: '2027-02-20', goalSec: 3300, raceKm: 10, runDays: 3 },
@@ -79,6 +79,7 @@ for (const [name, settings] of Object.entries(configs)) {
       if (b) {
         const metas = b.parts.map((x) => x.meta).join(' | ');
         if (pr.by === 'min') ok(!/\d\s*km/.test(metas), `${where}: brief shows km on a timed session (${metas})`);
+        if (d.hillyEasy) ok(b.parts.some((x) => /go over|full climb/i.test(x.text)), `${where}: 'over the hill' run's brief doesn't say to run the hill`);
         else if (['easy', 'long'].includes(d.kind) && !d.hillSprints && !/strides|shake/i.test(`${d.title} ${d.detail}`)) {
           const bk = [...metas.matchAll(/([\d.]+) km/g)].reduce((a, m) => a + +m[1], 0);
           ok(near(bk, d.km), `${where}: brief adds to ${bk.toFixed(1)} km, plan says ${d.km}`);

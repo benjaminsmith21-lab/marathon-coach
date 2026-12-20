@@ -43,6 +43,7 @@ export function sessionKind(d) {
   if (/hill repeats/i.test(d.title || '')) return 'hillreps';
   if (d.title === 'Hills') return 'hills';
   if (d.hillSprints) return 'sprints';
+  if (d.hillyEasy) return 'hilly';
   const w = parseWork(d);
   if (w?.type === 'pickups') return /tune-up/i.test(d.title) ? 'tuneup' : /shake/i.test(d.title) ? 'shake' : 'strides';
   if (w?.type === 'reps') return w.key === 'tempo' ? 'thrReps' : w.key === 'interval' ? 'intervals' : 'mpReps';
@@ -56,6 +57,7 @@ const KEY = new Set(['hillreps', 'hills', 'thrReps', 'intervals', 'mpReps', 'tem
 const WHY = {
   easy: 'Easy running builds your aerobic engine: more small blood vessels and more energy-making machinery in your muscles, plus tougher tendons, with very little fatigue. It\'s most of the plan for a reason.',
   recovery: 'A recovery run keeps blood moving through tired legs without adding any real training stress. Slower is better today.',
+  hilly: 'An easy run with climbing in it. It builds climbing strength for the trail race without the fatigue of a hard session. The effort stays easy; only the route changes.',
   sprints: 'Easy running for the engine, then a few very short hill sprints for leg power and running economy. They\'re too short to tire you, so you get the benefit almost for free.',
   strides: 'Easy running for the engine, with a few short, quick strides at the end to keep your legs used to moving fast. They\'re too short to add fatigue.',
   hillreps: 'Hill reps are strength training on the move. They build leg power and running economy, and they get your legs ready for climbing.',
@@ -107,6 +109,10 @@ export function sessionBrief(d, o) {
     part('Main', st ? `${durTxt(st)} · ${targetTxt(st.target, o)}` : `${d.km} km`, kind === 'recovery'
       ? 'Very easy. If in doubt, slower. Walking a hill is fine.'
       : `Steady and conversational. ${/HR/.test(st?.target || '') ? 'The cap is a ceiling, not a target: anywhere under it is right.' : 'Pace is a guide; how it feels matters more.'}`);
+  } else if (kind === 'hilly') {
+    const st = flat.find((s) => /HR|Pace/.test(s.target)) || firstMain;
+    const hill = ((d.title || '').match(/^(.*?\bHill)\b/i) || [])[1] || 'the hill';
+    part('Main', st ? `${durTxt(st)} · ${targetTxt(st.target, o)}` : `${d.km} km`, `Plan your route to go over ${hill}: run the full climb once, rather than avoiding it. Keep it easy the whole way. On the climb, shorten your stride and slow right down, and walk the steep part if your heart rate goes over the cap. It's climbing practice, not a hill session, so don't push it. The rest of the run is normal easy running.`);
   } else if (kind === 'sprints') {
     const run = flat.find((s) => /HR|Pace/.test(s.target)); const sp = mains.find((b) => /sprint/i.test(b.head));
     part('Main', run ? `${durTxt(run)} · ${targetTxt(run.target, o)}` : '', 'Easy running under the cap, finishing near a short, steep hill.');
