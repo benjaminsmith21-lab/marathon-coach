@@ -2042,7 +2042,12 @@ function moveLongRun(from, to, block) {
   save(); $('#sheet').classList.add('hidden'); render();
   toast({ t: `Long run moved to ${fmtDate(to, { weekday: 'long' })}`, s: notes.join(' · ') || 'Nothing else needed to change', ic: 'calendar', action: { label: 'Undo', fn: () => { S.overrides = before; save(); render(); } } }, 6000);
 }
+// If building a day's view ever fails, show what broke instead of silently doing nothing
 function openDay(date) {
+  try { openDayInner(date); }
+  catch (e) { console.error(e); sheet(`<div class="sh-h">${fmtDate(date, { weekday: 'long', day: 'numeric', month: 'long' })}</div>${errCard(e, 'day ' + date)}`); }
+}
+function openDayInner(date) {
   S._openDay = date;
   const d = dayFor(date); if (!d) return;
   const w = weekFor(date);
