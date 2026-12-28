@@ -735,9 +735,15 @@ function debriefSheet(runId) {
     ${rpeRow(run.id)}
     ${showFuel ? fuelChips(run.date) : ''}
     <button class="btn ghost db-share" id="dbShare">${icon('share', 16)} Share this debrief</button>
-    ${noSplits ? `<p class="db-foot">${S.runDetail[run.id]?.fail ? 'Garmin didn\'t share per-km detail for this run, so this read uses the summary only.' : 'Per-km splits, pacing and heart-rate drift appear after the next Garmin sync.'}</p>` : ''}`);
+    ${noSplits ? `<div class="db-foot">${S.runDetail[run.id]?.fail ? `Per-km detail hasn't come through from Garmin yet, so this read uses the summary only. It retries by itself; or fetch it now.${S.runDetail[run.id].err ? `<div class="small muted" style="margin-top:4px;user-select:text">Garmin said: ${esc(S.runDetail[run.id].err)}</div>` : ''}` : 'Per-km splits, pacing and heart-rate drift appear after the next Garmin sync.'}
+      ${run.src === 'garmin' && store.get('garminKey') ? `<button class="btn ghost" id="dbRefetch" style="margin-top:10px">${icon('refresh-cw', 16)} Fetch per-km detail now</button>` : ''}</div>` : ''}`);
   bindFuelChips(() => debriefSheet(runId));
-  $('#dbShare')?.addEventListener('click', async () => {
+  $('#dbRefetch')?.addEventListener('click', async (e) => {
+      const b = e.currentTarget; b.disabled = true; b.innerHTML = `${icon('refresh-cw', 16)} Fetching…`;
+      try { const r = await fetchRunDetail(run.id, structured(dayFor(run.date)), capFor(run)); S.runDetail[run.id] = { ...r, at: Date.now() }; save(); debriefSheet(run.id); toast('Per-km detail added'); }
+      catch (err) { S.runDetail[run.id] = { fail: true, tries: (S.runDetail[run.id]?.tries || 0) + 1, at: Date.now(), err: String(err.message).slice(0, 120) }; save(); debriefSheet(run.id); toast('Garmin still isn\'t sharing it. Details below.', 4000); }
+    });
+    $('#dbShare')?.addEventListener('click', async () => {
     const pd = dayFor(run.date); const ttl = /long/i.test(pd?.kind || '') || run.km >= 15 ? 'Long run' : pd?.title && pd.km ? pd.title.replace(/\s*\(.*\)$/, '') : 'Run';
     const data = { verdict: db.verdict, title: ttl, date: fmtDate(run.date, { weekday: 'short', day: 'numeric', month: 'short' }), km: run.km,
       time: Math.floor(moving / 3600) ? `${Math.floor(moving / 3600)}:${String(Math.floor(moving % 3600 / 60)).padStart(2, '0')}` : `${Math.round(moving / 60)} min`, pace: `${fmtPaceStr(db.workPace || moving / run.km)}/km`, paceLabel: db.workPace ? (db.work.type === 'reps' ? 'Rep pace' : 'Block pace') : null, work: !!db.work, hr: run.hr,
@@ -799,9 +805,11 @@ function timeAbove(a) {
   if (tot1 + tot2 < 300) return null;
   return { cap, pct: Math.round((o1 + o2) / (tot1 + tot2) * 100), p1: tot1 ? Math.round(o1 / tot1 * 100) : 0, p2: tot2 ? Math.round(o2 / tot2 * 100) : 0, longest: h.cap === cap ? h.longest : null };
 }
+// Garmin often hasn't finished processing a run right after upload: retry soon (15 min, then 30, 60…), daily after 6 tries
+const retryGap = (r) => ((r.tries || 1) >= 6 ? 864e5 : 15 * 60e3 * 2 ** Math.max(0, (r.tries || 1) - 1));
 async function syncRunDetails(log = () => {}) {
   const want = S.activities.filter((a) => a.src === 'garmin' && a.type === 'run' && a.km >= 2 && daysBetween(a.date, today()) <= 21
-    && (!S.runDetail[a.id] || (S.runDetail[a.id].fail && Date.now() - S.runDetail[a.id].at > 864e5)
+    && (!S.runDetail[a.id] || (S.runDetail[a.id].fail && Date.now() - S.runDetail[a.id].at > retryGap(S.runDetail[a.id]))
       // hill sessions fetched before rep detection existed: fetch once more to find the reps
       || (S.runDetail[a.id].src === 'series' && !('reps' in S.runDetail[a.id]) && /hill repeats/i.test(dayFor(a.date)?.title || ''))
       // structured sessions fetched before effort detection existed: fetch once more for the series and laps
@@ -809,8 +817,9 @@ async function syncRunDetails(log = () => {}) {
       // runs from the last 2 weeks fetched before time-above-cap existed: fetch once more for the heart-rate detail
       || (S.runDetail[a.id].src === 'series' && !('hr' in S.runDetail[a.id]) && daysBetween(a.date, today()) <= 14))).slice(0, 8);
   for (const a of want) {
-    try { const r = await fetchRunDetail(a.id, structured(dayFor(a.date)), capFor(a)); S.runDetail[a.id] = r ? { ...r, at: Date.now() } : { fail: true, at: Date.now() }; }
-    catch (e) { S.runDetail[a.id] = { fail: true, at: Date.now(), err: String(e.message).slice(0, 80) }; log('Splits unavailable: ' + e.message); }
+    const tries = (S.runDetail[a.id]?.tries || 0) + 1;
+    try { const r = await fetchRunDetail(a.id, structured(dayFor(a.date)), capFor(a)); S.runDetail[a.id] = r ? { ...r, at: Date.now() } : { fail: true, tries, at: Date.now() }; }
+    catch (e) { S.runDetail[a.id] = { fail: true, tries, at: Date.now(), err: String(e.message).slice(0, 120) }; log('Splits unavailable: ' + e.message); }
   }
   // keep storage small: drop detail older than 120 days
   const ids = new Set(S.activities.filter((a) => daysBetween(a.date, today()) <= 120).map((a) => a.id));

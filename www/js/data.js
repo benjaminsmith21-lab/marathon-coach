@@ -72,10 +72,13 @@ export async function fetchRunDetail(gid, full = false, cap = null) {
       }
       return out;
     }
-  } catch (e) { /* fall through to laps */ }
+    // Details came back but without usable distance/time samples (often: Garmin still processing the upload)
+    var why = `details had ${j?.activityDetailMetrics?.length ?? 0} samples`;
+  } catch (e) { var why = `details: ${String(e.message).slice(0, 60)}`; /* fall through to laps */ }
   const j = await gget(`/activity-service/activity/${id}/splits`);
   const laps = (j?.lapDTOs || firstArray(j)).filter((l) => l && l.distance > 50);
-  if (!laps.length) return null;
+  // A single lap (auto-lap off) can't give per-km detail either: report why rather than pretend
+  if (laps.length < 2) throw new Error(`${why}; ${laps.length ? 'only one lap' : 'no laps'}`);
   return { src: 'laps', splits: laps.map((l) => ({ d: Math.round(l.distance) / 1000, sec: Math.round(l.movingDuration || l.duration || 0), hr: num(l.averageHR), gain: num(l.elevationGain) || 0, loss: num(l.elevationLoss) || 0, cad: num(l.averageRunCadence), gap: l.avgGradeAdjustedSpeed ? Math.round(1000 / l.avgGradeAdjustedSpeed) : null })).filter((x) => x.sec > 0) };
 }
 // Seconds spent at each heart rate, first and second half of the run separately, plus the longest unbroken
