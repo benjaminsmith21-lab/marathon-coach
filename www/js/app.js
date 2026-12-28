@@ -371,6 +371,8 @@ function dayFor(date) {
   const d1 = S.plan ? pauseAdjust(d0, date, S.pauses, paceLabel(planPaces(), 'easy')) : d0;
   // Every day passes through normalizeSession: one prescription (distance or time), no leftovers from a changed day
   const d2 = normalizeSession(expressAdjust(d1, date));
+  // A timed session's km is only an estimate for weekly totals: base it on your own past sessions of that kind
+  if (d2.min && /hill repeats/i.test(d2.title || '')) d2.km = timedKm(d2.min);
   // Hill sprints always show up in the title, so they're never a surprise on the watch
   if (d2?.hillSprints && !/hill sprints/i.test(d2.title || '')) return { ...d2, title: `${d2.title} + hill sprints`, detail: /sprint/i.test(d2.detail || '') ? d2.detail : `${d2.detail || ''} Near the end: 6–8 × 10-second hill sprints, fast but relaxed, walking all the way back down.`.trim() };
   return d2;
@@ -420,6 +422,18 @@ function dayForInner(date) {
 }
 function weekFor(date) { return S.plan?.weeks.find((w) => date >= w.mon && date <= addDays(w.mon, 6)) || null; }
 function weekDays(w) { return w.days.map((d) => dayFor(d.date)); }
+// km you typically cover per minute on club hill nights (warm-up, reps with walk-downs, cool-down).
+// From your last 6 such runs; until there are 2, about 80% of easy pace (the walk-downs slow it).
+let _tk = null;
+function timedKm(min) {
+  if (!_tk || _tk.n !== S.activities.length) {
+    const hill = (S.plan?.weeks || []).flatMap((w) => w.days).filter((x) => /hill repeats/i.test(x.title || '')).map((x) => x.date);
+    const rates = S.activities.filter((a) => a.type === 'run' && hill.includes(a.date) && a.km > 1 && (a.moving || a.sec) > 900).slice(-6).map((a) => a.km / ((a.moving || a.sec) / 60));
+    const P = S.plan ? planPaces() : null; const easy = P ? (P.easy[0] + P.easy[1]) / 2 : 470;
+    _tk = { n: S.activities.length, r: rates.length >= 2 ? rates.sort((x, y) => x - y)[Math.floor(rates.length / 2)] : (60 / easy) * 0.8 };
+  }
+  return Math.round(min * _tk.r * 10) / 10;
+}
 function plannedKm(w) { return round1(weekDays(w).reduce((s, d) => s + (d.km || 0), 0)); }
 function actualKm(w) { return round1(w.days.reduce((s, d) => s + kmOnDate(S.activities, d.date), 0)); }
 
@@ -1820,7 +1834,7 @@ function renderToday() {
     const stripHtml = (wk) => { let h = `<div class="week7">`; weekDays(wk).forEach((x, i) => {
         const ok = x.date <= t && sessionDone(x, x.date) && x.kind !== 'rest';
         const missed = x.date < t && !ok && x.kind !== 'rest';
-        h += `<button class="d7 ${x.date === t ? 'today' : ''} ${ok ? 'ok' : ''} ${missed ? 'miss' : ''}" data-day="${x.date}"><span class="n">${DAY_NAMES[i][0]}</span><span class="bub k-${x.kind}-soft">${ok ? icon('check', 16) : x.km ? Math.round(x.km) : x.strength ? icon('dumbbell', 15) : ''}</span></button>`; });
+        h += `<button class="d7 ${x.date === t ? 'today' : ''} ${ok ? 'ok' : ''} ${missed ? 'miss' : ''}" data-day="${x.date}"><span class="n">${DAY_NAMES[i][0]}</span><span class="bub k-${x.kind}-soft">${ok ? icon('check', 16) : x.km ? (prescription(x)?.by === 'min' ? `${x.min}′` : Math.round(x.km)) : x.strength ? icon('dumbbell', 15) : ''}</span></button>`; });
       const pk2 = plannedKm(wk), ak2 = actualKm(wk);
       return h + `</div><div class="vol"><div class="prog"><i style="width:${Math.min(100, (ak2 / (pk2 || 1)) * 100)}%"></i></div><span><b>${ak2}</b> / ${pk2} km</span></div>`; };
     const nw = weekFor(addDays(w.mon, 7));
