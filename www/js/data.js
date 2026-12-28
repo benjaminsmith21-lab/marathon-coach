@@ -59,13 +59,13 @@ function pick(o) { return Object.fromEntries(Object.entries(o).filter(([, v]) =>
 // Tries the full time series first (true 1 km splits even when laps follow workout steps), then laps.
 // full: structured sessions (reps, tempo, race-pace blocks) also keep a compact time series and the watch laps,
 // so the debrief can find each effort and judge it against its own target.
-export async function fetchRunDetail(gid, full = false) {
+export async function fetchRunDetail(gid, full = false, cap = null) {
   const id = String(gid).replace(/^g/, '');
   try {
     const j = await gget(`/activity-service/activity/${id}/details`, { maxChartSize: 3000 });
     const sp = splitsFromDetails(j);
     if (sp && sp.length >= 2) {
-      const out = { src: 'series', splits: sp, reps: repsFromDetails(j) };
+      const out = { src: 'series', splits: sp, reps: repsFromDetails(j), hr: hrTimeFrom(j, cap) };
       if (full) {
         out.ser = seriesFromDetails(j);
         try { const lj = await gget(`/activity-service/activity/${id}/splits`); out.laps = lapsFrom(lj); } catch { out.laps = null; }
@@ -77,6 +77,25 @@ export async function fetchRunDetail(gid, full = false) {
   const laps = (j?.lapDTOs || firstArray(j)).filter((l) => l && l.distance > 50);
   if (!laps.length) return null;
   return { src: 'laps', splits: laps.map((l) => ({ d: Math.round(l.distance) / 1000, sec: Math.round(l.movingDuration || l.duration || 0), hr: num(l.averageHR), gain: num(l.elevationGain) || 0, loss: num(l.elevationLoss) || 0, cad: num(l.averageRunCadence), gap: l.avgGradeAdjustedSpeed ? Math.round(1000 / l.avgGradeAdjustedSpeed) : null })).filter((x) => x.sec > 0) };
+}
+// Seconds spent at each heart rate, first and second half of the run separately, plus the longest unbroken
+// stretch above the cap. Lets the check-in say how much of a run was over the cap and whether it was drift
+// (second half) or short spikes (climbs).
+export function hrTimeFrom(j, cap) {
+  const desc = j?.metricDescriptors; const rows = j?.activityDetailMetrics;
+  if (!Array.isArray(desc) || !Array.isArray(rows) || rows.length < 30) return null;
+  const ix = Object.fromEntries(desc.map((m) => [m.key, m.metricsIndex]));
+  const tKey = ix.sumMovingDuration != null ? 'sumMovingDuration' : ix.sumDuration != null ? 'sumDuration' : 'sumElapsedDuration';
+  if (ix.directHeartRate == null || ix[tKey] == null) return null;
+  const pts = rows.map((r) => [r.metrics[ix[tKey]], r.metrics[ix.directHeartRate]]).filter(([t, h]) => t != null && h > 40);
+  if (pts.length < 30) return null;
+  const mid = pts[pts.length - 1][0] / 2; const h1 = {}, h2 = {}; let run = 0, longest = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const dt = pts[i][0] - pts[i - 1][0]; if (dt <= 0 || dt > 30) { run = 0; continue; }
+    const b = Math.round(pts[i][1]); const H = pts[i][0] <= mid ? h1 : h2; H[b] = (H[b] || 0) + dt;
+    if (cap && b > cap) { run += dt; longest = Math.max(longest, run); } else run = 0;
+  }
+  return { h1, h2, cap: cap || null, longest: Math.round(longest) };
 }
 function lapsFrom(j) {
   const laps = (j?.lapDTOs || firstArray(j) || []).filter((l) => l && l.distance > 20);

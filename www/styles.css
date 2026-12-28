@@ -813,3 +813,12 @@ details.adjust.watch { margin-top: 10px; border-top: 0; padding-top: 0; }
 .rpe-row { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px; }
 .rpe-row button { padding: 9px 0; border-radius: 8px; border: 0; background: var(--panel); color: var(--text); font-weight: 600; font-size: 14px; font-variant-numeric: tabular-nums; }
 .rpe-row button.on { background: var(--act); color: #111; }
+
+/* Morning check: one screen */
+.mc-k { font-size: 13px; font-weight: 700; color: var(--muted); margin: 16px 0 8px; text-transform: uppercase; letter-spacing: .04em; }
+.mc-k span { color: var(--text); }
+.mc-pain { grid-template-columns: repeat(11, 1fr); }
+.seg5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.seg5 .pb { padding: 10px 0; font-size: 13px; }
+#mcArea .chips { margin-top: 10px; }
+.mc-sheet button { background: var(--panel2); }
