@@ -372,7 +372,7 @@ function dayFor(date) {
   // Every day passes through normalizeSession: one prescription (distance or time), no leftovers from a changed day
   const d2 = normalizeSession(expressAdjust(d1, date));
   // A timed session's km is only an estimate for weekly totals: base it on your own past sessions of that kind
-  if (d2.min && /hill repeats/i.test(d2.title || '')) d2.km = timedKm(d2.min);
+  if (d2?.min && /hill repeats/i.test(d2.title || '')) d2.km = timedKm(d2.min); // dates outside the plan have no day
   // Hill sprints always show up in the title, so they're never a surprise on the watch
   if (d2?.hillSprints && !/hill sprints/i.test(d2.title || '')) return { ...d2, title: `${d2.title} + hill sprints`, detail: /sprint/i.test(d2.detail || '') ? d2.detail : `${d2.detail || ''} Near the end: 6–8 × 10-second hill sprints, fast but relaxed, walking all the way back down.`.trim() };
   return d2;
