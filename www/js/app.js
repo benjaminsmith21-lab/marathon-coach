@@ -2255,9 +2255,25 @@ function renderData() {
       <div class="small muted">Import a CSV from Garmin Connect (Activities → Export CSV) or Strava's bulk export.</div>
       <input type="file" id="csv" accept=".csv,text/csv" style="margin-top:10px">
       ${hasStrava ? '<button class="btn ghost" id="syncS">Sync Strava</button>' : ''}
+      ${hasGarmin ? `<button class="btn ghost" id="detailTest" style="margin-top:10px">${icon('search', 15)} Test run-detail access</button><div id="detailOut" class="small muted" style="margin-top:8px;user-select:text;white-space:pre-wrap"></div>` : ''}
       <details style="margin-top:10px"><summary class="small muted">Raw Garmin response</summary><pre>${esc(JSON.stringify(store.get('garminDebug'), null, 2) || 'none')}</pre></details>
     </details>`;
   const log = (m) => { const el = $('#syncLog'); if (el) el.textContent = m; };
+  // Diagnostic: ask Garmin for detail on the newest run and on an older run that worked before. If both fail, Garmin has
+  // stopped sharing detail with the app (key or API change); if only the new one fails, it's that run's ID.
+  $('#detailTest')?.addEventListener('click', async () => {
+    const out = $('#detailOut'); out.textContent = 'Asking Garmin…';
+    const runs = S.activities.filter((a) => a.src === 'garmin' && a.type === 'run').sort((a, b) => b.date.localeCompare(a.date));
+    const newest = runs[0]; const older = runs.find((a) => S.runDetail[a.id]?.src === 'series' && a !== newest);
+    const sa = store.get('garminDebug')?.sampleActivity || {};
+    const lines = [`Newest activity in Garmin's list: activityId ${sa.activityId ?? '–'}, summaryId ${sa.summaryId ?? '–'}, ${sa.activityName || ''} ${String(sa.startTimeLocal || '').slice(0, 16)}`];
+    for (const [label, a] of [['Newest run', newest], ['Older run that worked before', older]]) {
+      if (!a) { lines.push(`${label}: none found`); continue; }
+      try { const r = await fetchRunDetail(a.id, false, null, a.gids || []); lines.push(`${label} (${a.date}, ID ${a.id.slice(1)}): OK, ${r.splits?.length || 0} km splits`); }
+      catch (e) { lines.push(`${label} (${a.date}, ID ${a.id.slice(1)}): FAILED, ${e.message}`); }
+    }
+    out.textContent = lines.join('\n') + '\n\nScreenshot this for Claude.';
+  });
   $('#vo2In')?.addEventListener('change', (e) => { const v = parseFloat(e.target.value.replace(',', '.')); if (v > 15 && v < 90) { S.vo2Hist[today()] = Math.round(v * 10) / 10; save(); renderData(); } });
   $('#syncG')?.addEventListener('click', () => doSync('garmin', log));
   view.querySelectorAll('[data-checkin2]').forEach((b) => b.addEventListener('click', () => copyCheckin(b.dataset.checkin2)));
