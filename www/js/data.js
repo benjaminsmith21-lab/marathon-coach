@@ -185,7 +185,9 @@ export function repsFromDetails(j, win = null, all = false) {
   const end = sm[sm.length - 1].t;
   let reps = climbs.map(([a, b]) => {
     const seg = sm.slice(a, b + 1); const hrs = seg.map((x) => x.hr).filter(Boolean);
-    return { t: Math.round(sm[a].t), sec: Math.round(sm[b].t - sm[a].t), gain: Math.round(sm[b].el - sm[a].el), m: sm[b].d != null && sm[a].d != null ? Math.round(sm[b].d - sm[a].d) : null, hrMax: hrs.length ? Math.max(...hrs) : null, hrStart: sm[a].hr || null };
+    // time spent moving: gaps over 15 s between samples are a paused watch, not climbing
+    let mv = 0; for (let k = a + 1; k <= b; k++) { const dt = sm[k].t - sm[k - 1].t; if (dt <= 15) mv += dt; }
+    return { t: Math.round(sm[a].t), sec: Math.round(mv), paused: Math.round(sm[b].t - sm[a].t - mv), gain: Math.round(sm[b].el - sm[a].el), m: sm[b].d != null && sm[a].d != null ? Math.round(sm[b].d - sm[a].d) : null, hrMax: hrs.length ? Math.max(...hrs) : null, hrStart: sm[a].hr || null };
   });
   if (all) return { climbs: reps, win, end: Math.round(end) };
   // A climb belongs to the reps block if its middle is inside it: a first rep started a little before the warm-up
