@@ -822,3 +822,14 @@ details.adjust.watch { margin-top: 10px; border-top: 0; padding-top: 0; }
 .seg5 .pb { padding: 10px 0; font-size: 13px; }
 #mcArea .chips { margin-top: 10px; }
 .mc-sheet button { background: var(--panel2); }
+
+/* Effort rows: rep number, speed bar, value */
+.rb { display: flex; flex-direction: column; gap: 10px; }
+.rb-row { display: grid; grid-template-columns: 22px 1fr auto; align-items: center; gap: 10px; }
+.rb-n { font-weight: 700; color: var(--muted); font-size: 14px; text-align: center; }
+.rb-track { height: 26px; background: var(--line); border-radius: 7px; overflow: hidden; }
+.rb-bar { height: 100%; border-radius: 7px; }
+.rb-v { display: flex; flex-direction: column; align-items: flex-end; min-width: 84px; line-height: 1.2; }
+.rb-v b { font-size: 17px; font-variant-numeric: tabular-nums; }
+.rb-v span { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.rb-hr { color: var(--bad); font-style: normal; }

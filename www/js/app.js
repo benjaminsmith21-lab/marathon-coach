@@ -702,18 +702,16 @@ function fuelChips(date) {
     ${f ? '<div class="small muted">Logged. Adjust any time.</div>' : `<button class="btn ghost sm" data-flsave="${date}" data-g="${gels}" data-dk="${dg}">That's right</button>`}</div>`;
 }
 // The chart changes with the run: easy runs show heart rate against the cap (the brief), paced runs show pace on an honest scale.
-// One bar per effort (hill climbs or session reps): taller is quicker, optional target band, heart-rate line
+// One row per effort (hill climbs or session reps): a horizontal bar for speed, the number that matters written next to it
 function barsChart(db) {
   const B = db.bars; const rp = B?.items || []; if (rp.length < 2) return '';
-  const W = 340, H = 140, top = 14, bot = 22, ih = H - top - bot; const n = rp.length, gap = 4, bw = (W - gap * (n - 1)) / n, cx = (i) => i * (bw + gap) + bw / 2;
-  const vs = rp.map((r) => r.v); let lo = Math.min(...vs), hi = Math.max(...vs); if (B.band) { lo = Math.min(lo, B.band[0]); hi = Math.max(hi, B.band[1]); }
-  const span = Math.max(hi * 0.08, hi - lo); const yOf = (v) => top + ih - ih * (0.3 + 0.7 * ((v - lo) / span));
-  const band = B.band ? `<rect x="0" y="${yOf(B.band[1]).toFixed(1)}" width="${W}" height="${Math.max(2, yOf(B.band[0]) - yOf(B.band[1])).toFixed(1)}" fill="var(--good, #34d399)" opacity=".28"/>` : '';
-  const bars = rp.map((r, i) => `<rect x="${(cx(i) - bw / 2).toFixed(1)}" y="${yOf(r.v).toFixed(1)}" width="${bw.toFixed(1)}" height="${(top + ih - yOf(r.v)).toFixed(1)}" rx="3" fill="var(--line)"/><text x="${cx(i).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="10" fill="var(--muted)">${r.lab}</text>`).join('');
-  const hrs = rp.map((r) => r.hr).filter(Boolean); let line = '';
-  if (hrs.length >= 2) { const a = Math.min(...hrs) - 3, b = Math.max(...hrs) + 3; line = `<polyline fill="none" stroke="var(--hr, #f87171)" stroke-width="2" stroke-linejoin="round" points="${rp.map((r, i) => r.hr ? `${cx(i).toFixed(1)},${(top + ih - ih * (r.hr - a) / (b - a)).toFixed(1)}` : '').filter(Boolean).join(' ')}"/>`; }
-  const cap = `${B.band ? 'Green band is the target pace. ' : ''}${hrs.length >= 2 ? `Red line is ${B.hrLabel.toLowerCase()}.` : ''}`;
-  return `<div class="db-chart"><div class="db-ck"><span>${esc(B.title)}</span></div><svg viewBox="0 0 ${W} ${H}" width="100%" preserveAspectRatio="none">${bars}${band}${line}</svg>${cap ? `<p class="db-cap">${esc(cap)}</p>` : ''}</div>`;
+  const vs = rp.map((r) => r.v); const hi = Math.max(...vs, ...(B.band ? [B.band[1]] : [])), lo = Math.min(...vs) * 0.6;
+  const pct = (v) => Math.max(18, Math.round(100 * (v - lo) / (hi - lo)));
+  const best = vs.indexOf(Math.max(...vs));
+  const col = (r, i) => (B.band ? (r.v >= B.band[0] * 0.99 && r.v <= B.band[1] * 1.01 ? 'var(--done)' : 'var(--warn)') : i === best ? 'var(--act)' : 'color-mix(in srgb, var(--act) 55%, var(--panel2))');
+  const rows = rp.map((r, i) => `<div class="rb-row"><span class="rb-n">${i + 1}</span><div class="rb-track"><div class="rb-bar" style="width:${pct(r.v)}%;background:${col(r, i)}"></div></div>
+    <div class="rb-v"><b>${esc(r.lab)}</b><span>${[r.sub ? esc(r.sub) : '', r.hr ? `<i class="rb-hr">♥</i> ${r.hr}` : ''].filter(Boolean).join(' · ')}</span></div></div>`).join('');
+  return `<div class="db-chart"><div class="db-ck"><span>${esc(B.title)}</span></div><div class="rb">${rows}</div>${B.note ? `<p class="db-cap">${esc(B.note)}${rp.some((r) => r.hr) ? ` <i class="rb-hr">♥</i> ${esc(B.hrLabel.toLowerCase())}.` : ''}</p>` : ''}</div>`;
 }
 function splitsChart(db) {
   if (db.bars) return barsChart(db);
