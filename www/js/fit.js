@@ -68,7 +68,8 @@ export function parseFit(buf) {
       const alt = v[78] != null ? v[78] / 5 - 500 : v[2] != null ? v[2] / 5 - 500 : null;
       records.push({ t: ts + FIT_EPOCH, d: v[5] != null ? v[5] / 100 : null, hr: v[3] ?? null, alt, cad: v[4] != null ? v[4] * 2 + (v[53] != null ? v[53] / 64 : 0) : null });
     } else if (def.gnum === 19) { // lap
-      laps.push({ m: v[9] != null ? Math.round(v[9] / 100) : 0, sec: v[8] != null ? Math.round(v[8] / 1000) : v[7] != null ? Math.round(v[7] / 1000) : 0, hr: v[15] ?? null, hrMax: v[16] ?? null, type: v[23] != null ? INTENSITY[v[23]] || null : null });
+      laps.push({ m: v[9] != null ? Math.round(v[9] / 100) : 0, sec: v[8] != null ? Math.round(v[8] / 1000) : v[7] != null ? Math.round(v[7] / 1000) : 0, hr: v[15] ?? null, hrMax: v[16] ?? null, type: v[23] != null ? INTENSITY[v[23]] || null : null,
+        start: v[2] != null ? v[2] + FIT_EPOCH : null, elapsed: v[7] != null ? Math.round(v[7] / 1000) : v[8] != null ? Math.round(v[8] / 1000) : 0 });
     }
     return q;
   }

@@ -316,10 +316,10 @@ export function buildDebrief(ctx) {
       const slower = Math.round((last / first - 1) * 100);
       const slowSec = Math.round(last - first);
       const planN = +((p.detail || '').match(/(\d+)×\d+\s*s hard uphill/) || [])[1] || null;
-      add({ k: 'h-reps', h: `${reps.length} reps`, sec: 'The reps', tag: 'info', score: 50, short: `${reps.length}${planN ? ` of ${planN}` : ''} reps, about ${secA} s and ${gainA} m of climbing each.`,
-        long: `${reps.length} climbs found in the main block, about ${secA} seconds and ${gainA} m up each. ${reps.map((x) => `${x.sec}s`).join(', ')}. Counted from your watch's elevation, so it can miss or merge the odd rep.` });
-      if (slower <= 8) add({ k: 'h-even', h: 'Held your speed to the end', sec: 'The reps', tag: 'good', score: 60, short: `Your last reps were as quick as your first${slower > 0 ? ` (within ${slower}%)` : ''}.`,
-        long: `Your last ${n3} reps were ${slower <= 0 ? 'as quick as or quicker than' : `within ${slower}% of`} your first ${n3}. That's the point of the session: every rep at the same quality, so your legs learn good form under load.` });
+      add({ k: 'h-reps', h: `${reps.length} reps`, sec: 'The reps', tag: 'info', score: 50, short: `${reps.length}${planN ? ` of ${planN}` : ''} reps, about ${secA >= 90 ? `${Math.round(secA / 6) / 10} min` : `${secA} s`} and ${gainA} m of climbing each.`,
+        long: `${reps.length} climbs found in the main block, about ${secA >= 90 ? `${Math.round(secA / 6) / 10} minutes` : `${secA} seconds`} and ${gainA} m up each: ${reps.map((x) => (x.sec >= 90 ? `${Math.round(x.sec / 6) / 10} min` : `${x.sec}s`)).join(', ')}. Counted from your watch's elevation, so it can miss or merge the odd rep.` });
+      if (slower <= 8) add({ k: 'h-even', h: 'Held your speed to the end', sec: 'The reps', tag: 'good', score: 60, short: `${n3 === 1 ? 'Your last rep was' : 'Your last reps were'} as quick as your first${slower > 0 ? ` (within ${slower}%)` : ''}.`,
+        long: `${n3 === 1 ? 'Your last rep was' : `Your last ${n3} reps were`} ${slower <= 0 ? 'as quick as or quicker than' : `within ${slower}% of`} your first${n3 === 1 ? '' : ` ${n3}`}. That's the point of the session: every rep at the same quality, so your legs learn good form under load.` });
       else if (slower <= 15) add({ k: 'h-mid', h: 'Slowed a little at the end', sec: 'The reps', tag: 'info', score: 45, short: `Your last reps were a few seconds slower than your first.`,
         long: `Your last ${n3} reps took about ${slower}% longer than your first ${n3}. That's normal for the end of a set. If it gets any bigger, stop sooner.` });
       else add({ k: 'h-fade', h: 'Reps slowed down', sec: 'The reps', tag: 'warn', score: 60, short: `Your reps slowed from about ${Math.round(first)} s to ${Math.round(last)} s.`,
@@ -331,6 +331,10 @@ export function buildDebrief(ctx) {
         if (pc >= 85) add({ k: 'h-hr', h: 'Hard enough', sec: 'The reps', tag: 'good', score: 30, short: `Heart rate reached about ${pk} at the top of the later reps.`, long: `By the top of the later reps your heart rate reached about ${pk}, ${pc}% of your max. Heart rate lags on short efforts, so this is a reasonable sign the reps were genuinely hard.` });
         else if (pc < 78) add({ k: 'h-hr', h: 'Reps may have been easy', sec: 'The reps', tag: 'info', score: 30, short: `Heart rate only reached about ${pk} on the reps.`, long: `Your heart rate reached about ${pk} at the top of the reps, ${pc}% of your max. Short reps don't always push it high, because it lags behind the effort. But if they felt comfortable, push harder up the hill next time: about 8/10.` });
       }
+    } else if (reps.length) {
+      const secA = Math.round(reps.reduce((a, x) => a + x.sec, 0) / reps.length), gainA = Math.round(reps.reduce((a, x) => a + x.gain, 0) / reps.length);
+      add({ k: 'h-reps', h: `${reps.length} climb${reps.length > 1 ? 's' : ''}`, sec: 'The reps', tag: 'info', score: 50, short: `${reps.length} climb${reps.length > 1 ? 's' : ''}, about ${secA >= 90 ? `${Math.round(secA / 6) / 10} min` : `${secA} s`} and ${gainA} m up each.`,
+        long: `${reps.length} climb${reps.length > 1 ? 's' : ''} found in the main block: ${reps.map((x) => `${x.sec >= 90 ? `${Math.round(x.sec / 6) / 10} min` : `${x.sec} s`} for ${x.gain} m`).join(', ')}. ${secA >= 90 ? 'Long climbs like these are the strength-endurance version of hill work: two or three good ones is the session.' : 'Too few to judge whether your speed held, so this one is just the count.'}` });
     } else if (ctx.splits) {
       add({ k: 'h-noreps', h: 'Reps not counted', sec: 'The reps', tag: 'info', score: 20, short: '', long: 'I couldn\'t pick out individual reps from your watch\'s elevation for this one, so this debrief only covers time and conditions.' });
     }

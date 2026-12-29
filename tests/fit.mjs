@@ -17,3 +17,16 @@ if (!sp || sp.length !== 5 || !sp[0].hr || !(sp[0].cad >= 150)) fails.push(`spli
 if (!reps || reps.length < 12) fails.push(`reps ${reps?.length}`);
 if (fails.length) { console.error('✗ FIT reader:\n' + fails.join('\n')); process.exit(1); }
 console.log(`✓ FIT reader: ${fit.records.length} records, ${fit.laps.length} laps, ${sp.length} km splits, ${reps.length} reps`);
+
+// Long-hill session: 5 min warm-up then 3 long climbs. The first climb must not be lost to the warm-up window.
+{
+  const { readFileSync } = await import('node:fs');
+  const { unzipFirst, parseFit, fitToDetails } = await import('../www/js/fit.js');
+  const { repsFromDetails } = await import('../www/js/data.js');
+  const fit = parseFit(await unzipFirst(readFileSync(new URL('./fixtures/long-hills.zip', import.meta.url)).buffer));
+  const j = fitToDetails(fit); const t0 = fit.records.find((r) => r.d != null).t;
+  const work = fit.laps.filter((l) => !/WARMUP|COOLDOWN|REST/.test(l.type || ''));
+  const reps = repsFromDetails(j, [work[0].start - t0, work.at(-1).start + work.at(-1).elapsed - t0]);
+  if (reps.length !== 3) { console.error('✗ long hills: expected 3 climbs, got', reps.length); process.exit(1); }
+  console.log('✓ long hills: 3 climbs');
+}

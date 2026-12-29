@@ -99,10 +99,13 @@ async function fetchRunDetailOne(id, full, cap) {
       const fit = parseFit(await unzipFirst(await ggetBin(`/download-service/files/activity/${id}`)));
       j = fitToDetails(fit); if (!j) throw new Error('activity file had no distance samples');
       j.fitLaps = fit.laps;
+      // The work block, from the watch's laps: first to last lap that isn't warm-up, cool-down or rest
+      const t0 = fit.records.find((r) => r.d != null)?.t; const work = fit.laps.filter((l) => l.start != null && !/WARMUP|COOLDOWN|REST/.test(l.type || ''));
+      if (t0 && work.length && fit.laps.some((l) => /WARMUP/.test(l.type || ''))) j.workWin = [work[0].start - t0, work[work.length - 1].start + work[work.length - 1].elapsed - t0];
     }
     const sp = splitsFromDetails(j);
     if (sp && sp.length >= 2) {
-      const out = { src: 'series', splits: sp, reps: repsFromDetails(j), hr: hrTimeFrom(j, cap) };
+      const out = { src: 'series', splits: sp, reps: repsFromDetails(j, j.workWin || null), hr: hrTimeFrom(j, cap) };
       if (full) {
         out.ser = seriesFromDetails(j);
         if (j.fitLaps) out.laps = j.fitLaps.filter((l) => l.m > 20).length ? j.fitLaps.filter((l) => l.m > 20) : null;
@@ -158,7 +161,9 @@ export function seriesFromDetails(j) {
 }
 // Hill reps from the elevation trace: each climb of 5 m or more in the main part of the session (warm-up and cool-down
 // trimmed off by time), with how long it took, how much it climbed and the heart rate it reached.
-export function repsFromDetails(j) {
+// win: [from, to] seconds of the work block (from the watch's laps when known); otherwise skip ~4 min of warm-up
+// and the last 2 minutes
+export function repsFromDetails(j, win = null) {
   const desc = j?.metricDescriptors; const rows = j?.activityDetailMetrics;
   if (!Array.isArray(desc) || !Array.isArray(rows) || rows.length < 60) return null;
   const ix = Object.fromEntries(desc.map((m) => [m.key, m.metricsIndex]));
@@ -171,7 +176,8 @@ export function repsFromDetails(j) {
   const sm = pts.map((x, i) => { const w = pts.slice(Math.max(0, i - 2), i + 3); return { ...x, el: w.reduce((a, b) => a + b.el, 0) / w.length }; });
   const H = 3, climbs = []; let lo = 0, hi = 0, up = false;
   for (let i = 1; i < sm.length; i++) {
-    if (!up) { if (sm[i].el < sm[lo].el) lo = i; else if (sm[i].el >= sm[lo].el + H) { up = true; hi = i; } }
+    // lo moves to the latest low point (<=), so a climb starts where the flat warm-up ends, not at the start of the run
+    if (!up) { if (sm[i].el <= sm[lo].el) lo = i; else if (sm[i].el >= sm[lo].el + H) { up = true; hi = i; } }
     else if (sm[i].el > sm[hi].el) hi = i;
     else if (sm[i].el <= sm[hi].el - H) { climbs.push([lo, hi]); up = false; lo = i; }
   }
@@ -180,7 +186,7 @@ export function repsFromDetails(j) {
   let reps = climbs.map(([a, b]) => {
     const seg = sm.slice(a, b + 1); const hrs = seg.map((x) => x.hr).filter(Boolean);
     return { t: Math.round(sm[a].t), sec: Math.round(sm[b].t - sm[a].t), gain: Math.round(sm[b].el - sm[a].el), m: sm[b].d != null && sm[a].d != null ? Math.round(sm[b].d - sm[a].d) : null, hrMax: hrs.length ? Math.max(...hrs) : null, hrStart: sm[a].hr || null };
-  }).filter((r) => r.gain >= 5 && r.sec >= 10 && r.sec <= 420 && r.t >= 7 * 60 && r.t + r.sec <= end - 2 * 60);
+  }).filter((r) => r.gain >= 5 && r.sec >= 10 && r.sec <= 600 && (win ? r.t >= win[0] - 30 && r.t + r.sec <= win[1] + 30 : r.t >= 4 * 60 && r.t + r.sec <= end - 2 * 60));
   if (reps.length < 3) return reps.length ? reps : null;
   // Keep the climbs that look like the session's hill (similar height), dropping stray bumps
   const med = [...reps].sort((x, y) => x.gain - y.gain)[Math.floor(reps.length / 2)].gain;
