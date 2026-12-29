@@ -71,9 +71,28 @@ export async function fetchRunDetail(gid, full = false, cap = null, altIds = [])
   }
   throw new Error(`${lastErr?.message || 'no detail'} (tried ID${ids.length > 1 ? 's' : ''} ${ids.join(', ')})`);
 }
+// TCX export (what Garmin Connect's "Export to TCX" downloads): every trackpoint with time, distance, heart rate,
+// cadence and elevation. Converted into the same shape as the details response, so all the analysis is shared.
+export function tcxToDetails(xml) {
+  const pts = String(xml || '').split(/<Trackpoint>/).slice(1);
+  if (pts.length < 30) return null;
+  const tag = (blk, re) => { const m = blk.match(re); return m ? +m[1] : null; };
+  let t0 = null; const rows = [];
+  for (const b of pts) {
+    const tm = (b.match(/<Time>([^<]+)<\/Time>/) || [])[1]; if (!tm) continue;
+    const t = Date.parse(tm) / 1000; if (t0 == null) t0 = t;
+    const dist = tag(b, /<DistanceMeters>([\d.]+)<\/DistanceMeters>/); if (dist == null) continue;
+    const cad = tag(b, /<(?:\w+:)?RunCadence>(\d+)<\/(?:\w+:)?RunCadence>/) ?? tag(b, /<Cadence>(\d+)<\/Cadence>/);
+    rows.push({ metrics: [t - t0, dist, tag(b, /<HeartRateBpm>\s*<Value>(\d+)<\/Value>/), tag(b, /<AltitudeMeters>(-?[\d.]+)<\/AltitudeMeters>/), cad] });
+  }
+  if (rows.length < 30) return null;
+  return { metricDescriptors: [{ key: 'sumDuration', metricsIndex: 0 }, { key: 'sumDistance', metricsIndex: 1 }, { key: 'directHeartRate', metricsIndex: 2 }, { key: 'directElevation', metricsIndex: 3 }, { key: 'directRunCadence', metricsIndex: 4 }], activityDetailMetrics: rows, src: 'tcx' };
+}
 async function fetchRunDetailOne(id, full, cap) {
   try {
-    const j = await gget(`/activity-service/activity/${id}/details`, { maxChartSize: 3000 });
+    // Garmin stopped serving the details route to the app in late Dec 2026: fall back to the TCX export, same data
+    let j; try { j = await gget(`/activity-service/activity/${id}/details`, { maxChartSize: 3000 }); }
+    catch (e) { if (!/ 404/.test(e.message)) throw e; j = tcxToDetails(await gget(`/download-service/export/tcx/activity/${id}`, null, true)); if (!j) throw new Error('TCX export had no trackpoints'); }
     const sp = splitsFromDetails(j);
     if (sp && sp.length >= 2) {
       const out = { src: 'series', splits: sp, reps: repsFromDetails(j), hr: hrTimeFrom(j, cap) };
@@ -217,20 +236,24 @@ async function garminToken(force = false) {
   store.set('garminToken', { token, exp: jwtExp(token), key: key.slice(-6) });
   return token;
 }
-async function gget(path, params) {
+async function gget(path, params, raw = false) {
   const url = new URL(GARMIN_BASE + path);
   if (params) Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
   let token = await garminToken();
-  let res = await fetch(url.toString(), { headers: { Accept: 'application/json', Authorization: `Bearer ${token}` } });
+  const accept = raw ? '*/*' : 'application/json';
+  let res = await fetch(url.toString(), { headers: { Accept: accept, Authorization: `Bearer ${token}` } });
   if (res.status === 401) {
     token = await garminToken(true);
-    res = await fetch(url.toString(), { headers: { Accept: 'application/json', Authorization: `Bearer ${token}` } });
+    res = await fetch(url.toString(), { headers: { Accept: accept, Authorization: `Bearer ${token}` } });
   }
   if (res.status === 204) return null;
   const text = await res.text();
   if (!res.ok) throw new Error(`Garmin ${path} → ${res.status}: ${text.slice(0, 160)}`);
+  if (raw) return text;
   return text ? JSON.parse(text) : null;
 }
+// Raw response, for probing which Garmin routes answer (status only)
+export async function gprobe(path, params) { try { const t = await gget(path, params, true); return `OK (${(t || '').length} bytes)`; } catch (e) { return (String(e.message).match(/→ (\d+)/) || [])[1] || String(e.message).slice(0, 40); } }
 
 export async function syncGarmin(log = () => {}) {
   const end = today();

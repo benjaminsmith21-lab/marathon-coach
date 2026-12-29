@@ -27,7 +27,7 @@ const structured = (d) => ['reps', 'cont'].includes(parseWork(d)?.type);
 import { scienceHtml } from './science.js';
 import { buildFocus, buildStrengthFocus } from './focus.js';
 import { sleepAlert, niggleAlert, shoeAlert, symptomAlert, ironAlert, SYMPTOMS, symLabel, pfPhysioAlert, leakTrend } from './wellness.js';
-import { fetchRunDetail, syncGarmin, syncStrava, parseCsv, mergeActivities, fitnessFrom, kmOnDate, strengthOnDate, readiness, stravaAuthUrl, stravaExchange, STRAVA_REDIRECT } from './data.js';
+import { fetchRunDetail, gprobe, syncGarmin, syncStrava, parseCsv, mergeActivities, fitnessFrom, kmOnDate, strengthOnDate, readiness, stravaAuthUrl, stravaExchange, STRAVA_REDIRECT } from './data.js';
 import { startPickers } from './picker.js';
 import { sharePicker } from './share.js';
 import { SCENES } from './scenes.js';
@@ -851,6 +851,8 @@ function halvesOf(a) {
 // Carbs per hour on long runs, from what you logged (gels + bottles of your drink mix)
 function carbsPerHour(a) { const f = S.fuelLog[a?.date]; if (!f || !a?.sec) return null; const g = (f.gels || 0) * gelG() + loggedDrinkG(f); return { g, perH: Math.round(g / ((a.moving || a.sec) / 3600)) }; }
 // The heart-rate cap a run was meant to stay under (easy or long), or null for sessions without one
+// One-time: runs that failed while Garmin's details route was down get fetched again (now via the TCX fallback)
+if (store.get('detailRetryV') !== 2) { Object.keys(S.runDetail).forEach((k) => { if (S.runDetail[k]?.fail) delete S.runDetail[k]; }); store.set('runDetail', S.runDetail); store.set('detailRetryV', 2); }
 function capFor(a) { const d = dayFor(a.date); if (!d || !['easy', 'long'].includes(d.kind) || /hill repeats/i.test(d.title || '')) return null; const c = hrCaps(); return d.kind === 'long' ? c.long : c.easy; }
 // Share of a run's time above its cap, overall and by half, from the stored heart-rate histogram
 function timeAbove(a) {
@@ -2271,6 +2273,11 @@ function renderData() {
       if (!a) { lines.push(`${label}: none found`); continue; }
       try { const r = await fetchRunDetail(a.id, false, null, a.gids || []); lines.push(`${label} (${a.date}, ID ${a.id.slice(1)}): OK, ${r.splits?.length || 0} km splits`); }
       catch (e) { lines.push(`${label} (${a.date}, ID ${a.id.slice(1)}): FAILED, ${e.message}`); }
+    }
+    if (newest) {
+      const id = newest.id.slice(1); lines.push('', 'Which Garmin routes answer for the newest run:');
+      for (const [nm, path, q] of [['summary', `/activity-service/activity/${id}`], ['details', `/activity-service/activity/${id}/details`, { maxChartSize: 100 }], ['splits', `/activity-service/activity/${id}/splits`], ['typed splits', `/activity-service/activity/${id}/typedsplits`], ['TCX export', `/download-service/export/tcx/activity/${id}`], ['GPX export', `/download-service/export/gpx/activity/${id}`], ['original file', `/download-service/files/activity/${id}`]])
+        lines.push(`${nm}: ${await gprobe(path, q)}`);
     }
     out.textContent = lines.join('\n') + '\n\nScreenshot this for Claude.';
   });
