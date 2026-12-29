@@ -105,7 +105,7 @@ async function fetchRunDetailOne(id, full, cap) {
     }
     const sp = splitsFromDetails(j);
     if (sp && sp.length >= 2) {
-      const out = { src: 'series', splits: sp, reps: repsFromDetails(j, j.workWin || null), hr: hrTimeFrom(j, cap) };
+      const out = { src: 'series', splits: sp, reps: repsFromDetails(j, j.workWin || null), climbs: repsFromDetails(j, j.workWin || null, true), hr: hrTimeFrom(j, cap) };
       if (full) {
         out.ser = seriesFromDetails(j);
         if (j.fitLaps) out.laps = j.fitLaps.filter((l) => l.m > 20).length ? j.fitLaps.filter((l) => l.m > 20) : null;
@@ -163,7 +163,7 @@ export function seriesFromDetails(j) {
 // trimmed off by time), with how long it took, how much it climbed and the heart rate it reached.
 // win: [from, to] seconds of the work block (from the watch's laps when known); otherwise skip ~4 min of warm-up
 // and the last 2 minutes
-export function repsFromDetails(j, win = null) {
+export function repsFromDetails(j, win = null, all = false) {
   const desc = j?.metricDescriptors; const rows = j?.activityDetailMetrics;
   if (!Array.isArray(desc) || !Array.isArray(rows) || rows.length < 60) return null;
   const ix = Object.fromEntries(desc.map((m) => [m.key, m.metricsIndex]));
@@ -186,7 +186,11 @@ export function repsFromDetails(j, win = null) {
   let reps = climbs.map(([a, b]) => {
     const seg = sm.slice(a, b + 1); const hrs = seg.map((x) => x.hr).filter(Boolean);
     return { t: Math.round(sm[a].t), sec: Math.round(sm[b].t - sm[a].t), gain: Math.round(sm[b].el - sm[a].el), m: sm[b].d != null && sm[a].d != null ? Math.round(sm[b].d - sm[a].d) : null, hrMax: hrs.length ? Math.max(...hrs) : null, hrStart: sm[a].hr || null };
-  }).filter((r) => r.gain >= 5 && r.sec >= 10 && r.sec <= 600 && (win ? r.t >= win[0] - 30 && r.t + r.sec <= win[1] + 30 : r.t >= 4 * 60 && r.t + r.sec <= end - 2 * 60));
+  });
+  if (all) return { climbs: reps, win, end: Math.round(end) };
+  // A climb belongs to the reps block if its middle is inside it: a first rep started a little before the warm-up
+  // step ended (or a last one finished after the block) still counts
+  reps = reps.filter((r) => { const mid = r.t + r.sec / 2; return r.gain >= 5 && r.sec >= 10 && r.sec <= 720 && (win ? mid >= win[0] && mid <= win[1] + 60 : mid >= 4 * 60 && mid <= end - 60); });
   if (reps.length < 3) return reps.length ? reps : null;
   // Keep the climbs that look like the session's hill (similar height), dropping stray bumps
   const med = [...reps].sort((x, y) => x.gain - y.gain)[Math.floor(reps.length / 2)].gain;

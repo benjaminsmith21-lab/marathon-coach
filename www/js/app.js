@@ -2271,7 +2271,7 @@ function renderData() {
     const lines = [`Newest activity in Garmin's list: activityId ${sa.activityId ?? '–'}, summaryId ${sa.summaryId ?? '–'}, ${sa.activityName || ''} ${String(sa.startTimeLocal || '').slice(0, 16)}`];
     for (const [label, a] of [['Newest run', newest], ['Older run that worked before', older]]) {
       if (!a) { lines.push(`${label}: none found`); continue; }
-      try { const r = await fetchRunDetail(a.id, false, null, a.gids || []); lines.push(`${label} (${a.date}, ID ${a.id.slice(1)}): OK, ${r.splits?.length || 0} km splits`); }
+      try { const r = await fetchRunDetail(a.id, false, null, a.gids || []); lines.push(`${label} (${a.date}, ID ${a.id.slice(1)}): OK, ${r.splits?.length || 0} km splits${r.climbs ? `\n  Climbs (start min, length, gain): ${r.climbs.climbs.filter((c) => c.gain >= 5).map((c) => `${Math.round(c.t / 6) / 10}m ${Math.round(c.sec / 6) / 10}min ${c.gain}m`).join(' | ') || 'none'}${r.climbs.win ? ` · reps block ${Math.round(r.climbs.win[0] / 6) / 10}–${Math.round(r.climbs.win[1] / 6) / 10} min` : ''}` : ''}`); }
       catch (e) { lines.push(`${label} (${a.date}, ID ${a.id.slice(1)}): FAILED, ${e.message}`); }
     }
     if (newest) {

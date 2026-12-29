@@ -30,3 +30,16 @@ console.log(`✓ FIT reader: ${fit.records.length} records, ${fit.laps.length} l
   if (reps.length !== 3) { console.error('✗ long hills: expected 3 climbs, got', reps.length); process.exit(1); }
   console.log('✓ long hills: 3 climbs');
 }
+
+// First rep started 30 s before the warm-up step ended: it still counts
+{
+  const { readFileSync } = await import('node:fs');
+  const { unzipFirst, parseFit, fitToDetails } = await import('../www/js/fit.js');
+  const { repsFromDetails } = await import('../www/js/data.js');
+  const fit = parseFit(await unzipFirst(readFileSync(new URL('./fixtures/early-first-rep.zip', import.meta.url)).buffer));
+  const j = fitToDetails(fit); const t0 = fit.records.find((r) => r.d != null).t;
+  const work = fit.laps.filter((l) => !/WARMUP|COOLDOWN|REST/.test(l.type || ''));
+  const reps = repsFromDetails(j, [work[0].start - t0, work.at(-1).start + work.at(-1).elapsed - t0]);
+  if (reps.length !== 3) { console.error('✗ early first rep: expected 3 climbs, got', reps.length); process.exit(1); }
+  console.log('✓ early first rep: 3 climbs');
+}
