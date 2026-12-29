@@ -20,6 +20,7 @@ const configs = {
   marathon: base,
   'marathon + club hills & easy': { ...base, runDays: 5, clubHills: true, bRaces: [{ date: '2027-01-17', name: 'Two Bays', km: 28, gain: 818 }], club: { name: 'Olivers Hill RC', days: { 0: { type: 'easy', km: 7 }, 2: { type: 'hills' }, 4: { type: 'easy', km: 7 } } } },
   'marathon + B race': { ...base, bRaces: [{ date: '2027-01-17', name: 'Two Bays', km: 28, gain: 818 }] },
+  'club Mon easy + Wed hills only': { ...base, runDays: 4, clubHills: true, club: { name: 'Olivers Hill RC', days: { 0: { type: 'easy', km: 7 }, 2: { type: 'hills' } } } },
   half: { ...base, raceDate: '2027-04-18', goalSec: 7200, raceKm: 21.1, runDays: 3 },
   '10k': { ...base, raceDate: '2027-02-20', goalSec: 3300, raceKm: 10, runDays: 3 },
 };
@@ -68,6 +69,14 @@ for (const [name, settings] of Object.entries(configs)) {
         if (pr.by === 'km' && simple) ok(!/Warmup\n- [^\n]*\d+m\n|Cooldown\n- [^\n]*\d+m(\n|$)/.test(w), `${where}: distance session has a timed warm-up or cool-down`);
       }
 
+      // 2b. Easy km around a club run: only on the club run itself, and the watch shows the club run as its own step
+      if (d.clubKm) {
+        ok(/\bclub\b/i.test(d.title), `${where}: club steps on a session that isn't a club run`);
+        ok(w && /Club run [\d.]+km/.test(w), `${where}: watch has no separate club-run step`);
+        if (!d.hillSprints) ok(w && near(sumKm(w), d.km), `${where}: club run with extras adds to ${w ? sumKm(w).toFixed(1) : '?'} km, plan says ${d.km}`);
+      }
+      if (how === 'made easy (copy)' || how === 'recovery swap') ok(!d.clubKm, `${where}: changed day still carries club steps`);
+
       // 3. The plan's own words agree with the watch on timed sessions
       if (pr.by === 'min' && d.detail) {
         const m = d.detail.match(/^(\d+) minutes in total: (\d+) easy/);
@@ -96,6 +105,21 @@ for (const [name, settings] of Object.entries(configs)) {
       ok(!deb(1.4).all.some((x) => /\b0 (km|min) more\b/.test(x.long || '')), `${where}: debrief says "0 more"`);
     }
   }
+}
+
+// ---------- Plan-shape rules ----------
+for (const [name, settings] of Object.entries(configs)) {
+  const plan = generatePlan(settings, { weeklyKm: 25, longestKm: 22 }, '2026-11-23');
+  const W = plan.weeks; const isB = (i) => !!W[i]?.bRace; let ref = null;
+  W.forEach((w, i) => {
+    w.days.forEach((d, k) => {
+      const prev = k ? w.days[k - 1] : W[i - 1]?.days[6];
+      if (prev && (prev.kind === 'long' || prev.kind === 'race')) ok(!d.hillSprints && !d.hillyEasy && !/strides/i.test(`${d.title} ${d.detail}`) && !['quality', 'mp'].includes(d.kind), `[${name}] ${d.date}: intensity the day after a long run (${d.title})`);
+      if (/hill repeats/i.test(d.title || '')) ok(!d.clubKm && !d.pre && !d.post, `[${name}] ${d.date}: hill session got extra km`);
+    });
+    const special = w.phase === 'Taper' || i === W.length - 1 || isB(i) || isB(i - 1) || isB(i + 1);
+    if (!special && !w.cutback) { if (ref) ok(w.plannedKm <= ref * 1.15 + 0.05, `[${name}] week ${w.week}: ${w.plannedKm} km is more than 15% over the last normal week (${ref})`); ref = w.plannedKm; }
+  });
 }
 
 if (fails.length) {

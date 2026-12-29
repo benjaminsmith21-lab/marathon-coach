@@ -21,7 +21,7 @@ import { normalizeSession, prescription, overPlan, underPlan } from './session.j
 // The session amount as it's prescribed: '35 min' for timed sessions, '6 km' otherwise
 const amt = (d) => prescription(d)?.label || '';
 import { store, today, addDays, mondayOf, fmtDate, daysBetween, fmtDuration, parseHms, round1, esc, DAY_NAMES, dayIndex, tap, buzz } from './util.js';
-import { generatePlan, marathonFromVo2, paces, paceLabel, raceProfile, marathonEquivalent } from './plan.js';
+import { generatePlan, marathonFromVo2, paces, paceLabel, raceProfile, marathonEquivalent, PLAN_RULES } from './plan.js';
 import { buildDebrief, parseWork } from './debrief.js';
 const structured = (d) => ['reps', 'cont'].includes(parseWork(d)?.type);
 import { scienceHtml } from './science.js';
@@ -373,6 +373,17 @@ function dayFor(date) {
   const d2 = normalizeSession(expressAdjust(d1, date));
   // A timed session's km is only an estimate for weekly totals: base it on your own past sessions of that kind
   if (d2?.min && /hill repeats/i.test(d2.title || '')) d2.km = timedKm(d2.min); // dates outside the plan have no day
+  // The day after a long run: hold the added easy km (club run only) if that long run felt hard (effort 7+) or a knee hurts
+  if (d2?.clubKm && baseDay(addDays(date, -1))?.kind === 'long') {
+    const lr = S.activities.find((a) => a.type === 'run' && a.date === addDays(date, -1));
+    const knee = [0, 1].some((k) => { const n = S.niggles[addDays(date, -k)]; return n?.pain > 0 && /knee/i.test(n.area || ''); }) || (lr && S.runPain[lr.id] > 0 && [0, 1].some((k) => /knee/i.test(S.niggles[addDays(date, -k)]?.area || '')));
+    const hard = lr && S.rpe[lr.id] >= 7;
+    if (hard || knee) {
+      const ck = d2.clubKm;
+      Object.assign(d2, { km: ck, title: d2.title.replace(/: [\d.]+ km easy \+ club ([\d.]+) km( \+ [\d.]+ km easy)?/, ': $1 km'), detail: `${d2.detail || ''} Held at the club run today: ${hard ? `yesterday's long run felt hard (effort ${S.rpe[lr.id]}/10)` : 'you logged knee pain'}.`.trim() });
+      delete d2.clubKm; delete d2.pre; delete d2.post;
+    }
+  }
   // Hill sprints always show up in the title, so they're never a surprise on the watch
   if (d2?.hillSprints && !/hill sprints/i.test(d2.title || '')) return { ...d2, title: `${d2.title} + hill sprints`, detail: /sprint/i.test(d2.detail || '') ? d2.detail : `${d2.detail || ''} Near the end: 6–8 × 10-second hill sprints, fast but relaxed, walking all the way back down.`.trim() };
   return d2;
@@ -633,6 +644,36 @@ document.addEventListener('click', (e) => {
 });
 // A planned strength day from the last 3 days that wasn't done and has no reason yet: ask once, one tap
 const planDay = (date) => S.plan?.weeks.flatMap((w) => w.days).find((x) => x.date === date);
+// The plan's rules changed since this plan was built: offer once to re-apply them to the remaining weeks.
+// Same start date and starting fitness as the original, so phases and taper stay put; past weeks and your day changes are kept.
+function planRulesHtml() {
+  if (!S.plan || (S.plan.rules || 1) >= PLAN_RULES || S.settings.rulesSeen === PLAN_RULES || !S.plan.inputs) return '';
+  return `<section class="card miss-q"><b>Plan update available</b><div class="small muted" style="margin-top:4px">Midweek runs now grow (easy km around Friday's then Monday's club run, to about 25 km midweek), sprints move to Friday, weekly jumps are capped at 15%, and the long run after Two Bays starts at 25 km. Peak weeks reach about 55 km. Your past weeks, logged runs and day changes stay as they are.</div>
+    <div class="btns" style="margin-top:10px"><button class="btn" id="rulesGo">Update my remaining weeks</button><button class="btn ghost" id="rulesNo">Not now</button></div></section>`;
+}
+function applyPlanRules() {
+  const old = S.plan; const keepTo = mondayOf(today());
+  const fresh = generatePlan(settingsForPlan(), old.inputs.fitness, old.start);
+  const past = old.weeks.filter((w) => w.mon < keepTo);
+  fresh.weeks = past.concat(fresh.weeks.filter((w) => w.mon >= keepTo)).map((w, i) => ({ ...w, week: i + 1 }));
+  fresh.start = old.start;
+  // Saved day changes from this week on: where only the strength was moved (the run is the old plan's run), take the new
+  // run and keep the strength placement. Where you changed the run itself, your change stays as it is.
+  const oldDay = (dt) => old.weeks.flatMap((w) => w.days).find((x) => x.date === dt);
+  const newDay = (dt) => fresh.weeks.flatMap((w) => w.days).find((x) => x.date === dt);
+  Object.entries(S.overrides).forEach(([dt, ov]) => {
+    if (dt < keepTo) return; const o = oldDay(dt), n = newDay(dt); if (!o || !n) return;
+    if (ov.kind === o.kind && ov.title === o.title && (ov.km || 0) === (o.km || 0)) {
+      const merged = { ...n, strength: ov.strength, prehab: ov.prehab };
+      if (JSON.stringify(merged.strength || null) === JSON.stringify(n.strength || null) && !!merged.prehab === !!n.prehab) delete S.overrides[dt]; else S.overrides[dt] = merged;
+    }
+  });
+  S.plan = fresh; S.settings.rulesSeen = PLAN_RULES; save();
+}
+document.addEventListener('click', (e) => {
+  if (e.target.closest('#rulesGo')) { try { applyPlanRules(); toast('Plan updated from this week on'); render(); } catch (err) { toast(err.message, 5000); } }
+  if (e.target.closest('#rulesNo')) { S.settings.rulesSeen = PLAN_RULES; save(); render(); toast('You can rebuild any time in Settings'); }
+});
 function missedStrengthHtml() {
   const t = today();
   // A planned run with nothing logged that day comes first
@@ -1819,6 +1860,7 @@ function renderToday() {
   if (an && !(tn && tn.pain >= 4)) html += `<p class="inline-warn">${icon('triangle-alert', 15)} ${esc(an.area)} ${an.pain}/10 logged recently. The next few days are adjusted.</p>`;
   html += safeHtml(bodyAlertsHtml, 'alerts');
   html += safeHtml(coachHtml, 'coach');
+  html += safeHtml(planRulesHtml, 'rules');
   html += safeHtml(missedStrengthHtml, 'missed');
   // This week
   // Mobility
@@ -2091,7 +2133,7 @@ function openDayInner(date) {
   $('#scrDone')?.addEventListener('click', () => { S.settings.screensSet = true; save(); toast('Got it. No more screen tips.'); openDay(date); });
   $('#mvLong')?.addEventListener('click', () => pickDaySheet(date, 'Move the long run to…', true, (to, block) => moveLongRun(date, to, block)));
   // Rest and easy replace the whole day, strength included: one session a day, and a rest day means rest
-  $('#mkEasy')?.addEventListener('click', () => { const { strength: _s, prehab: _p, min: _m, hillSprints: _h, ...base } = strip(d); S.overrides[date] = { ...base, kind: 'easy', title: 'Easy run', km: d.km || 6, pace: 'easy', paceText: paceLabel(p, 'easy'), detail: 'Relaxed, conversational.' }; save(); close(); toast('Switched to an easy run'); });
+  $('#mkEasy')?.addEventListener('click', () => { const { strength: _s, prehab: _p, min: _m, hillSprints: _h, clubKm: _c, pre: _pr, post: _po, ...base } = strip(d); S.overrides[date] = { ...base, kind: 'easy', title: 'Easy run', km: d.km || 6, pace: 'easy', paceText: paceLabel(p, 'easy'), detail: 'Relaxed, conversational.' }; save(); close(); toast('Switched to an easy run'); });
   $('#mkRest')?.addEventListener('click', () => { if (d.strength) S.missWhy[date] = 'rest'; if (d.km > 0) S.missWhy['r:' + date] = 'rest'; const { strength: _s, prehab: _p, ...base } = strip(d); S.overrides[date] = { ...base, kind: 'rest', title: 'Rest', km: 0, pace: null, paceText: '', detail: 'Rest day. Recovery is training too.' }; save(); close(); toast({ t: 'Rest day', s: 'Nothing else in the plan moves' }); });
   $('#rpOpen')?.addEventListener('click', () => racePlanSheet(allRaces().find((r) => r.date === date)));
   $('#pauseBtn')?.addEventListener('click', () => pauseSheet(date >= today() ? today() : date));

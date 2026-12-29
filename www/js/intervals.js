@@ -65,6 +65,17 @@ export function workoutText(d, p, hr = null) {
     return capped(d.km, tgt);
   }
   const easyT = (rec) => (useHr ? hrBand(rec ? hr.easy - 5 : hr.easy, hr.max) : pr(rec ? p.recovery : p.easy));
+  if (d.clubKm > 0) {
+    // Club run with easy km added: warm-up, easy before, the club run as its own step, sprints (if any), easy after
+    const T = easyT(false); const pre = d.pre || 0, post = d.post || 0;
+    const wu = Math.min(w, pre || w); const before = Math.round((pre - wu) * 10) / 10;
+    const club = Math.round((d.clubKm - (pre ? 0 : wu) - (d.hillSprints ? 0.8 : 0)) * 10) / 10;
+    let t = `${openWu(wu)}${before >= 0.1 ? `- Easy before club ${km(before)} ${T}\n` : ''}- Club run ${km(club)} ${T}`;
+    if (d.hillSprints) t += `\n\nHill sprints 7x\n- Sprint uphill 10s\n- Walk back down 90s`;
+    else if (/strides/i.test(det)) { const n = +((det.match(/(\d+)\s*×\s*20 s strides/) || [])[1]) || 4; t += `\n\nStrides ${n}x\n- Stride, quick and relaxed 20s\n- Walk or jog back 40s`; }
+    if (post) t += `${d.hillSprints ? '\n\n' : '\n'}- Easy after club ${km(post)} ${T}`;
+    return t;
+  }
   if (/strides/i.test(d.title) || /strides/i.test(det)) {
     // Easy running, then the strides at the very end (short and quick: no target)
     const n = +((det.match(/(\d+)\s*×\s*20 s strides/) || det.match(/\+\s*(\d+)\s*strides/) || [])[1]) || 6;

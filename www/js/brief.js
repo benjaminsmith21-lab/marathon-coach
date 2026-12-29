@@ -104,7 +104,20 @@ export function sessionBrief(d, o) {
   const flat = mains.flatMap((b) => b.steps.map((s) => ({ ...s, reps: b.reps, head: b.head })));
   const firstMain = flat[0];
   const capTxt = firstMain ? targetTxt(firstMain.target, o) : '';
-  if (kind === 'easy' || kind === 'recovery') {
+  if (d.clubKm > 0 && ['easy', 'sprints', 'hilly', 'strides'].includes(kind)) {
+    // Club run with easy km added: each part as its own step, matching the watch
+    const find = (re) => flat.find((x) => re.test(x.label));
+    const bef = find(/before club/i), club = find(/^club run/i), aft = find(/after club/i);
+    const cap = club ? targetTxt(club.target, o) : '';
+    if (bef) part('Before the club', `${durTxt(bef)} · ${targetTxt(bef.target, o)}`, 'Easy running on your own before the group starts. Same cap: this is extra time on your feet, not a warm-up to get fast.');
+    const hill = ((d.title || '').match(/^(.*?\bHill)\b/i) || [])[1] || 'the hill';
+    if (club) part('Club run', `${durTxt(club)} · ${cap}`, kind === 'hilly' ? `With the club, routed over ${hill}: run the full climb once at easy effort. Walk the steep part if your heart rate goes over the cap.` : `With the club at easy effort. If the group pushes the pace, let them go: the cap matters more than staying with them.`);
+    const sp = mains.find((b) => /sprint/i.test(b.head));
+    if (sp) part('Hill sprints', `${sp.reps} × ${sp.steps[0]?.v || 10} s`, `${sp.reps} sprints of about ${sp.steps[0]?.v || 10} seconds up the steepest part: fast but relaxed, tall, quick arms. Walk all the way back down before the next one.`);
+    const st = mains.find((b) => /strides/i.test(b.head));
+    if (st) part('Strides', `${st.reps} × 20 s`, `${st.reps} strides of about 20 seconds: quick and smooth, not a sprint, with a walk or slow jog until you've fully recovered.`);
+    if (aft) part('After the club', `${durTxt(aft)} · ${targetTxt(aft.target, o)}`, 'Easy running to finish. If anything hurts, skip this part: the club run is the session.');
+  } else if (kind === 'easy' || kind === 'recovery') {
     const st = flat.find((s) => /HR|Pace/.test(s.target)) || firstMain;
     part('Main', st ? `${durTxt(st)} · ${targetTxt(st.target, o)}` : `${d.km} km`, kind === 'recovery'
       ? 'Very easy. If in doubt, slower. Walking a hill is fine.'
