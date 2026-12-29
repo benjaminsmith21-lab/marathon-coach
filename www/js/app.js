@@ -852,7 +852,7 @@ function halvesOf(a) {
 function carbsPerHour(a) { const f = S.fuelLog[a?.date]; if (!f || !a?.sec) return null; const g = (f.gels || 0) * gelG() + loggedDrinkG(f); return { g, perH: Math.round(g / ((a.moving || a.sec) / 3600)) }; }
 // The heart-rate cap a run was meant to stay under (easy or long), or null for sessions without one
 // One-time: runs that failed while Garmin's details route was down get fetched again (now via the TCX fallback)
-if (store.get('detailRetryV') !== 2) { Object.keys(S.runDetail).forEach((k) => { if (S.runDetail[k]?.fail) delete S.runDetail[k]; }); store.set('runDetail', S.runDetail); store.set('detailRetryV', 2); }
+if (store.get('detailRetryV') !== 3) { Object.keys(S.runDetail).forEach((k) => { if (S.runDetail[k]?.fail) delete S.runDetail[k]; }); store.set('runDetail', S.runDetail); store.set('detailRetryV', 3); }
 function capFor(a) { const d = dayFor(a.date); if (!d || !['easy', 'long'].includes(d.kind) || /hill repeats/i.test(d.title || '')) return null; const c = hrCaps(); return d.kind === 'long' ? c.long : c.easy; }
 // Share of a run's time above its cap, overall and by half, from the stored heart-rate histogram
 function timeAbove(a) {

@@ -1,3 +1,4 @@
+import { unzipFirst, parseFit, fitToDetails } from './fit.js';
 // Data sources: Garmin Personal API, Strava API (optional), CSV import.
 // In the Android app, CapacitorHttp patches fetch() so these calls go native (no CORS).
 import { ymd, today, addDays, mondayOf, parseHms, round1, store } from './util.js';
@@ -92,13 +93,20 @@ async function fetchRunDetailOne(id, full, cap) {
   try {
     // Garmin stopped serving the details route to the app in late Dec 2026: fall back to the TCX export, same data
     let j; try { j = await gget(`/activity-service/activity/${id}/details`, { maxChartSize: 3000 }); }
-    catch (e) { if (!/ 404/.test(e.message)) throw e; j = tcxToDetails(await gget(`/download-service/export/tcx/activity/${id}`, null, true)); if (!j) throw new Error('TCX export had no trackpoints'); }
+    catch (e) {
+      if (!/ 404/.test(e.message)) throw e;
+      // The original activity file (FIT, zipped) is the one source Garmin still serves: every second, plus the watch's laps
+      const fit = parseFit(await unzipFirst(await ggetBin(`/download-service/files/activity/${id}`)));
+      j = fitToDetails(fit); if (!j) throw new Error('activity file had no distance samples');
+      j.fitLaps = fit.laps;
+    }
     const sp = splitsFromDetails(j);
     if (sp && sp.length >= 2) {
       const out = { src: 'series', splits: sp, reps: repsFromDetails(j), hr: hrTimeFrom(j, cap) };
       if (full) {
         out.ser = seriesFromDetails(j);
-        try { const lj = await gget(`/activity-service/activity/${id}/splits`); out.laps = lapsFrom(lj); } catch { out.laps = null; }
+        if (j.fitLaps) out.laps = j.fitLaps.filter((l) => l.m > 20).length ? j.fitLaps.filter((l) => l.m > 20) : null;
+        else { try { const lj = await gget(`/activity-service/activity/${id}/splits`); out.laps = lapsFrom(lj); } catch { out.laps = null; } }
       }
       return out;
     }
@@ -235,6 +243,14 @@ async function garminToken(force = false) {
   if (text.startsWith('{')) { try { const j = JSON.parse(text); token = j.access_token || j.token || text; } catch {} }
   store.set('garminToken', { token, exp: jwtExp(token), key: key.slice(-6) });
   return token;
+}
+// Binary download (the original activity file)
+async function ggetBin(path) {
+  let token = await garminToken();
+  let res = await fetch(GARMIN_BASE + path, { headers: { Accept: '*/*', Authorization: `Bearer ${token}` } });
+  if (res.status === 401) { token = await garminToken(true); res = await fetch(GARMIN_BASE + path, { headers: { Accept: '*/*', Authorization: `Bearer ${token}` } }); }
+  if (!res.ok) throw new Error(`Garmin ${path} → ${res.status}`);
+  return await res.arrayBuffer();
 }
 async function gget(path, params, raw = false) {
   const url = new URL(GARMIN_BASE + path);

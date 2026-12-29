@@ -35,6 +35,9 @@ jobs:
       - name: Consistency checks
         run: node --experimental-default-type=module tests/consistency.mjs
 
+      - name: FIT reader check
+        run: node --experimental-default-type=module tests/fit.mjs
+
       - name: Stamp build number
         run: |
           echo "export const BUILD = ${{ github.run_number }};" > www/js/version.js
