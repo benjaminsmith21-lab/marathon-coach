@@ -32,6 +32,8 @@ export function normGarminActivity(a) {
   const sec = a.duration ?? a.durationInSeconds ?? a.movingDuration ?? a.summaryDTO?.duration ?? 0;
   return {
     id: 'g' + (a.activityId ?? a.summaryId ?? `${date}-${meters}`),
+    // Every numeric ID Garmin gave for this activity: if one isn't found for detail, the others are tried
+    gids: [...new Set([a.activityId, a.summaryId, a.activityIdStr, a.parentId].filter((v) => v != null && /^\d+$/.test(String(v))).map(String))],
     src: 'garmin', date, name: a.activityName ?? typeStr,
     type: classify(typeStr), km: round1(meters / 1000), sec: Math.round(sec), trail: /trail/i.test(String(typeStr)) || undefined,
     hr: Math.round(a.averageHR ?? a.averageHeartRateInBeatsPerMinute ?? 0) || null,
@@ -59,8 +61,17 @@ function pick(o) { return Object.fromEntries(Object.entries(o).filter(([, v]) =>
 // Tries the full time series first (true 1 km splits even when laps follow workout steps), then laps.
 // full: structured sessions (reps, tempo, race-pace blocks) also keep a compact time series and the watch laps,
 // so the debrief can find each effort and judge it against its own target.
-export async function fetchRunDetail(gid, full = false, cap = null) {
-  const id = String(gid).replace(/^g/, '');
+export async function fetchRunDetail(gid, full = false, cap = null, altIds = []) {
+  // Try the main ID, then any other ID Garmin listed for this activity, before reporting failure
+  const ids = [...new Set([String(gid).replace(/^g/, ''), ...altIds.map(String)])];
+  let lastErr = null;
+  for (const id of ids) {
+    try { return await fetchRunDetailOne(id, full, cap); }
+    catch (e) { lastErr = e; if (!/ 404|not found|processing/i.test(e.message)) throw e; }
+  }
+  throw new Error(`${lastErr?.message || 'no detail'} (tried ID${ids.length > 1 ? 's' : ''} ${ids.join(', ')})`);
+}
+async function fetchRunDetailOne(id, full, cap) {
   try {
     const j = await gget(`/activity-service/activity/${id}/details`, { maxChartSize: 3000 });
     const sp = splitsFromDetails(j);
@@ -77,7 +88,7 @@ export async function fetchRunDetail(gid, full = false, cap = null) {
   } catch (e) { var why = `details: ${String(e.message).slice(0, 60)}`; /* fall through to laps */ }
   // Both requests' reasons go into the error, so a failure says what Garmin actually returned for each
   let j; try { j = await gget(`/activity-service/activity/${id}/splits`); }
-  catch (e) { const nf = / 404/.test(e.message) && / 404|samples/.test(why); throw new Error(nf ? 'Garmin is still processing this run (both requests: not found yet). Usually ready within the hour.' : `${why}; splits: ${String(e.message).slice(0, 60)}`); }
+  catch (e) { const nf = / 404/.test(e.message) && / 404|samples/.test(why); throw new Error(nf ? 'Garmin returned "not found" for this run\'s detail' : `${why}; splits: ${String(e.message).slice(0, 60)}`); }
   const laps = (j?.lapDTOs || firstArray(j)).filter((l) => l && l.distance > 50);
   // A single lap (auto-lap off) can't give per-km detail either: report why rather than pretend
   if (laps.length < 2) throw new Error(`${why}; ${laps.length ? 'only one lap' : 'no laps'}`);

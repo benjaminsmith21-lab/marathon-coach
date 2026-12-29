@@ -790,12 +790,12 @@ function debriefSheet(runId) {
     ${rpeRow(run.id)}
     ${showFuel ? fuelChips(run.date) : ''}
     <button class="btn ghost db-share" id="dbShare">${icon('share', 16)} Share this debrief</button>
-    ${noSplits ? `<div class="db-foot">${S.runDetail[run.id]?.fail ? `Per-km detail hasn't come through from Garmin yet, so this read uses the summary only. It retries by itself; or fetch it now.${S.runDetail[run.id].err ? `<div class="small muted" style="margin-top:4px;user-select:text">Garmin said: ${esc(S.runDetail[run.id].err)}</div>` : ''}` : 'Per-km splits, pacing and heart-rate drift appear after the next Garmin sync.'}
+    ${noSplits ? `<div class="db-foot">${S.runDetail[run.id]?.fail ? `Per-km detail hasn't come through from Garmin, so this read uses the summary only. It retries by itself, or fetch it now.${S.runDetail[run.id].err ? `<div class="small muted" style="margin-top:4px;user-select:text">Garmin said: ${esc(S.runDetail[run.id].err)}</div>` : ''}` : 'Per-km splits, pacing and heart-rate drift appear after the next Garmin sync.'}
       ${run.src === 'garmin' && store.get('garminKey') ? `<button class="btn ghost" id="dbRefetch" style="margin-top:10px">${icon('refresh-cw', 16)} Fetch per-km detail now</button>` : ''}</div>` : ''}`);
   bindFuelChips(() => debriefSheet(runId));
   $('#dbRefetch')?.addEventListener('click', async (e) => {
       const b = e.currentTarget; b.disabled = true; b.innerHTML = `${icon('refresh-cw', 16)} Fetching…`;
-      try { const r = await fetchRunDetail(run.id, structured(dayFor(run.date)), capFor(run)); S.runDetail[run.id] = { ...r, at: Date.now() }; save(); debriefSheet(run.id); toast('Per-km detail added'); }
+      try { const r = await fetchRunDetail(run.id, structured(dayFor(run.date)), capFor(run), run.gids || []); S.runDetail[run.id] = { ...r, at: Date.now() }; save(); debriefSheet(run.id); toast('Per-km detail added'); }
       catch (err) { S.runDetail[run.id] = { fail: true, tries: (S.runDetail[run.id]?.tries || 0) + 1, at: Date.now(), err: String(err.message).slice(0, 120) }; save(); debriefSheet(run.id); toast('Garmin still isn\'t sharing it. Details below.', 4000); }
     });
     $('#dbShare')?.addEventListener('click', async () => {
@@ -873,7 +873,7 @@ async function syncRunDetails(log = () => {}) {
       || (S.runDetail[a.id].src === 'series' && !('hr' in S.runDetail[a.id]) && daysBetween(a.date, today()) <= 14))).slice(0, 8);
   for (const a of want) {
     const tries = (S.runDetail[a.id]?.tries || 0) + 1;
-    try { const r = await fetchRunDetail(a.id, structured(dayFor(a.date)), capFor(a)); S.runDetail[a.id] = r ? { ...r, at: Date.now() } : { fail: true, tries, at: Date.now() }; }
+    try { const r = await fetchRunDetail(a.id, structured(dayFor(a.date)), capFor(a), a.gids || []); S.runDetail[a.id] = r ? { ...r, at: Date.now() } : { fail: true, tries, at: Date.now() }; }
     catch (e) { S.runDetail[a.id] = { fail: true, tries, at: Date.now(), err: String(e.message).slice(0, 120) }; log('Splits unavailable: ' + e.message); }
   }
   // keep storage small: drop detail older than 120 days
