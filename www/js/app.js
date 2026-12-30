@@ -18,6 +18,7 @@ import { appReady, checkForUpdate, nativeVersion } from './updater.js';
 import { pushToIntervals, thresholdPaceLabel, workoutText } from './intervals.js';
 import { sessionBrief } from './brief.js';
 import { normalizeSession, prescription, overPlan, underPlan } from './session.js';
+import { recoveryRead } from './recovery.js';
 // The session amount as it's prescribed: '35 min' for timed sessions, '6 km' otherwise
 const amt = (d) => prescription(d)?.label || '';
 import { store, today, addDays, mondayOf, fmtDate, daysBetween, fmtDuration, parseHms, round1, esc, DAY_NAMES, dayIndex, tap, buzz } from './util.js';
@@ -79,7 +80,7 @@ const S = {
   leakLog: store.get('leakLog', {}),
   hrvHist: store.get('hrvHist', {}),
   vo2Hist: store.get('vo2Hist', {}),
-  rhrHist: store.get('rhrHist', {}), rpe: store.get('rpe', {}), missWhy: store.get('missWhy', {}), sleepFeel: store.get('sleepFeel', {}), runPain: store.get('runPain', {}),
+  rhrHist: store.get('rhrHist', {}), rpe: store.get('rpe', {}), missWhy: store.get('missWhy', {}), sleepFeel: store.get('sleepFeel', {}), unwell: store.get('unwell', {}), runPain: store.get('runPain', {}),
   pauses: store.get('pauses', []),
   predHist: store.get('predHist', {}),
   weekFeel: store.get('weekFeel', {}),
@@ -106,7 +107,7 @@ async function doPush(manual) {
 const save = () => {
   schedulePush();
   store.set('settings', S.settings); store.set('activities', S.activities); store.set('recovery', S.recovery);
-  store.set('rhrHist', S.rhrHist); store.set('rpe', S.rpe); store.set('missWhy', S.missWhy); store.set('sleepFeel', S.sleepFeel); store.set('runPain', S.runPain);
+  store.set('rhrHist', S.rhrHist); store.set('rpe', S.rpe); store.set('missWhy', S.missWhy); store.set('sleepFeel', S.sleepFeel); store.set('unwell', S.unwell); store.set('runPain', S.runPain);
   store.set('plan', S.plan); store.set('overrides', S.overrides); store.set('feel', S.feel); store.set('symptoms', S.symptoms); store.set('runWx', S.runWx); store.set('fuelLog', S.fuelLog); store.set('pfDone', S.pfDone); store.set('leakLog', S.leakLog); store.set('repAdj', S.repAdj); store.set('lastSync', S.lastSync); store.set('niggles', S.niggles); store.set('weights', S.weights); store.set('loads', S.loads); store.set('loadLog', S.loadLog); store.set('exNotes', S.exNotes); store.set('exTimes', S.times); store.set('fueled', S.fueled); store.set('prehabDone', S.prehabDone); store.set('runDetail', S.runDetail); store.set('runFuel', S.runFuel); store.set('dbHist', S.dbHist); store.set('sleepHist', S.sleepHist); store.set('alertsSeen', S.alertsSeen); store.set('sleepNights', S.sleepNights); store.set('express', S.express); store.set('sDone', S.sDone); store.set('busy', S.busy); store.set('drinks', S.drinks); store.set('hrvHist', S.hrvHist); store.set('vo2Hist', S.vo2Hist); store.set('pauses', S.pauses); store.set('predHist', S.predHist); store.set('weekFeel', S.weekFeel); store.set('exHist', S.exHist); store.set('raceKit', S.raceKit); store.set('pbs', S.pbs); store.set('sleepHist', S.sleepHist); store.set('mobility', S.mobility);
 };
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -883,12 +884,62 @@ async function syncRunDetails(log = () => {}) {
   Object.keys(S.runDetail).forEach((k) => { if (!ids.has(k)) delete S.runDetail[k]; });
   if (want.length) save();
 }
+// ---------- Recovery: one Coach card from HRV, resting HR and sleep ----------
+function recoveryNow() {
+  const t = today();
+  (S.recovery?.sleep || []).forEach((n) => { if (n.date && n.hours && !S.sleepNights[n.date]) S.sleepNights[n.date] = { hours: n.hours, score: n.score }; });
+  const last = (S.recovery?.hrv || []).slice(-1)[0];
+  const bRace = (S.settings.bRaces || []).filter((r) => r.date >= t).sort((a, b) => a.date.localeCompare(b.date))[0];
+  return recoveryRead({ t, addDays, daysBetween, fmtDate, hrvHist: S.hrvHist, hrvBase: last?.base, hrvStatus: last?.date === t ? last.status : null, rhrHist: S.rhrHist, sleepNights: S.sleepNights,
+    acts: S.activities, drinks: S.drinks, unwell: S.unwell, missWhy: S.missWhy, pauses: S.pauses, niggles: S.niggles, rpe: S.rpe, dayFor, bRace: bRace ? { date: bRace.date, name: bRace.name || 'your B race' } : null });
+}
+function recTrendHtml(R) {
+  const T = R.trend; const lbl = T.days.map((d) => fmtDate(d, { weekday: 'short' }));
+  const W = 320, H = 90, xs = (i) => 14 + i * (W - 28) / 6;
+  const days = `<div class="rs-d">${lbl.map((l) => `<span>${l}</span>`).join('')}</div>`;
+  const line = (vals, band, col, unit, lowBad) => {
+    const have = vals.filter((v) => v != null); if (have.length < 2) return '<p class="small muted">Not enough nights yet.</p>';
+    const lo = Math.min(...have, ...(band || [])) - 4, hi = Math.max(...have, ...(band || [])) + 4, y = (v) => 10 + (H - 20) * (1 - (v - lo) / (hi - lo));
+    const pts = vals.map((v, i) => (v == null ? null : [xs(i), y(v), v])).filter(Boolean); const lastP = pts[pts.length - 1];
+    return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${band ? `<rect x="0" y="${y(band[1]).toFixed(1)}" width="${W}" height="${(y(band[0]) - y(band[1])).toFixed(1)}" rx="6" fill="var(--done)" opacity=".16"/>` : ''}
+      <polyline fill="none" stroke="${col}" stroke-width="2.5" stroke-linejoin="round" points="${pts.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ')}"/>
+      ${pts.map((p, i) => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="${i === pts.length - 1 ? 5 : 3.5}" fill="${lowBad && band && p[2] < band[0] ? 'var(--warn)' : col}"/>`).join('')}
+      <text x="${(lastP[0] - 9).toFixed(1)}" y="${(lastP[1] - 9).toFixed(1)}" text-anchor="end" font-size="12" font-weight="700" fill="var(--text)">${lastP[2]} ${unit}</text></svg>${days}`;
+  };
+  const sl = T.sleep, max = Math.max(9, ...sl.filter(Boolean)), bw = (W - 6 * 8) / 7, yb = (v) => 10 + (H - 14) * (1 - v / max);
+  const bars = sl.some(Boolean) ? `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><line x1="0" x2="${W}" y1="${yb(7.5).toFixed(1)}" y2="${yb(7.5).toFixed(1)}" stroke="var(--muted)" stroke-dasharray="4 4"/>${sl.map((v, i) => (v ? `<rect x="${(i * (bw + 8)).toFixed(1)}" y="${yb(v).toFixed(1)}" width="${bw.toFixed(1)}" height="${(H - 4 - yb(v)).toFixed(1)}" rx="4" fill="${v >= 7.5 ? 'var(--blue)' : 'color-mix(in srgb, var(--blue) 45%, var(--panel2))'}"/>` : '')).join('')}</svg>${days}` : '<p class="small muted">No sleep data yet.</p>';
+  return `<div class="rs-ch"><div class="h">HRV overnight <span>${R.now.base ? `green = your normal (${R.now.base[0]}–${R.now.base[1]})` : 'ms'}</span></div>${line(T.hrv, R.now.base, 'var(--text)', 'ms', true)}</div>
+    <div class="rs-ch"><div class="h">Resting heart rate <span>${R.now.rhrBase ? `normal ${R.now.rhrBase} · lower is better` : 'lower is better'}</span></div>${line(T.rhr, null, 'var(--bad)', 'bpm')}</div>
+    <div class="rs-ch"><div class="h">Sleep <span>dashed line = 7.5 h</span></div>${bars}</div>`;
+}
+function recoveryHtml() {
+  const R = recoveryNow(); if (!R) return '';
+  const N = R.now; const t = today(); const seen = S.alertsSeen?.recovery === t;
+  const m = (v, unit, cls, lab) => `<div><b class="${cls}">${v ?? '–'}${v != null && unit ? ` ${unit}` : ''}</b><span>${lab}</span></div>`;
+  const metrics = `<div class="rc-m">${m(N.hrv, 'ms', N.base && N.hrv != null && N.hrv < N.base[0] ? 'down' : '', N.base ? `HRV · normal ${N.base[0]}–${N.base[1]}` : 'HRV')}
+    ${m(N.rhr, '', N.rhrDelta >= 5 ? 'down' : '', `Resting HR${N.rhrDelta != null ? ` · ${N.rhrDelta > 0 ? '+' : ''}${N.rhrDelta}` : ''}`)}
+    ${m(N.sleep, 'h', N.sleep == null ? '' : N.sleep >= 7 ? 'ok' : N.sleep < 6.5 ? 'down' : '', 'Sleep last night')}</div>`;
+  const details = `<details class="ba-why rc-more"><summary>${icon('info', 15)} Trend and reasons</summary>${recTrendHtml(R)}
+    ${R.reasons.length ? `<h4 class="rs-h">Likely reasons</h4>${R.reasons.map((x) => `<div class="rs-r"><i class="${x.good ? 'good' : 'bad'}">${icon(x.good ? 'check' : 'arrow-up', 14)}</i><div><b>${esc(x.h)}</b><span>${esc(x.p)}</span></div></div>`).join('')}` : ''}
+    <p class="fc-src">Sleep stages (REM, deep) are left out on purpose: watches estimate them from pulse and movement, and they're not reliable night to night. Total sleep is. HRV is read against your own normal range, never against other people.</p></details>`;
+  if (R.level === 'good' || seen) {
+    return `<section class="card body-alert rc-slim"><div class="ba-k">${icon('heart-pulse', 14)} Coach · recovery</div>
+      <div class="rc-line"><b>${R.level === 'good' ? 'Recovery is normal' : esc(R.title)}</b>${R.level !== 'good' ? `<span>${esc(R.call)}</span>` : ''}</div>${metrics}${details}</section>`;
+  }
+  return `<section class="card body-alert rc lv${R.level === 'watch' ? 1 : R.level === 'easy' ? 2 : 3}"><div class="ba-k">${icon('heart-pulse', 14)} Coach · recovery</div>
+    <b class="ba-t">${esc(R.title)}</b>${metrics}
+    <p class="ba-b"><b class="rc-call">${esc(R.call)}.</b> ${esc(R.detail)}</p>
+    ${R.why ? `<p class="ba-b">${esc(R.why)}</p>` : ''}${R.ifThen ? `<p class="ba-b rc-if">${esc(R.ifThen)}</p>` : ''}
+    ${details}
+    <div class="ba-btns">${R.swap ? `<button class="btn sm" data-rcswap="1">Make it easy</button>` : ''}<button class="btn ghost sm" id="rcOk">Got it</button></div>
+    ${R.swap ? '<button id="swapEasy" class="hidden"></button>' : ''}</section>`;
+}
 // ---------- Body alerts: sleep, recurring niggles, shoes ----------
 function bodyAlertsHtml() {
   const t = today(); const seen = S.alertsSeen || {};
   (S.recovery?.sleep || []).forEach((n) => { if (n.date && n.hours && !S.sleepNights[n.date]) S.sleepNights[n.date] = { hours: n.hours, score: n.score }; });
   const ctx = { t, sleepHist: S.sleepNights, acts: S.activities, niggles: S.niggles, daysBetween, addDays, fmtDate, seen, gear: S.recovery?.gear, symptoms: symOn() ? S.symptoms : null, sensitive: ['peri', 'post'].includes(S.settings.stage), day: dayFor(t) };
-  const list = [symOn() && symptomAlert(ctx), leaksOn() && pfPhysioAlert(ctx), niggleAlert(ctx), sleepAlert(ctx), symOn() && ironAlert(ctx), shoeAlert(ctx)].filter((a) => a && seen[a.key] !== t).slice(0, 2);
+  const list = [symOn() && symptomAlert(ctx), leaksOn() && pfPhysioAlert(ctx), niggleAlert(ctx), symOn() && ironAlert(ctx), shoeAlert(ctx)].filter((a) => a && seen[a.key] !== t).slice(0, 2);
   return list.map((a) => `<section class="card body-alert lv${a.level}"><div class="ba-k">${icon(a.key.startsWith('sleep') ? 'moon' : a.key.startsWith('shoe') ? 'footprints' : a.key.startsWith('sym') ? 'heart-pulse' : a.key === 'iron' || a.key === 'pfphysio' ? 'droplet' : 'triangle-alert', 14)} Coach</div>
     <b class="ba-t">${esc(a.title)}</b><p class="ba-b">${esc(a.body)}</p>
     <details class="ba-why"><summary>${icon('info', 15)} Why this matters</summary><p>${esc(a.why)}</p><p class="fc-src">${esc(a.src)}</p></details>
@@ -1569,7 +1620,7 @@ function morningSheet() {
   const init = S.weights[t] ?? (prevKey ? S.weights[prevKey] : 80);
   const lo = Math.max(30, Math.floor(init) - 20), hi = Math.min(250, Math.ceil(init) + 20), STEP = 12;
   let ticks = ''; for (let i = 0, n = Math.round((hi - lo) * 10); i <= n; i++) { const whole = i % 10 === 0, half = i % 5 === 0; ticks += `<i class="${whole ? 'w' : half ? 'h' : ''}">${whole ? `<span>${Math.round(lo + i / 10)}</span>` : ''}</i>`; }
-  const n0 = S.niggles[t]; let pain = n0?.pain ?? 0, area = n0?.area && n0.area !== 'None' ? n0.area : '', feel = S.sleepFeel[t] || 0, dr = S.drinks[t], val = init;
+  const n0 = S.niggles[t]; let pain = n0?.pain ?? 0, area = n0?.area && n0.area !== 'None' ? n0.area : '', feel = S.sleepFeel[t] || 0, dr = S.drinks[t], val = init, ill = S.unwell[t] ?? null;
   sheet(`<div class="sh-h">Morning check</div><div class="muted small">Weigh after the toilet, before food or drink.</div>
     <div class="mc-k">Weight</div>
     <div class="wd"><div class="wd-read"><button class="wd-nudge" data-n="-1">−</button><div><b id="wdV">${init.toFixed(1)}</b><span>kg</span></div><button class="wd-nudge" data-n="1">+</button></div>
@@ -1577,6 +1628,8 @@ function morningSheet() {
     <div class="mc-k">Pain or niggles <span id="pv">${pain}</span>/10</div>
     <div class="rpe-row mc-pain mc-sheet">${Array.from({ length: 11 }, (_, i) => `<button class="${pain === i ? 'on' : ''}" data-mp="${i}">${i}</button>`).join('')}</div>
     <div id="mcArea" class="${pain ? '' : 'hidden'}"><div class="chips">${NIGGLE_AREAS.map((a) => `<button class="chip ${area === a ? 'on' : ''}" data-area="${a}">${a}</button>`).join('')}</div></div>
+    <div class="mc-k">Feeling unwell?</div>
+    <div class="seg3">${[[0, 'No'], [1, 'Run-down'], [2, 'Sick']].map(([v, l]) => `<button class="pb ${ill === v ? 'on' : ''}" data-ill="${v}">${l}</button>`).join('')}</div>
     <div class="mc-k">How did you sleep?</div>
     <div class="seg5">${[1, 2, 3, 4, 5].map((v) => `<button class="pb ${feel === v ? 'on' : ''}" data-sf="${v}">${SLEEP_FEEL[v]}</button>`).join('')}</div>
     <div class="mc-k">Drinks last night</div>
@@ -1591,10 +1644,11 @@ function morningSheet() {
     pick('[data-area]', 'area', (v) => { area = v; });
     pick('[data-sf]', 'sf', (v) => { feel = +v; });
     pick('[data-dr]', 'dr', (v) => { dr = +v; });
+    pick('[data-ill]', 'ill', (v) => { ill = +v; });
     $('#mcSave').addEventListener('click', () => {
       if (pain && !area) return toast('Pick where it hurts');
       S.weights[t] = val; S.niggles[t] = pain ? { pain, area } : { pain: 0, area: 'None' };
-      if (feel) S.sleepFeel[t] = feel; if (dr != null) S.drinks[t] = dr;
+      if (feel) S.sleepFeel[t] = feel; if (dr != null) S.drinks[t] = dr; if (ill != null) S.unwell[t] = ill;
       save(); closeSheet(); render();
       if (pain >= 4) toast('Logged. Hard sessions for the next 3 days are now easy.', 4000);
       else if (symOn() && !S.symptoms[t]) symptomSheet();
@@ -1604,7 +1658,10 @@ function morningSheet() {
 function bodySheet() {
   const t = today(); const n = S.niggles[t];
   const yes = n && n.pain > 0;
-  sheet(`<div class="sh-h">Any niggles today?</div>
+  const ill = S.unwell[t] ?? 0;
+  sheet(`<div class="sh-h">Feeling unwell?</div>
+    <div class="seg3" style="margin-top:10px">${[[0, 'No'], [1, 'Run-down'], [2, 'Sick']].map(([v, l]) => `<button class="pb ${ill === v && S.unwell[t] != null ? 'on' : ''}" data-ill="${v}">${l}</button>`).join('')}</div>
+    <div class="sh-h" style="margin-top:18px">Any niggles today?</div>
     <div class="seg" style="margin-top:10px"><button class="pb ${n && !n.pain ? 'on' : ''}" id="bNo">No, all good</button><button class="pb ${yes ? 'on' : ''}" id="bYes">Yes</button></div>
     <div id="bMore" class="${yes ? '' : 'hidden'}"><div class="muted small" style="margin-top:14px">Where?</div>
       <div class="chips">${NIGGLE_AREAS.map((a) => `<button class="chip ${n?.area === a ? 'on' : ''}" data-area="${a}">${a}</button>`).join('')}</div>
@@ -1612,6 +1669,7 @@ function bodySheet() {
       <input type="range" min="1" max="10" value="${yes ? n.pain : 3}" id="pain" class="range">
       <button class="btn" id="bSave">Save</button></div>`, () => {
     let area = n?.area && n.area !== 'None' ? n.area : '';
+    $('#sheet-card').querySelectorAll('[data-ill]').forEach((b) => b.addEventListener('click', () => { S.unwell[t] = +b.dataset.ill; save(); $('#sheet-card').querySelectorAll('[data-ill]').forEach((x) => x.classList.toggle('on', x === b)); tap(); }));
     $('#bNo').addEventListener('click', () => { S.niggles[t] = { pain: 0, area: 'None' }; save(); closeSheet(); });
     $('#bYes').addEventListener('click', () => { $('#bMore').classList.remove('hidden'); $('#bYes').classList.add('on'); $('#bNo').classList.remove('on'); });
     $('#sheet-card').querySelectorAll('[data-area]').forEach((c) => c.addEventListener('click', () => { area = c.dataset.area; $('#sheet-card').querySelectorAll('[data-area]').forEach((x) => x.classList.toggle('on', x === c)); }));
@@ -1802,7 +1860,7 @@ function renderToday() {
     const justDone = allDone && store.get('doneShimmer') !== t; if (justDone) store.set('doneShimmer', t);
     html += `<section class="poster k-${d.kind}-art${allDone ? ' is-done' : ''}${justDone ? ' just-done' : ''}">${sceneHtml(d.kind)}
       <div class="p-top"><span>${dateLine}</span>${ring}</div>
-      ${r && r.level !== 'green' && !(dayFor(today())?.kind === 'rest' && !dayFor(today())?.strength) ? `<button class="p-ready ${r.level}" id="readyBtn">${icon('heart-pulse', 14)} ${r.level === 'red' ? 'Recovery day' : 'Go easier today'} ${icon('chevron-right', 13)}</button>` : ''}
+
       ${allDone ? `<h1>${esc(doneHead)}</h1>` : (() => { const h = headline(d); return `<h1${h.callout ? ' class="callout"' : ''}>${esc(h.text)}</h1>${h.sub ? `<p class="p-hsub">${esc(h.sub)}</p>` : ''}`; })()}
       ${allDone ? `<div class="p-meta done">${icon('check', 16)}<span>${esc(sessionLabel(d))}</span>${d.km ? `<b>${done} km</b>${main?.sec && main?.km ? `<span class="muted">${fmtPaceStr(main.sec / main.km)}/km</span>` : ''}${main?.hr ? `<span class="muted">HR ${main.hr}</span>` : ''}` : ''}${d.km && d.strength ? `<span class="muted">+ strength</span>` : ''}</div>`
       : `<div class="p-meta"><span class="dot k-${d.kind}"></span><span>${esc(d.title)}</span>${d.km ? `<b>${amt(d)}</b>` : ''}${targetText(d) ? `<span class="muted">${esc(targetText(d))}</span>` : ''}</div>`}
@@ -1819,11 +1877,9 @@ function renderToday() {
       ${(() => { const f = fuelPlan(d, latestWeight()); if (!f) return ''; const after = runDone || strDone; if (after && S.fueled[t]) return ''; return `<div class="p-fuel">${icon('utensils', 15)}<button class="p-fuel-t" id="fuelBtn"><b>${after ? 'Refuel' : 'Fuel'}</b> ${esc(f.short[after ? 1 : 0])}</button>${after ? `<button class="p-fuel-ok" id="ateBtn">${icon('check', 15)} Eaten</button>` : icon('chevron-right', 15)}</div>`; })()}
       ${d.strength && d.kind !== 'strength' && !allDone ? `<p class="p-sub2">${icon('dumbbell', 14)} Plus ${esc(d.strength.title)}</p>` : ''}
     </section>`;
-    if (r && r.level !== 'green' && isHard && !d.overridden) {
-      html += `<div class="line-item"><div><b>${r.level === 'red' ? 'Recovery is poor' : 'Recovery is down'}</b><div class="small muted">${esc(r.reasons.join(' · '))}</div></div><button class="btn ghost" id="swapEasy">Make it easy</button></div>`;
-    }
   }
   html += celebrateHtml;
+  html += safeHtml(recoveryHtml, 'recovery');
   if (leaksOn()) {
     const tr = leakTrend(S.leakLog, t, daysBetween);
     const ranToday = S.activities.some((a) => a.type === 'run' && a.date === t && a.km >= 2);
@@ -1897,6 +1953,8 @@ function renderToday() {
   $('#ringBtn')?.addEventListener('click', () => ringSheet(t, d));
   $('#msOk')?.addEventListener('click', () => { fresh.forEach((m) => { S.milestones[m.id] = today(); }); store.set('milestones', S.milestones); render(); });
   $('#readyBtn')?.addEventListener('click', () => readinessSheet(t, d, r));
+  document.querySelectorAll('[data-rcswap]').forEach((b) => b.addEventListener('click', () => $('#swapEasy').click()));
+  $('#rcOk')?.addEventListener('click', () => { (S.alertsSeen ||= {}).recovery = today(); save(); render(); });
   $('#swapEasy')?.addEventListener('click', () => {
     S.overrides[t] = { kind: 'easy', title: 'Easy run (recovery swap)', km: round1((d.km || 8) * 0.7), pace: 'easy', paceText: paceLabel(p, 'easy'), detail: 'Swapped for recovery. Move the hard session later in the week if you feel good.', strength: d.strength };
     save(); render(); toast('Today switched to easy');
