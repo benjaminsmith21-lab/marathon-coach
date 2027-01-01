@@ -1954,6 +1954,9 @@ function renderToday() {
   const pStreak = streak((x) => S.mobility[x]);
   html += `<div class="line-item"><div><b>${esc(mobName())}</b>${unfilteredOn() && !S.mobility[t] ? `<div class="pli-uf">${esc(pliLine(t))}</div>` : ''}<div class="small muted">Focus on ${esc(mobilityFocus(d))}${pStreak ? ` · ${icon('flame', 13, 'flame')} ${pStreak} days` : ''}</div></div><button class="btn ${S.mobility[t] ? 'done' : 'ghost'}" id="mobDone">${S.mobility[t] ? icon('check', 16) + ' Done' : 'Mark done'}</button></div>`;
   }
+  // Monthly waist: appears once a month has passed since the last measurement and stays until it's logged
+  if (waistDue()) { const wl = Object.keys(S.waist || {}).sort().pop();
+    html += `<div class="line-item"><div><b>Waist check</b><div class="small muted">${wl ? `Monthly. Last: ${S.waist[wl]} cm on ${fmtDate(wl, { day: 'numeric', month: 'short' })}` : 'Once a month, same spot and time of day'}</div></div><button class="btn ghost" id="waistToday" style="width:auto;margin:0">Measure</button></div>`; }
   // Weekly check-in
   const dow = dayIndex(t);
   // (weekly check-in now lives at the top of Progress on Sundays and Mondays)
@@ -2011,6 +2014,7 @@ function renderToday() {
   $('#ciW')?.addEventListener('click', weightSheet);
   $('#ciB')?.addEventListener('click', bodySheet);
   $('#ciD')?.addEventListener('click', drinksSheet);
+  $('#waistToday')?.addEventListener('click', waistSheet);
   view.querySelectorAll('[data-checkin2]').forEach((b) => b.addEventListener('click', () => copyCheckin(b.dataset.checkin2)));
   $('#mobDone')?.addEventListener('click', () => pliDone(t));
   $('#rebuild')?.addEventListener('click', () => { buildPlan({ keepHistory: true }); render(); toast('Plan rebuilt from current fitness'); });
@@ -2391,12 +2395,18 @@ function pqBodyHtml() {
     : pct < 0.25 ? 'Holding steady. That\'s fine during a marathon build; the bigger body push fits best after race day.'
     : `Up about ${Math.round(rate * 10) / 10} kg a week lately. Worth a look at food on rest days.`;
   const wDates = Object.keys(S.waist || {}).sort(); const wLast = wDates[wDates.length - 1]; const wPrev = wDates[wDates.length - 2];
-  const month = t.slice(0, 7); const due = !wLast || wLast.slice(0, 7) !== month;
+  const due = waistDue();
   return `<section class="pq"><div class="pq-k">Body <span>7-day average</span></div><div class="pq-q">Is my body moving the right way?</div>
     ${now != null ? `<div class="pq-big"><b>${now.toFixed(1)}</b><span class="u">kg</span>${since != null && firstI < N - 14 ? `<span class="tr flat">${since > 0 ? '+' : since < 0 ? '−' : '±'}${Math.abs(since).toFixed(1)} kg since ${fmtDate(days[firstI], { month: 'short' })}</span>` : ''}</div>` : ''}
     <p class="pq-sub">${words}${now != null ? ' Dots are daily weigh-ins; the line is what counts.' : ''}</p>
     ${(() => { const k0 = Math.max(0, daily.findIndex((v) => v != null)); return pqChart(avg.slice(k0), { dots: daily.slice(k0), col: 'var(--blue)', fmt: (v) => v.toFixed(1), labels: monthTicks(days[k0], t) }); })()}
     <div class="pq-nudge ${due ? 'due' : ''}"><span><b>Waist${wLast ? ` · ${S.waist[wLast]} cm` : ''}</b><br><span class="small muted">${wLast ? `Measured ${fmtDate(wLast, { day: 'numeric', month: 'short' })}${wPrev ? ` · ${S.waist[wLast] - S.waist[wPrev] > 0 ? '+' : ''}${Math.round((S.waist[wLast] - S.waist[wPrev]) * 10) / 10} cm since ${fmtDate(wPrev, { month: 'short' })}` : ''}. ` : ''}${due ? 'Once a month is enough.' : 'Next one next month.'}</span></span>${due ? '<button id="waistBtn">Measure</button>' : ''}</div></section>`;
+}
+// Due when there's no measurement yet, or it's been a calendar month since the last one (2 Jan → 2 Feb)
+function waistDue() {
+  const last = Object.keys(S.waist || {}).sort().pop(); if (!last) return true;
+  const d = new Date(last + 'T12:00'); const m = new Date(d.getFullYear(), d.getMonth() + 1, Math.min(d.getDate(), new Date(d.getFullYear(), d.getMonth() + 2, 0).getDate()), 12);
+  return today() >= m.toISOString().slice(0, 10);
 }
 function waistSheet() {
   // Same dial as the morning weigh-in: drag the tape or nudge in 0.5 cm steps, with a tick of haptic feedback
