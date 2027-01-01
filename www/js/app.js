@@ -1356,6 +1356,7 @@ function newMilestones() {
 // ---------- Sheets (bottom drawers) ----------
 function runCoach(d, date) {
   if (!d?.km) return null;
+  if (d.kind === 'race') { const rc = raceCoach(date); if (rc) return rc; }
   const cat = (x) => !x ? 'easy' : /hill repeats|\bhills\b/i.test(x.title) ? 'hills' : x.kind === 'long' || x.kind === 'race' ? 'long' : ['quality', 'mp'].includes(x.kind) ? 'quality' : 'easy';
   const mine = cat(d);
   const label = { long: 'long run', hills: 'hill session', quality: 'hard session', easy: 'easy run' }[mine];
@@ -1365,13 +1366,14 @@ function runCoach(d, date) {
   const cap = mine === 'long' ? hrCaps().long : hrCaps().easy;
   const P = planPaces();
   const lines = [];
+  const dayWord = date === today() ? 'Today' : date === addDays(today(), 1) ? 'Tomorrow' : 'On the day';
   let head = { long: `${d.km} km. Slow is the point.`, hills: 'Push up, walk down.', quality: 'Controlled hard. Not a race.', easy: 'Easy means easy.' }[mine];
   if (last) {
     const when = fmtDate(last.date, { weekday: 'short', day: 'numeric', month: 'short' });
     const pace = last.sec / last.km;
     const bits = [];
     if (mine !== 'quality' && mine !== 'hills' && last.hr) {
-      if (last.hr > cap + 2) { bits.push(`HR averaged ${last.hr}, ${last.hr - cap} over the ${cap} cap`); head = `Last ${label} was too hot. Fix it today.`; }
+      if (last.hr > cap + 2) { bits.push(`HR averaged ${last.hr}, ${last.hr - cap} over the ${cap} cap`); head = `Last ${label} was too hot. Fix it ${date === today() ? 'today' : 'this time'}.`; }
       else bits.push(`HR ${last.hr}, right where it should be`);
     }
     if (['easy', 'long'].includes(mine)) {
@@ -1384,9 +1386,9 @@ function runCoach(d, date) {
     if (last.cad && last.cad < tgt - 3) bits.push(`cadence ${last.cad} against a target of ${tgt}`);
     lines.push(`<b>Last ${label}</b> (${esc(when)}, ${last.km} km): ${bits.length ? esc(bits.join('; ').replace('; and ', ', and ')) + '.' : 'solid.'}`);
     // What to do differently
-    if (last.hr && last.hr > cap + 2 && ['easy', 'long'].includes(mine)) lines.push(`<b>Today:</b> start a full 20–30 s/km slower than feels right and walk any steep hill. The first 5 km decide your heart rate for the rest.`);
-    else if (last.cad && last.cad < tgt - 3) lines.push(`<b>Today:</b> quicker, shorter steps, especially in the second half when you tire and start to overstride. Aim for ${cadenceTarget(date)}.`);
-    else if (last.hr && last.hr <= cap) lines.push(`<b>Today:</b> repeat that. Boring and disciplined is exactly how races are built.`);
+    if (last.hr && last.hr > cap + 2 && ['easy', 'long'].includes(mine)) lines.push(`<b>${dayWord}:</b> start a full 20–30 s/km slower than feels right and walk any steep hill. The first 5 km decide your heart rate for the rest.`);
+    else if (last.cad && last.cad < tgt - 3) lines.push(`<b>${dayWord}:</b> quicker, shorter steps, especially in the second half when you tire and start to overstride. Aim for ${cadenceTarget(date)}.`);
+    else if (last.hr && last.hr <= cap) lines.push(`<b>${dayWord}:</b> repeat that. Boring and disciplined is exactly how races are built.`);
     // Trend, not a tally: read the runs newest first. A run of good ones after bad ones is progress and gets said as progress.
     if (['easy', 'long'].includes(mine)) {
       const withHr = same.filter((a) => a.hr).slice(0, 6);
@@ -1434,6 +1436,24 @@ function allRaces() {
   return out.sort((a, b) => a.date.localeCompare(b.date));
 }
 function raceWeekRace(t = today()) { return allRaces().find((r) => r.date >= t && daysBetween(t, r.date) <= 7) || null; }
+// Race day coach: nothing about past training runs. Pacing and fuel come from the same race plan as the Race plan sheet.
+function raceCoach(date) {
+  const race = allRaces().find((r) => r.date === date); if (!race) return null;
+  let plan = null; try { plan = racePlan(race, { weight: latestWeight(), fasted: !!S.settings.fasted, maxHr: maxHrEst(), fuelStyle: raceSetup(race).fuel, carry: raceSetup(race).carry, diy: DIY_DRINK_NOW() }); } catch { /* plan needs a goal */ }
+  const A = allRaces().filter((r) => !r.isB && r.date > date)[0] || allRaces().find((r) => !r.isB);
+  const lines = [];
+  const head = race.isB ? 'A hard day out, not the main event.' : 'The work is done. Run the plan.';
+  if (race.isB) lines.push(`<b>The point:</b> practise race morning, pacing and fuel under pressure${A ? `. ${esc(A.name)} is in ${Math.round(daysBetween(date, A.date) / 7)} weeks` : ''}, so finish feeling you had more to give. Walk the steep climbs; everyone around you will too.`);
+  else lines.push('<b>The first 10 km</b> should feel too easy. Almost every blown marathon is lost here, not in the last 10.');
+  if (plan?.pacing?.note) lines.push(`<b>Pacing:</b> ${esc(plan.pacing.note)}`);
+  const mins = (x) => { const p = String(x).split(':').map(Number); return p.length === 3 ? p[0] * 60 + p[1] : p[0]; };
+  const gels = (plan?.fuel?.rows || []).filter((r) => /gel/i.test(r[2] || '') && /^\d/.test(r[0])).map((r) => mins(r[0]));
+  const gap = gels.length > 1 ? Math.round((gels[gels.length - 1] - gels[0]) / (gels.length - 1)) : null;
+  lines.push(`<b>Fuel:</b> ${gels.length ? `first gel at ${gels[0]} min${gap ? `, then about every ${gap} min (${gels.length} in all)` : ''}, with a few mouthfuls of water. ` : ''}Exactly what you practised on long runs: take it on time, before you feel you need it. Full timings are under Race plan.`);
+  lines.push('<b>Nothing new today.</b> Shoes, socks, breakfast, gels and drink have all been tested in training. Keep it that way.');
+  if (!race.isB) lines.push('<b>After 30 km</b> it will hurt, and that\'s normal, not a signal to stop. Tall, quick steps, relaxed hands, one kilometre at a time.');
+  return { head, lines, hasHistory: true };
+}
 function racePlanSheet(race, tab = 'pace') {
   const plan = racePlan(race, { weight: latestWeight(), fasted: !!S.settings.fasted, maxHr: maxHrEst(), fuelStyle: raceSetup(race).fuel, carry: raceSetup(race).carry, diy: DIY_DRINK_NOW() });
   const kitDone = S.raceKit[race.date] || {};
