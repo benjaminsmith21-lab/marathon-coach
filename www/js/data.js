@@ -283,6 +283,33 @@ export async function gget(path, params, raw = false) {
 // Raw response, for probing which Garmin routes answer (status only)
 export async function gprobe(path, params) { try { const t = await gget(path, params, true); return `OK (${(t || '').length} bytes)`; } catch (e) { return (String(e.message).match(/→ (\d+)/) || [])[1] || String(e.message).slice(0, 40); } }
 
+// Resting heart rate: try each Garmin route that carries it until one answers. Returns [{date, v}] newest last.
+export const RHR_ROUTES = (dn, d, from) => [
+  ['wellness metric', dn && `/userstats-service/wellness/daily/${encodeURIComponent(dn)}`, { fromDate: from, untilDate: d, metricId: 60 }, 'range'],
+  ['daily heart rate', dn && `/wellness-service/wellness/dailyHeartRate/${encodeURIComponent(dn)}`, { date: d }, 'day'],
+  ['daily heart rate (no name)', '/wellness-service/wellness/dailyHeartRate', { date: d }, 'day'],
+  ['daily summary', dn && `/usersummary-service/usersummary/daily/${encodeURIComponent(dn)}`, { calendarDate: d }, 'day'],
+  ['daily summary (no name)', '/usersummary-service/usersummary/daily', { calendarDate: d }, 'day'],
+  ['sleep data', dn && `/wellness-service/wellness/dailySleepData/${encodeURIComponent(dn)}`, { date: d }, 'day'],
+].filter((r) => r[1]);
+const rhrOf = (j) => j?.restingHeartRate ?? j?.restingHeartRateValue ?? j?.dailySleepDTO?.restingHeartRate ?? null;
+export async function fetchRhr(end, dn) {
+  const tried = [];
+  for (const [name, path, q, kind] of RHR_ROUTES(dn, end, addDays(end, -34))) {
+    try {
+      if (kind === 'range') {
+        const w = await gget(path, q); const arr = w?.allMetrics?.metricsMap?.WELLNESS_RESTING_HEART_RATE || [];
+        const list = arr.map((x) => ({ date: x.calendarDate, v: Math.round(x.value) })).filter((x) => x.date && x.v);
+        if (list.length) return { list, src: name, tried }; tried.push(`${name}: empty`); continue;
+      }
+      const first = rhrOf(await gget(path, q)); if (!first) { tried.push(`${name}: no value`); continue; }
+      const list = [{ date: end, v: first }];
+      for (let k = 1; k < 14; k++) { const d = addDays(end, -k); try { const v = rhrOf(await gget(path, { ...q, [Object.keys(q)[0]]: d })); if (v) list.unshift({ date: d, v }); } catch { break; } }
+      return { list, src: name, tried };
+    } catch (e) { tried.push(`${name}: ${(String(e.message).match(/→ (\d+)/) || [])[1] || 'failed'}`); }
+  }
+  return { list: [], src: null, tried };
+}
 export async function syncGarmin(log = () => {}) {
   const end = today();
   const start = addDays(end, -270); // 9 months: enough history to find recent races
@@ -323,23 +350,13 @@ export async function syncGarmin(log = () => {}) {
     debug.rhr = Array.isArray(rh) ? rh.slice(-1) : rh;
     recovery.rhr = firstArray(rh).map((x) => ({ date: x.calendarDate, v: x.values?.restingHR ?? x.restingHeartRate ?? null })).filter((x) => x.date && x.v);
   } catch (e) { log('Resting HR unavailable: ' + e.message); }
-  // Fallbacks: the stats route doesn't answer for every account. Try the wellness metric, then the daily summary.
+  // Fallbacks: the stats route doesn't answer for every account. The display name comes from the activity list
+  // (ownerDisplayName), since the profile route doesn't answer for some accounts either.
   if (!(recovery.rhr || []).length) {
-    let dn = null; try { const p = await gget('/userprofile-service/socialProfile'); dn = p?.displayName || p?.userName || null; } catch { /* no profile */ }
-    if (dn) {
-      try {
-        const w = await gget(`/userstats-service/wellness/daily/${encodeURIComponent(dn)}`, { fromDate: addDays(end, -34), untilDate: end, metricId: 60 });
-        const arr = w?.allMetrics?.metricsMap?.WELLNESS_RESTING_HEART_RATE || [];
-        recovery.rhr = arr.map((x) => ({ date: x.calendarDate, v: Math.round(x.value) })).filter((x) => x.date && x.v);
-        debug.rhrSrc = 'wellness';
-      } catch (e) { log('Resting HR (wellness) unavailable: ' + e.message); }
-      if (!(recovery.rhr || []).length) {
-        const out = [];
-        for (let k = 0; k < 7; k++) { const d = addDays(end, -k); try { const u = await gget(`/usersummary-service/usersummary/daily/${encodeURIComponent(dn)}`, { calendarDate: d }); if (u?.restingHeartRate) out.push({ date: d, v: u.restingHeartRate }); } catch { break; } }
-        if (out.length) { recovery.rhr = out; debug.rhrSrc = 'summary'; }
-      }
-    }
+    const dn = raw.find((a) => a?.ownerDisplayName)?.ownerDisplayName || await (async () => { try { const p = await gget('/userprofile-service/socialProfile'); return p?.displayName || null; } catch { return null; } })();
+    const r = await fetchRhr(end, dn); recovery.rhr = r.list; debug.rhrSrc = r.src; debug.rhrTried = r.tried;
   }
+
   try {
     // Shoes: Garmin gear with distance logged (needs the profile id first)
     const prof = await gget('/userprofile-service/socialProfile');

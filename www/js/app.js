@@ -28,7 +28,7 @@ const structured = (d) => ['reps', 'cont'].includes(parseWork(d)?.type);
 import { scienceHtml } from './science.js';
 import { buildFocus, buildStrengthFocus } from './focus.js';
 import { sleepAlert, niggleAlert, shoeAlert, symptomAlert, ironAlert, SYMPTOMS, symLabel, pfPhysioAlert, leakTrend } from './wellness.js';
-import { fetchRunDetail, gprobe, gget, syncGarmin, syncStrava, parseCsv, mergeActivities, fitnessFrom, kmOnDate, strengthOnDate, readiness, stravaAuthUrl, stravaExchange, STRAVA_REDIRECT } from './data.js';
+import { fetchRunDetail, gprobe, gget, RHR_ROUTES, syncGarmin, syncStrava, parseCsv, mergeActivities, fitnessFrom, kmOnDate, strengthOnDate, readiness, stravaAuthUrl, stravaExchange, STRAVA_REDIRECT } from './data.js';
 import { startPickers } from './picker.js';
 import { sharePicker } from './share.js';
 import { SCENES } from './scenes.js';
@@ -2470,12 +2470,10 @@ function renderData() {
       for (const [nm, path, q] of [['summary', `/activity-service/activity/${id}`], ['details', `/activity-service/activity/${id}/details`, { maxChartSize: 100 }], ['splits', `/activity-service/activity/${id}/splits`], ['typed splits', `/activity-service/activity/${id}/typedsplits`], ['TCX export', `/download-service/export/tcx/activity/${id}`], ['GPX export', `/download-service/export/gpx/activity/${id}`], ['original file', `/download-service/files/activity/${id}`]])
         lines.push(`${nm}: ${await gprobe(path, q)}`);
     }
-    { const dn = await (async () => { try { const p = await gget('/userprofile-service/socialProfile'); return p?.displayName || p?.userName || null; } catch { return null; } })(); const e = today(), b = addDays(e, -6);
-      lines.push('', `Resting heart rate routes (synced days on phone: ${Object.keys(S.rhrHist).length}):`);
+    { const dn = store.get('garminDebug')?.sampleActivity?.ownerDisplayName || null; const e = today(), b = addDays(e, -6);
+      lines.push('', `Resting heart rate (days on phone: ${Object.keys(S.rhrHist).length}${store.get('garminDebug')?.rhrSrc ? `, from ${store.get('garminDebug').rhrSrc}` : ''}). Display name: ${dn ? 'found' : 'not in activity list'}`);
       lines.push(`stats: ${await gprobe(`/usersummary-service/stats/heartRate/daily/${b}/${e}`)}`);
-      lines.push(`sleep list has RHR: ${(S.recovery?.sleep || []).some((x) => x.rhr) ? 'yes' : 'no'}`);
-      if (dn) { lines.push(`wellness: ${await gprobe(`/userstats-service/wellness/daily/${encodeURIComponent(dn)}`, { fromDate: b, untilDate: e, metricId: 60 })}`); lines.push(`daily summary: ${await gprobe(`/usersummary-service/usersummary/daily/${encodeURIComponent(dn)}`, { calendarDate: e })}`); }
-      else lines.push('profile: no display name'); }
+      for (const [nm, path, q] of RHR_ROUTES(dn, e, b)) lines.push(`${nm}: ${await gprobe(path, q)}`); }
     out.textContent = lines.join('\n') + '\n\nScreenshot this for Claude.';
   });
   $('#waistBtn')?.addEventListener('click', waistSheet);
