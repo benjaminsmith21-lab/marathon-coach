@@ -852,6 +852,8 @@ function carbsPerHour(a) { const f = S.fuelLog[a?.date]; if (!f || !a?.sec) retu
 // The heart-rate cap a run was meant to stay under (easy or long), or null for sessions without one
 // One-time: runs that failed while Garmin's details route was down get fetched again (now via the TCX fallback)
 if (store.get('detailRetryV') == null || store.get('detailRetryV') < 3) { Object.keys(S.runDetail).forEach((k) => { if (S.runDetail[k]?.fail) delete S.runDetail[k]; }); store.set('runDetail', S.runDetail); store.set('detailRetryV', 3); }
+// One-time: turn on the alcohol-free year, starting the day after the last logged drink (editable in Settings → Habits)
+if (!S.settings.afYear && !store.get('afYearSet')) { const lastWet = Object.keys(S.drinks || {}).filter((d) => S.drinks[d] > 0).sort().pop(); if (lastWet && lastWet >= '2026-12-01') { S.settings.afYear = { start: addDays(lastWet, 1) }; store.set('settings', S.settings); } store.set('afYearSet', 1); }
 // v4: re-read the last 3 weeks so hill reps use the new climb finder
 if (store.get('detailRetryV') < 4) { const cut = Date.now() - 21 * 864e5; (S.activities || []).forEach((r) => { if (new Date(r.date).getTime() >= cut) delete S.runDetail[r.id]; }); store.set('runDetail', S.runDetail); store.set('detailRetryV', 4); }
 function capFor(a) { const d = dayFor(a.date); if (!d || !['easy', 'long'].includes(d.kind) || /hill repeats/i.test(d.title || '')) return null; const c = hrCaps(); return d.kind === 'long' ? c.long : c.easy; }
@@ -1151,6 +1153,7 @@ function checkinText(mon) {
   { const races = [...(S.settings.bRaces || []).filter((b) => b.date), ...(S.settings.raceDate && !S.settings.noRace ? [{ date: S.settings.raceDate, name: raceName() }] : [])].filter((r) => r.date > sun).sort((a, b) => a.date.localeCompare(b.date));
     if (races.length) L.push(`Countdown: ${races.map((r) => { const dd = daysBetween(sun, r.date); return `${r.name}: ${dd >= 14 ? `${Math.round(dd / 7)} weeks` : `${dd} days`}`; }).join(' · ')}`); }
   { const m = checkinGaps(mon); if (m.data.length) L.push(`MISSING DATA (resync before trusting these): ${m.data.join('; ')}`); if (m.log.length) L.push(`NOT LOGGED: ${m.log.join('; ')}`); }
+  { const a = afStats(); if (a.year) L.push(`Alcohol-free year: day ${a.year.day} of 365, current streak ${a.streak}, longest ${a.longest}${a.year.slips ? `, ${a.year.slips} slip${a.year.slips > 1 ? 's' : ''} so far` : ', no slips'}.`); }
   L.push('(Drinks are logged the morning after; they are shown against the night they were drunk.)');
   L.push('');
   weekDays(w).forEach((d, i) => {
@@ -1705,7 +1708,8 @@ function drinksSheet() {
   sheet(`<div class="sh-h">Drinks last night?</div>
     <div class="seg3" style="margin-top:12px">${[[0, 'None'], [1, '1–2'], [3, '3+']].map(([v, l]) => `<button class="pb big ${S.drinks[t] === v ? 'on' : ''}" data-dr="${v}">${l}</button>`).join('')}</div>
     <div class="muted small" style="margin-top:12px">${dryHtml()}</div>`, () => {
-    $('#sheet-card').querySelectorAll('[data-dr]').forEach((b) => b.addEventListener('click', () => { S.drinks[t] = +b.dataset.dr; save(); closeSheet(); }));
+    $('#sheet-card').querySelectorAll('[data-dr]').forEach((b) => b.addEventListener('click', () => { S.drinks[t] = +b.dataset.dr; save(); closeSheet();
+      if (S.settings.afYear?.start && +b.dataset.dr > 0) toast('Logged, honestly. One night doesn\'t undo the year: pick it back up today.', 5000); }));
   });
 }
 function warmupSheet(w) {
@@ -1917,7 +1921,7 @@ function renderToday() {
   if (!(tw != null && tn != null && td != null)) html += `<h2>Morning check-in</h2><div class="checkin">
     <button class="ci ${tw != null ? 'ok' : ''}" id="ciW">${icon('scale', 20)}<span class="ci-k">Weight</span><b>${tw != null ? tw.toFixed(1) : 'Log'}</b></button>
     <button class="ci ${tn != null ? (tn.pain >= 4 || S.unwell[today()] === 2 ? 'bad' : 'ok') : ''}" id="ciB">${icon('heart-pulse', 20)}<span class="ci-k">Body</span><b>${tn == null ? 'Check' : tn.pain ? `${esc(tn.area.split(' ')[0])} ${tn.pain}` : S.unwell[today()] === 2 ? 'Sick' : S.unwell[today()] === 1 ? 'Run-down' : 'Good'}</b></button>
-    <button class="ci ${td != null ? 'ok' : ''}" id="ciD">${icon('wine', 20)}<span class="ci-k">Drinks</span><b>${td == null ? 'Log' : td === 0 ? 'None' : td === 1 ? '1–2' : '3+'}</b></button>
+    <button class="ci ${td != null ? 'ok' : ''}" id="ciD">${icon('wine', 20)}<span class="ci-k">Drinks</span><b>${td == null ? 'Log' : td === 0 ? (S.settings.afYear?.start ? `Day ${afStats().year.day}` : 'None') : td === 1 ? '1–2' : '3+'}</b></button>
   </div>`;
   if (an && !(tn && tn.pain >= 4)) html += `<p class="inline-warn">${icon('triangle-alert', 15)} ${esc(an.area)} ${an.pain}/10 logged recently. The next few days are adjusted.</p>`;
   html += safeHtml(bodyAlertsHtml, 'alerts');
@@ -2394,16 +2398,16 @@ function pqConsistencyHtml() {
   });
   const all = weeks.flatMap((w) => [...w.r, ...w.st]); const did = all.filter(Boolean).length;
   const dots = (w) => `<div class="pq-dots">${w.r.filter(Boolean).map(() => '<i></i>').join('')}${w.st.filter(Boolean).map(() => '<i class="s"></i>').join('')}${[...w.r, ...w.st].filter((x) => !x).map(() => '<i class="m"></i>').join('')}</div>`;
-  // Alcohol: a streak counts logged dry days; an unlogged day doesn't break it or extend it
-  const dry = (d) => S.drinks[d] === 0; const wet = (d) => S.drinks[d] > 0;
-  let streak = 0; for (let i = S.drinks[t] == null ? 1 : 0; i < 400; i++) { const d = addDays(t, -i); if (wet(d)) break; if (dry(d)) streak++; else if (i > 1) break; }
-  let longest = 0, run = 0; for (let i = 365; i >= 0; i--) { const d = addDays(t, -i); if (wet(d)) run = 0; else if (dry(d)) { run++; longest = Math.max(longest, run); } }
-  const y0 = t.slice(0, 4) + '-01-01'; const yDays = daysBetween(y0, t) + 1; const yDry = Array.from({ length: yDays }, (_, i) => addDays(y0, i)).filter(dry).length;
+  const af = afStats(); const { streak, longest } = af;
+  const y0 = t.slice(0, 4) + '-01-01'; const yDays = daysBetween(y0, t) + 1; const yDry = Array.from({ length: yDays }, (_, i) => addDays(y0, i)).filter((d) => S.drinks[d] === 0).length;
   return `<section class="pq"><div class="pq-k">Consistency <span>last 4 weeks</span></div><div class="pq-q">Am I doing the work?</div>
     <div class="pq-big"><b>${did}</b><span class="u">of ${all.length} sessions done</span></div>
     <div class="pq-wk">${weeks.map((w, i) => `<div>${dots(w)}<span>${i === 3 ? 'this week' : fmtDate(w.m, { day: 'numeric', month: 'short' })}</span></div>`).join('')}</div>
     <p class="pq-sub pq-key"><i></i> runs <i class="s"></i> strength <i class="m"></i> missed</p>
-    <div class="pq-split"><div><b>${streak} day${streak === 1 ? '' : 's'}</b><span>Alcohol-free streak · longest ${longest}</span></div><div><b>${yDry} of ${yDays}</b><span>Alcohol-free days in ${t.slice(0, 4)}</span></div></div>
+    <div class="pq-split">${af.year ? `<div><b>Day ${af.year.day}</b><span>of 365 alcohol-free · ${af.year.left} to go</span></div>
+      ${af.year.slips ? `<div><b>${streak} day${streak === 1 ? '' : 's'}</b><span>Current streak · longest ${longest} · ${af.year.slips} slip${af.year.slips > 1 ? 's' : ''}</span></div>` : `<div><b>No slips</b><span>Finishes ${fmtDate(af.year.end, { day: 'numeric', month: 'short', year: 'numeric' })}</span></div>`}`
+      : `<div><b>${streak} day${streak === 1 ? '' : 's'}</b><span>Alcohol-free streak · longest ${longest}</span></div><div><b>${yDry} of ${yDays}</b><span>Alcohol-free days in ${t.slice(0, 4)}</span></div>`}</div>
+    ${af.year ? `<div class="af-bar"><i style="width:${Math.round(af.year.day / 365 * 100)}%"></i></div>` : ''}
     ${drinkImpactHtml() ? `<details class="pq-more"><summary>${icon('chevron-right', 15)} Alcohol vs your recovery</summary>${drinkImpactHtml().replace(/^<h2>[^<]*<\/h2>/, '')}</details>` : ''}</section>`;
 }
 function renderData() {
@@ -2473,7 +2477,19 @@ function renderData() {
 function actRow(a) {
   return `<div class="act-row"><span class="muted">${fmtDate(a.date, { day: 'numeric', month: 'short' })}</span><span>${esc(a.name || a.type)}${a.hr ? ` <span class="muted small">· HR ${a.hr}</span>` : ''}</span><b>${a.km ? a.km + ' km' : fmtDuration(a.sec)}</b></div>`;
 }
+// Alcohol-free year: streak, longest, and progress towards 365 days from the chosen start.
+// A streak counts logged dry days; a day not logged neither breaks nor extends it.
+function afStats() {
+  const t = today(); const yr = S.settings.afYear; const dry = (d) => S.drinks[d] === 0, wet = (d) => S.drinks[d] > 0;
+  let streak = 0; for (let i = S.drinks[t] == null ? 1 : 0; i < 800; i++) { const d = addDays(t, -i); if (wet(d)) break; if (dry(d)) streak++; else if (i > 1) break; }
+  let longest = 0, run = 0; for (let i = 730; i >= 0; i--) { const d = addDays(t, -i); if (wet(d)) run = 0; else if (dry(d)) { run++; longest = Math.max(longest, run); } }
+  if (!yr?.start) return { streak, longest, year: null };
+  const day = Math.max(0, daysBetween(yr.start, t) + 1); const end = addDays(yr.start, 364);
+  const span = Array.from({ length: Math.min(day, 365) }, (_, i) => addDays(yr.start, i));
+  return { streak, longest, year: { start: yr.start, end, day: Math.min(day, 365), dry: span.filter(dry).length, slips: span.filter(wet).length, left: Math.max(0, daysBetween(t, end)) } };
+}
 function dryHtml() {
+  const a = afStats(); if (a.year) return `Day <b>${a.year.day}</b> of 365 · streak ${a.streak} · finishes ${fmtDate(a.year.end, { day: 'numeric', month: 'short', year: 'numeric' })}`;
   const mon = mondayOf(today()); const tgt = +S.settings.dryTarget || 5;
   let dry = 0;
   for (let i = 0; i < 7; i++) { const dt = addDays(mon, i); if (dt > today()) break; if (S.drinks[dt] === 0) dry++; }
@@ -2556,7 +2572,7 @@ function setSummary(k) {
   if (k === 'fitness') { try { return `Easy runs under ${hrCaps().easy} bpm`; } catch { return 'Heart rate and baseline'; } }
   if (k === 'profile') { const a = ageOn(today(), s); return [s.name, a ? `${a}` : '', s.sex === 'f' ? 'Female' : s.sex === 'm' ? 'Male' : ''].filter(Boolean).join(' · ') || 'Name, age, what matters'; }
   if (k === 'equipment') { const kb = kbList(); const e = s.equip || {}; return [kb.length ? `Kettlebells ${kb[0]}–${kb[kb.length - 1]} kg` : '', e.db ? 'dumbbells' : '', e.mini || e.bands ? 'bands' : ''].filter(Boolean).join(', ').replace(/^./, (c) => c.toUpperCase()) || 'What you train with'; }
-  if (k === 'habits') return `${s.dryTarget || 5} alcohol-free nights a week`;
+  if (k === 'habits') return s.afYear?.start ? `Alcohol-free year · day ${afStats().year.day} of 365` : `${s.dryTarget || 5} alcohol-free nights a week`;
   if (k === 'coach') return `${{ more: 'Teach me', balanced: 'Balanced', less: 'Essentials' }[s.coachDetail || 'more']}${(s.tone || 'standard') === 'unfiltered' ? ' · Unfiltered' : ''}`;
   if (k === 'reminders') { const n = { ...DEFAULT_NOTIFY, ...(s.notify || {}) }; return n.on ? `On · ${NOTIFY_TYPES.filter(([t]) => n[t]?.on).length} types` : 'Off'; }
   if (k === 'connections') { const c = [store.get('garminKey') && 'Garmin', store.get('intervalsKey') && 'Intervals.icu'].filter(Boolean); return c.length ? `${c.join(' + ')} connected` : 'Connect Garmin'; }
@@ -2655,7 +2671,10 @@ function renderSettings() {
       body += `<div class="card"><div class="row between"><div><b>Reminders</b><div class="small muted">${notifyAvailable() ? 'Notifications on this phone' : 'Only works in the Android app'}</div></div><button class="toggle ${n.on ? 'on' : ''}" id="ntOn" aria-label="Reminders on"><i></i></button></div></div>
       ${n.on ? `<div class="card">${NOTIFY_TYPES.map(([k, l, sub]) => `<div class="nt-row"><button class="toggle sm ${n[k].on ? 'on' : ''}" data-nt="${k}"><i></i></button><div class="nt-t"><b>${l}</b><span>${sub}</span></div><input type="time" data-ntt="${k}" value="${n[k].t}"></div>`).join('')}</div>
       <button class="btn ghost" id="ntTest">Send a test notification</button>` : ''}`; }
-    if (pg === 'habits') body += `<div class="card"><label style="margin-top:0">Alcohol-free nights per week</label><select id="dryTarget">${[3, 4, 5, 6, 7].map((n) => `<option ${+s.dryTarget === n ? 'selected' : ''}>${n}</option>`).join('')}</select></div>`;
+    if (pg === 'habits') body += `<div class="card"><label style="margin-top:0">Alcohol goal</label>
+      <div class="seg" style="margin-top:8px"><button class="pb ${s.afYear?.start ? 'on' : ''}" id="afYearOn">A full year</button><button class="pb ${s.afYear?.start ? '' : 'on'}" id="afYearOff">Weekly target</button></div>
+      ${s.afYear?.start ? `<label>Started</label><input type="date" id="afStart" value="${s.afYear.start}"><div class="small muted" style="margin-top:6px">Finishes ${fmtDate(addDays(s.afYear.start, 364), { day: 'numeric', month: 'long', year: 'numeric' })}. A drink you log resets the streak but not the year.</div>`
+        : `<label>Alcohol-free nights per week</label><select id="dryTarget">${[3, 4, 5, 6, 7].map((n) => `<option ${+s.dryTarget === n ? 'selected' : ''}>${n}</option>`).join('')}</select>`}</div>`;
     if (pg === 'app') body += `<div class="card"><b>Backup</b><div class="small muted">Your plan, weights, notes and history live only on this phone. Back up to Google Drive, email or your files so a new phone or a reinstall doesn't wipe them.</div>
       <div class="small muted" style="margin-top:6px">Last backup: ${store.get('lastBackup') ? fmtDate(store.get('lastBackup').slice(0, 10), { day: 'numeric', month: 'short', year: 'numeric' }) : 'never'}</div>
       <label class="chk"><input type="checkbox" id="bkKeys"> Include Garmin and Intervals keys (keep the file private)</label>
@@ -2688,6 +2707,9 @@ function renderSettings() {
   }));
   view.querySelectorAll('[data-cdet]').forEach((b) => b.addEventListener('click', () => { S.settings.coachDetail = b.dataset.cdet; save(); renderSettings(); }));
   $('#dryTarget')?.addEventListener('change', (e) => { S.settings.dryTarget = +e.target.value; save(); });
+  $('#afYearOn')?.addEventListener('click', () => { const lastWet = Object.keys(S.drinks).filter((d) => S.drinks[d] > 0).sort().pop(); S.settings.afYear = { start: lastWet ? addDays(lastWet, 1) : today() }; save(); renderSettings(); });
+  $('#afYearOff')?.addEventListener('click', () => { delete S.settings.afYear; save(); renderSettings(); });
+  $('#afStart')?.addEventListener('change', (e) => { if (e.target.value) { S.settings.afYear = { start: e.target.value }; save(); renderSettings(); } });
   $('#clubHill')?.addEventListener('change', (e) => { (S.settings.club ||= { days: {} }).hillAccess = e.target.checked; save(); });
   $('#clubName')?.addEventListener('change', (e) => { (S.settings.club ||= { days: {} }).name = e.target.value.trim(); save(); });
   view.querySelectorAll('[data-cd]').forEach((el) => el.addEventListener('change', () => {

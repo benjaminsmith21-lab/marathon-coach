@@ -900,3 +900,4 @@ details.adjust.watch { margin-top: 10px; border-top: 0; padding-top: 0; }
 .pq-dots i, .pq-key i { display: inline-block; width: 8px; height: 8px; border-radius: 3px; background: var(--done); }
 .pq-dots i.s, .pq-key i.s { background: var(--blue); } .pq-dots i.m, .pq-key i.m { background: var(--line); }
 .pq-key i { margin: 0 2px 0 8px; vertical-align: -1px; } .pq-key i:first-child { margin-left: 0; }
+.af-bar { height: 6px; border-radius: 3px; background: var(--line); margin-top: 10px; overflow: hidden; } .af-bar i { display: block; height: 100%; background: var(--done); border-radius: 3px; }
