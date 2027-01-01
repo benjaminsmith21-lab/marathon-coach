@@ -79,7 +79,7 @@ const S = {
   pfDone: store.get('pfDone', {}),
   leakLog: store.get('leakLog', {}),
   hrvHist: store.get('hrvHist', {}),
-  vo2Hist: store.get('vo2Hist', {}),
+  vo2Hist: store.get('vo2Hist', {}), waist: store.get('waist', {}),
   rhrHist: store.get('rhrHist', {}), rpe: store.get('rpe', {}), missWhy: store.get('missWhy', {}), sleepFeel: store.get('sleepFeel', {}), unwell: store.get('unwell', {}), runPain: store.get('runPain', {}),
   pauses: store.get('pauses', []),
   predHist: store.get('predHist', {}),
@@ -107,7 +107,7 @@ async function doPush(manual) {
 const save = () => {
   schedulePush();
   store.set('settings', S.settings); store.set('activities', S.activities); store.set('recovery', S.recovery);
-  store.set('rhrHist', S.rhrHist); store.set('rpe', S.rpe); store.set('missWhy', S.missWhy); store.set('sleepFeel', S.sleepFeel); store.set('unwell', S.unwell); store.set('runPain', S.runPain);
+  store.set('rhrHist', S.rhrHist); store.set('rpe', S.rpe); store.set('missWhy', S.missWhy); store.set('sleepFeel', S.sleepFeel); store.set('unwell', S.unwell); store.set('waist', S.waist); store.set('runPain', S.runPain);
   store.set('plan', S.plan); store.set('overrides', S.overrides); store.set('feel', S.feel); store.set('symptoms', S.symptoms); store.set('runWx', S.runWx); store.set('fuelLog', S.fuelLog); store.set('pfDone', S.pfDone); store.set('leakLog', S.leakLog); store.set('repAdj', S.repAdj); store.set('lastSync', S.lastSync); store.set('niggles', S.niggles); store.set('weights', S.weights); store.set('loads', S.loads); store.set('loadLog', S.loadLog); store.set('exNotes', S.exNotes); store.set('exTimes', S.times); store.set('fueled', S.fueled); store.set('prehabDone', S.prehabDone); store.set('runDetail', S.runDetail); store.set('runFuel', S.runFuel); store.set('dbHist', S.dbHist); store.set('sleepHist', S.sleepHist); store.set('alertsSeen', S.alertsSeen); store.set('sleepNights', S.sleepNights); store.set('express', S.express); store.set('sDone', S.sDone); store.set('busy', S.busy); store.set('drinks', S.drinks); store.set('hrvHist', S.hrvHist); store.set('vo2Hist', S.vo2Hist); store.set('pauses', S.pauses); store.set('predHist', S.predHist); store.set('weekFeel', S.weekFeel); store.set('exHist', S.exHist); store.set('raceKit', S.raceKit); store.set('pbs', S.pbs); store.set('sleepHist', S.sleepHist); store.set('mobility', S.mobility);
 };
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -2280,6 +2280,132 @@ function strengthProgressHtml() {
     ${rows.length ? `<div class="lift-h"><span>Exercise</span><span>Last</span><span>Best</span></div>${rows.map((r) => `<div class="lift-row"><span>${esc(r.name)}</span><span>${esc(r.last.load)}</span><b>${esc(r.best.load)}</b></div>`).join('')}` : '<div class="small muted" style="margin-top:8px">Finish a session in workout mode and your lifts start showing here.</div>'}
   </div>`;
 }
+// ---------- Progress: four questions, one trend each ----------
+// A small line chart: optional faint daily dots under a bold trend line, last value labelled
+function pqChart(line, { dots = null, col = 'var(--text)', fmt = (v) => v, labels = [] } = {}) {
+  const have = line.filter((v) => v != null); if (have.length < 2) return '';
+  const all = [...have, ...(dots || []).filter((v) => v != null)];
+  const span = Math.max(1, Math.max(...all) - Math.min(...all)); const lo = Math.min(...all) - span * 0.15, hi = Math.max(...all) + span * 0.25;
+  const W = 320, H = 96, n = line.length, x = (i, m = n) => 10 + i * (W - 20) / Math.max(1, m - 1), y = (v) => 8 + (H - 16) * (1 - (v - lo) / (hi - lo));
+  const pts = line.map((v, i) => (v == null ? null : [x(i), y(v), v])).filter(Boolean); const L = pts[pts.length - 1];
+  return `<svg class="pq-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+    ${dots ? dots.map((v, i) => (v == null ? '' : `<circle cx="${x(i, dots.length).toFixed(1)}" cy="${y(v).toFixed(1)}" r="2.2" fill="var(--muted)" opacity=".65"/>`)).join('') : ''}
+    <polyline fill="none" stroke="${col}" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" points="${pts.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ')}"/>
+    <circle cx="${L[0].toFixed(1)}" cy="${L[1].toFixed(1)}" r="4.5" fill="${col}"/><text x="${(L[0] - 8).toFixed(1)}" y="${(L[1] - 9).toFixed(1)}" text-anchor="end" font-size="12" font-weight="700" fill="var(--text)">${fmt(L[2])}</text></svg>
+    ${labels.length ? `<div class="pq-ax">${labels.map((l) => `<span>${l}</span>`).join('')}</div>` : ''}`;
+}
+const monthTicks = (first, last) => { const out = []; const a = new Date(first + 'T12:00'), b = new Date(last + 'T12:00'); const k = Math.max(1, Math.round((b - a) / 864e5 / 30)); for (let i = 0; i <= Math.min(k, 4); i++) { const d = new Date(a.getTime() + (b - a) * i / Math.min(k, 4)); out.push(d.toLocaleDateString('en-AU', { month: 'short' })); } return [...new Set(out)]; };
+
+// Engine: heart rate at one fixed easy pace, week by week. Each easy run is adjusted to that pace using the slope of
+// your own HR-vs-speed data, so a faster or slower day doesn't fake a trend.
+function easyEfficiency() {
+  const t = today(); const mon = mondayOf(t); const from = addDays(mon, -7 * 11);
+  const runs = S.activities.filter((a) => a.type === 'run' && a.hr && a.km >= 4 && a.sec && a.date >= from && a.date <= t).filter((a) => { const d = dayFor(a.date); return !d || ['easy', 'long'].includes(d.kind) || (d.kind === 'rest' || d.strength); })
+    .filter((a) => a.hr < (hrCaps().easy || 150) + 15);
+  if (runs.length < 6) return null;
+  const sp = runs.map((a) => a.km / (a.sec / 3600)); const hr = runs.map((a) => a.hr);
+  const mx = sp.reduce((p, q) => p + q, 0) / sp.length, my = hr.reduce((p, q) => p + q, 0) / hr.length;
+  let num = 0, den = 0; sp.forEach((v, i) => { num += (v - mx) * (hr[i] - my); den += (v - mx) ** 2; });
+  const slope = Math.max(4, Math.min(20, den ? num / den : 10)); // bpm per km/h, kept in a sensible range
+  const refSp = [...sp].sort((a, b) => a - b)[Math.floor(sp.length / 2)]; const refPace = 3600 / refSp;
+  const weeks = Array.from({ length: 12 }, (_, i) => addDays(from, 7 * i));
+  const wk = weeks.map((m) => { const r = runs.filter((a) => a.date >= m && a.date <= addDays(m, 6)); if (!r.length) return null; return Math.round(r.reduce((s2, a) => s2 + a.hr + slope * (refSp - a.km / (a.sec / 3600)), 0) / r.length); });
+  const vals = wk.filter((v) => v != null); if (vals.length < 3) return null;
+  const head = vals.slice(0, 3), tail = vals.slice(-3); const avg = (a) => a.reduce((p, q) => p + q, 0) / a.length;
+  return { wk, weeks, refPace, now: vals[vals.length - 1], diff: Math.round(avg(tail) - avg(head)) };
+}
+function pqEngineHtml(f, thisKm) {
+  const e = easyEfficiency(); const v = vo2Now(); const vt = vo2Trend(S.vo2Hist, today(), addDays);
+  const mon = mondayOf(today());
+  // Average of the 4 full weeks before this one, from runs actually logged
+  const avg4 = Math.round(S.activities.filter((a) => a.type === 'run' && a.date >= addDays(mon, -28) && a.date < mon).reduce((x, a) => x + (a.km || 0), 0) / 4);
+  const cad = Array.from({ length: 8 }, (_, i) => addDays(mon, -7 * (7 - i))).map((m) => { const c = S.activities.filter((a) => a.type === 'run' && a.cad && a.date >= m && a.date <= addDays(m, 6)).map((a) => a.cad); return { m, v: c.length ? Math.round(c.reduce((p, q) => p + q, 0) / c.length) : null }; });
+  const max = Math.max(10, ...f.weeks.map((x) => x.km));
+  const head = e ? `<div class="pq-big"><b>${e.now}</b><span class="u">bpm at ${fmtPaceStr(e.refPace)}/km</span>${Math.abs(e.diff) >= 2 ? `<span class="tr ${e.diff < 0 ? 'up' : 'flat'}">${e.diff < 0 ? '↓' : '↑'} ${Math.abs(e.diff)} bpm</span>` : '<span class="tr flat">steady</span>'}</div>
+      <p class="pq-sub">${e.diff <= -2 ? `The same easy pace costs ${-e.diff} fewer beats than ${fmtDate(e.weeks[e.wk.findIndex((x) => x != null)], { month: 'long' })}. That's aerobic fitness arriving.` : e.diff >= 3 ? 'Your easy pace is costing more beats lately. Heat, fatigue and short sleep all do this; look at the recovery card before reading it as lost fitness.' : 'Holding steady. Fitness gains show here over months, not weeks.'}</p>
+      ${pqChart(e.wk, { fmt: (x) => x, labels: monthTicks(e.weeks[0], today()) })}`
+    : `<p class="pq-sub">Shows after about 6 easy runs with heart rate. It tracks your heart rate at one fixed easy pace, so it falls as you get fitter.</p>`;
+  return `<section class="pq"><div class="pq-k">Engine <span>12 weeks</span></div><div class="pq-q">Is my engine getting bigger?</div>${head}
+    <div class="pq-split"><div><b>${v ?? '–'}</b><span>VO₂ max · Garmin estimate${vt ? ` · ${vt.diff > 0 ? '+' : ''}${vt.diff} in a month` : ''}</span></div><div><b>${thisKm} km</b><span>This week · 4-week average ${avg4}</span></div></div>
+    <details class="pq-more"><summary>${icon('chevron-right', 15)} Weekly distance, cadence and VO₂ max detail</summary>
+      <h3 class="pq-h3">Weekly distance</h3><div class="bars2">${f.weeks.map((x, i, arr) => `<div class="b2"><span class="b2v">${Math.round(x.km)}</span><div class="b2bar" style="height:${Math.max(2, Math.round((x.km / max) * 88))}px"></div><span class="b2d">${(arr.length > 8 ? i % 2 === (arr.length - 1) % 2 : true) && x.mon ? fmtDate(x.mon, { day: 'numeric', month: 'short' }) : ''}</span></div>`).join('')}</div>
+      <h3 class="pq-h3">Cadence · target ${cadenceTarget(today())}</h3>${lineChart(cad, { target: cadenceTarget(today()), color: 'var(--strength)' }) || '<div class="small muted">Sync Garmin to see cadence.</div>'}
+      <div class="small muted">Steps per minute. Slightly quicker, shorter steps reduce the load on knees and hips.</div>
+      ${engineHtml().replace(/^<h2>Engine<\/h2>/, '<h3 class="pq-h3">VO₂ max</h3>')}
+    </details></section>`;
+}
+// Strength: best full set in the last 12 weeks per lift, against where the window started
+function pqStrengthHtml() {
+  const t = today(); const from = addDays(t, -83); const from4 = addDays(t, -27);
+  let planned = 0, done = 0; for (let k = 0; k < 28; k++) { const dt = addDays(from4, k); if (dt > t) break; const d = dayFor(dt); if (d?.strength) { planned++; if (S.sDone[dt]) done++; } }
+  const key = KEY_LIFTS.map(([id]) => id);
+  const ids = Object.keys(S.exHist).filter((id) => (S.exHist[id] || []).some((x) => x.date >= from && x.done >= x.n && loadKg(x.load) != null))
+    .sort((a, b) => ((key.indexOf(a) + 1 || 99) - (key.indexOf(b) + 1 || 99)) || (S.exHist[b].length - S.exHist[a].length)).slice(0, 6);
+  const rows = ids.map((id) => {
+    const h = S.exHist[id].filter((x) => x.date >= from && x.done >= x.n && loadKg(x.load) != null);
+    const best = [...h].sort((a, b) => loadKg(b.load) - loadKg(a.load) || b.date.localeCompare(a.date))[0]; const first = h[0];
+    const d = loadKg(best.load) - loadKg(first.load); const name = (best.name || id.replace(/-/g, ' ')).replace(/\s*\(.*?\)/g, '');
+    return `<div class="pq-row"><div>${esc(name[0].toUpperCase() + name.slice(1))}<small>best ${fmtDate(best.date, { day: 'numeric', month: 'short' })}</small></div><div class="v">${esc(best.load)}</div><div class="d ${d > 0.01 ? 'up' : ''}">${h.length < 2 ? 'new' : d > 0.01 ? `↑ ${Math.round(d * 10) / 10} kg` : 'same'}</div></div>`;
+  });
+  const recent = S.pbs.filter((p) => p.date >= addDays(t, -60)).slice(-5).reverse();
+  return `<section class="pq"><div class="pq-k">Strength <span>best set in 12 weeks</span></div><div class="pq-q">Am I getting stronger?</div>
+    ${rows.length ? rows.join('') : '<p class="pq-sub">Finish a session in workout mode and your lifts show here.</p>'}
+    <p class="pq-sub" style="margin-top:10px">${done} of ${planned} strength sessions in the last 4 weeks${recent.length ? ` · ${recent.length} new best${recent.length > 1 ? 's' : ''} in 2 months` : ''}.</p>
+    ${strengthProgressHtml() ? `<details class="pq-more"><summary>${icon('chevron-right', 15)} Every lift, last vs best</summary>${strengthProgressHtml().replace(/^<h2>Strength<\/h2><div class="card">/, '<div>')}</details>` : ''}</section>`;
+}
+// Body: 7-day average weight over 12 weeks, the rate in plain words, and a monthly waist check
+function pqBodyHtml() {
+  const t = today(); const N = 84; const days = Array.from({ length: N }, (_, i) => addDays(t, -(N - 1 - i)));
+  const daily = days.map((d) => S.weights[d] ?? null);
+  const avg = days.map((d, k) => { const w = daily.slice(Math.max(0, k - 6), k + 1).filter((v) => v != null); return w.length >= 3 ? Math.round(w.reduce((a, b) => a + b, 0) / w.length * 10) / 10 : null; });
+  const firstI = avg.findIndex((v) => v != null); const now = avg[N - 1] ?? [...avg].reverse().find((v) => v != null);
+  const ago28 = avg[N - 29] ?? null; const rate = now != null && ago28 != null ? (now - ago28) / 4 : null; const pct = rate != null ? rate / now * 100 : null;
+  const since = firstI >= 0 && now != null ? Math.round((now - avg[firstI]) * 10) / 10 : null;
+  const words = pct == null ? 'Weigh in most mornings: the 7-day average needs a few weeks to show a trend.'
+    : pct <= -1 ? `About ${Math.abs(Math.round(rate * 10) / 10)} kg a week, over 1% of body weight. That's faster than a marathon build can usually afford: watch your long runs and recovery.`
+    : pct <= -0.25 ? `About ${Math.abs(Math.round(rate * 10) / 10)} kg a week: a steady loss that shouldn't cost you training.`
+    : pct < 0.25 ? 'Holding steady. That\'s fine during a marathon build; the bigger body push fits best after race day.'
+    : `Up about ${Math.round(rate * 10) / 10} kg a week lately. Worth a look at food on rest days.`;
+  const wDates = Object.keys(S.waist || {}).sort(); const wLast = wDates[wDates.length - 1]; const wPrev = wDates[wDates.length - 2];
+  const month = t.slice(0, 7); const due = !wLast || wLast.slice(0, 7) !== month;
+  return `<section class="pq"><div class="pq-k">Body <span>7-day average</span></div><div class="pq-q">Is my body moving the right way?</div>
+    ${now != null ? `<div class="pq-big"><b>${now.toFixed(1)}</b><span class="u">kg</span>${since != null && firstI < N - 14 ? `<span class="tr flat">${since > 0 ? '+' : since < 0 ? '−' : '±'}${Math.abs(since).toFixed(1)} kg since ${fmtDate(days[firstI], { month: 'short' })}</span>` : ''}</div>` : ''}
+    <p class="pq-sub">${words}${now != null ? ' Dots are daily weigh-ins; the line is what counts.' : ''}</p>
+    ${pqChart(avg, { dots: daily, col: 'var(--blue)', fmt: (v) => v.toFixed(1), labels: monthTicks(days[Math.max(0, firstI)], t) })}
+    <div class="pq-nudge ${due ? 'due' : ''}"><span><b>Waist${wLast ? ` · ${S.waist[wLast]} cm` : ''}</b><br><span class="small muted">${wLast ? `Measured ${fmtDate(wLast, { day: 'numeric', month: 'short' })}${wPrev ? ` · ${S.waist[wLast] - S.waist[wPrev] > 0 ? '+' : ''}${Math.round((S.waist[wLast] - S.waist[wPrev]) * 10) / 10} cm since ${fmtDate(wPrev, { month: 'short' })}` : ''}. ` : ''}${due ? 'Once a month is enough.' : 'Next one next month.'}</span></span>${due ? '<button id="waistBtn">Measure</button>' : ''}</div></section>`;
+}
+function waistSheet() {
+  const last = Object.keys(S.waist || {}).sort().pop();
+  sheet(`<div class="sh-h">Waist</div><div class="small muted">Relaxed, after a normal breath out, tape level at your belly button. Same spot and time each month.</div>
+    <div class="row" style="gap:8px;margin-top:14px;align-items:center"><input id="waistIn" inputmode="decimal" placeholder="${last ? S.waist[last] : 'e.g. 102'}" style="flex:1"><span class="muted">cm</span></div>
+    <button class="btn" id="waistSave" style="margin-top:14px">Save</button>`, () => {
+    $('#waistIn').focus();
+    $('#waistSave').addEventListener('click', () => { const v = parseFloat($('#waistIn').value.replace(',', '.')); if (!(v > 50 && v < 200)) return toast('Enter your waist in cm'); (S.waist ||= {})[today()] = Math.round(v * 10) / 10; save(); closeSheet(); render(); });
+  });
+}
+// Consistency: sessions done against plan, week by week, and the alcohol-free streak
+function pqConsistencyHtml() {
+  const t = today(); const mon = mondayOf(t);
+  const weeks = [3, 2, 1, 0].map((k) => addDays(mon, -7 * k)).map((m) => {
+    const r = [], st = [];
+    for (let i = 0; i < 7; i++) { const dt = addDays(m, i); if (dt > t) break; const d = dayFor(dt); const ran = S.activities.some((a) => a.type === 'run' && a.date === dt);
+      if (d?.km > 0 && (dt < t || ran)) r.push(ran); if (d?.strength && (dt < t || S.sDone[dt])) st.push(!!S.sDone[dt]); }
+    return { m, r, st };
+  });
+  const all = weeks.flatMap((w) => [...w.r, ...w.st]); const did = all.filter(Boolean).length;
+  const dots = (w) => `<div class="pq-dots">${w.r.filter(Boolean).map(() => '<i></i>').join('')}${w.st.filter(Boolean).map(() => '<i class="s"></i>').join('')}${[...w.r, ...w.st].filter((x) => !x).map(() => '<i class="m"></i>').join('')}</div>`;
+  // Alcohol: a streak counts logged dry days; an unlogged day doesn't break it or extend it
+  const dry = (d) => S.drinks[d] === 0; const wet = (d) => S.drinks[d] > 0;
+  let streak = 0; for (let i = S.drinks[t] == null ? 1 : 0; i < 400; i++) { const d = addDays(t, -i); if (wet(d)) break; if (dry(d)) streak++; else if (i > 1) break; }
+  let longest = 0, run = 0; for (let i = 365; i >= 0; i--) { const d = addDays(t, -i); if (wet(d)) run = 0; else if (dry(d)) { run++; longest = Math.max(longest, run); } }
+  const y0 = t.slice(0, 4) + '-01-01'; const yDays = daysBetween(y0, t) + 1; const yDry = Array.from({ length: yDays }, (_, i) => addDays(y0, i)).filter(dry).length;
+  return `<section class="pq"><div class="pq-k">Consistency <span>last 4 weeks</span></div><div class="pq-q">Am I doing the work?</div>
+    <div class="pq-big"><b>${did}</b><span class="u">of ${all.length} sessions done</span></div>
+    <div class="pq-wk">${weeks.map((w, i) => `<div>${dots(w)}<span>${i === 3 ? 'this week' : fmtDate(w.m, { day: 'numeric', month: 'short' })}</span></div>`).join('')}</div>
+    <p class="pq-sub pq-key"><i></i> runs <i class="s"></i> strength <i class="m"></i> missed</p>
+    <div class="pq-split"><div><b>${streak} day${streak === 1 ? '' : 's'}</b><span>Alcohol-free streak · longest ${longest}</span></div><div><b>${yDry} of ${yDays}</b><span>Alcohol-free days in ${t.slice(0, 4)}</span></div></div>
+    ${drinkImpactHtml() ? `<details class="pq-more"><summary>${icon('chevron-right', 15)} Alcohol vs your recovery</summary>${drinkImpactHtml().replace(/^<h2>[^<]*<\/h2>/, '')}</details>` : ''}</section>`;
+}
 function renderData() {
   const f = fitnessFrom(S.activities); const r = readiness(S.recovery);
   const hasGarmin = !!store.get('garminKey'), hasStrava = !!store.get('stravaToken');
@@ -2295,22 +2421,11 @@ function renderData() {
   view.innerHTML = `
     ${(() => { const td = today(); const dw = dayIndex(td); if (dw !== 6 && dw !== 0) return ''; const ckMon = dw === 6 ? mondayOf(td) : addDays(mondayOf(td), -7);
       return `<div class="rw-card ck"><div><div class="rw-k">Weekly check-in</div><b>How did the week go?</b><span>Copy your week and share it with your coach for review</span></div><button class="btn" data-checkin2="${ckMon}" style="width:auto;margin:0">Copy</button></div>`; })()}
-    <div class="grid2 heads">
-      <div class="stat"><div class="l">This week</div><div class="v">${thisKm}<small> km</small></div><div class="d ${thisKm >= lastKm ? 'up' : ''}">${lastKm ? `last week ${lastKm}` : ''}</div></div>
-      <div class="stat"><div class="l">Easy-run HR</div><div class="v">${hrNow ?? '–'}</div><div class="d ${hrNow && hrNow <= hrCaps().easy ? 'up' : 'down'}">${hrNow ? (hrNow <= hrCaps().easy ? `under the ${hrCaps().easy} cap ✓` : `${hrNow - hrCaps().easy} over the cap`) : 'needs synced runs'}</div></div>
-      <div class="stat"><div class="l">Cadence</div><div class="v">${cadNow ?? '–'}</div><div class="d ${cadNow && cadNow >= cadenceTarget(today()) ? 'up' : ''}">target ${cadenceTarget(today())}</div></div>
-      <div class="stat"><div class="l">Weight (7-day)</div><div class="v">${ws.a7 != null ? ws.a7.toFixed(1) : '–'}<small> kg</small></div><div class="d ${ws.delta != null && ws.delta < 0 ? 'up' : ''}">${ws.delta != null ? `${ws.delta > 0 ? '+' : ''}${ws.delta.toFixed(1)} vs last week` : 'log daily'}</div></div>
-    </div>
-    <h2>Weekly distance</h2><div class="card"><div class="bars2">${f.weeks.map((x, i, arr) => `<div class="b2"><span class="b2v">${Math.round(x.km)}</span><div class="b2bar" style="height:${Math.max(2, Math.round((x.km / max) * 88))}px"></div><span class="b2d">${(arr.length > 8 ? i % 2 === (arr.length - 1) % 2 : true) && x.mon ? fmtDate(x.mon, { day: 'numeric', month: 'short' }) : ''}</span></div>`).join('')}</div><div class="axis-cap">km per week · week starting</div></div>
-    <h2>Easy-run heart rate</h2><div class="card">${lineChart(hr, { target: hrCaps().easy, color: 'var(--easy)' }) || '<div class="small muted">Shows once you have a few weeks of synced easy runs.</div>'}<div class="small muted">Weekly average on easy and long days. Falling over time = fitter. Your aim: under 150.</div></div>
-    <h2>Cadence</h2><div class="card">${lineChart(cad, { target: cadenceTarget(today()), color: 'var(--strength)' }) || '<div class="small muted">Sync Garmin to see cadence.</div>'}<div class="small muted">Cadence is steps per minute. Slightly quicker, shorter steps reduce the load on your knees and hips. Your target rises about 1 step every 10 days, towards ~160.</div></div>
-    ${weightChartHtml()}
-    ${engineHtml()}
-    ${strengthProgressHtml()}
-    ${(() => { const o = S.plan ? repeatOffences(coachApi()) : []; return o.length ? `<h2>What I keep telling you</h2>${o.map((x) => `<div class="line-item"><div><b>${esc(x.label)}</b><div class="small muted">${esc(x.fix)}</div></div><span class="rep">${x.n}/${x.of}</span></div>`).join('')}` : ''; })()}
+    ${safeHtml(() => pqEngineHtml(f, thisKm), 'engine')}
+    ${safeHtml(pqStrengthHtml, 'strength')}
+    ${safeHtml(pqBodyHtml, 'body')}
+    ${safeHtml(pqConsistencyHtml, 'consistency')}
     ${earned.length ? `<h2>Milestones</h2><div class="chips">${earned.map((m) => `<span class="chip on">${icon('trophy', 14)} ${esc(m.label)}</span>`).join('')}</div>` : ''}
-    ${drinkImpactHtml()}
-    ${r ? `<h2>Recovery</h2><div class="card">${readinessChip(r)}<div class="small muted" style="margin-top:8px">${r.hrv ? `HRV ${r.hrv.lastNight ?? '–'} ms (7-day ${r.hrv.weekly ?? '–'}) · ${esc(r.hrv.status ?? '')}` : ''}${r.sleep ? `<br>Sleep ${r.sleep.hours ?? '–'} h · score ${r.sleep.score ?? '–'}` : ''}${S.recovery?.vo2max ? `<br>VO2 max ${S.recovery.vo2max}` : ''}</div></div>` : ''}
     <h2>Activities</h2>
     <div class="card" id="actList">${allActs.slice(0, 5).map(actRow).join('') || '<span class="muted">No activities yet.</span>'}${allActs.length > 5 ? `<button class="btn ghost" id="showAll">Show all ${allActs.length}</button>` : ''}</div>
     <div class="syncbar foot"><span class="small muted">${S.lastSync ? 'Synced ' + new Date(S.lastSync).toLocaleString('en-AU', { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : 'Not synced yet'}</span>
@@ -2343,6 +2458,7 @@ function renderData() {
     }
     out.textContent = lines.join('\n') + '\n\nScreenshot this for Claude.';
   });
+  $('#waistBtn')?.addEventListener('click', waistSheet);
   $('#vo2In')?.addEventListener('change', (e) => { const v = parseFloat(e.target.value.replace(',', '.')); if (v > 15 && v < 90) { S.vo2Hist[today()] = Math.round(v * 10) / 10; save(); renderData(); } });
   $('#syncG')?.addEventListener('click', () => doSync('garmin', log));
   view.querySelectorAll('[data-checkin2]').forEach((b) => b.addEventListener('click', () => copyCheckin(b.dataset.checkin2)));
