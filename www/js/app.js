@@ -28,7 +28,7 @@ const structured = (d) => ['reps', 'cont'].includes(parseWork(d)?.type);
 import { scienceHtml } from './science.js';
 import { buildFocus, buildStrengthFocus } from './focus.js';
 import { sleepAlert, niggleAlert, shoeAlert, symptomAlert, ironAlert, SYMPTOMS, symLabel, pfPhysioAlert, leakTrend } from './wellness.js';
-import { fetchRunDetail, gprobe, syncGarmin, syncStrava, parseCsv, mergeActivities, fitnessFrom, kmOnDate, strengthOnDate, readiness, stravaAuthUrl, stravaExchange, STRAVA_REDIRECT } from './data.js';
+import { fetchRunDetail, gprobe, gget, syncGarmin, syncStrava, parseCsv, mergeActivities, fitnessFrom, kmOnDate, strengthOnDate, readiness, stravaAuthUrl, stravaExchange, STRAVA_REDIRECT } from './data.js';
 import { startPickers } from './picker.js';
 import { sharePicker } from './share.js';
 import { SCENES } from './scenes.js';
@@ -919,7 +919,7 @@ function recoveryHtml() {
   const N = R.now; const t = today(); const seen = S.alertsSeen?.recovery === t;
   const m = (v, unit, cls, lab) => `<div><b class="${cls}">${v ?? '–'}${v != null && unit ? ` ${unit}` : ''}</b><span>${lab}</span></div>`;
   const metrics = `<div class="rc-m">${m(N.hrv, 'ms', N.base && N.hrv != null && N.hrv < N.base[0] ? 'down' : '', N.base ? `HRV · normal ${N.base[0]}–${N.base[1]}` : 'HRV')}
-    ${m(N.rhr, '', N.rhrDelta >= 5 ? 'down' : '', `Resting HR${N.rhrDelta != null ? ` · ${N.rhrDelta > 0 ? '+' : ''}${N.rhrDelta}` : ''}`)}
+    ${m(N.rhr, '', N.rhrDelta >= 5 ? 'down' : '', N.rhr == null ? 'Resting HR · not synced' : `Resting HR${N.rhrDelta != null ? ` · ${N.rhrDelta > 0 ? '+' : ''}${N.rhrDelta}` : ''}`)}
     ${m(N.sleep, 'h', N.sleep == null ? '' : N.sleep >= 7 ? 'ok' : N.sleep < 6.5 ? 'down' : '', 'Sleep last night')}</div>`;
   const details = `<details class="ba-why rc-more"><summary>${icon('info', 15)} Trend and reasons</summary>${recTrendHtml(R)}
     ${R.reasons.length ? `<h4 class="rs-h">Likely reasons</h4>${R.reasons.map((x) => `<div class="rs-r"><i class="${x.good ? 'good' : 'bad'}">${icon(x.good ? 'check' : 'arrow-up', 14)}</i><div><b>${esc(x.h)}</b><span>${esc(x.p)}</span></div></div>`).join('')}` : ''}
@@ -2375,16 +2375,26 @@ function pqBodyHtml() {
   return `<section class="pq"><div class="pq-k">Body <span>7-day average</span></div><div class="pq-q">Is my body moving the right way?</div>
     ${now != null ? `<div class="pq-big"><b>${now.toFixed(1)}</b><span class="u">kg</span>${since != null && firstI < N - 14 ? `<span class="tr flat">${since > 0 ? '+' : since < 0 ? '−' : '±'}${Math.abs(since).toFixed(1)} kg since ${fmtDate(days[firstI], { month: 'short' })}</span>` : ''}</div>` : ''}
     <p class="pq-sub">${words}${now != null ? ' Dots are daily weigh-ins; the line is what counts.' : ''}</p>
-    ${pqChart(avg, { dots: daily, col: 'var(--blue)', fmt: (v) => v.toFixed(1), labels: monthTicks(days[Math.max(0, firstI)], t) })}
+    ${(() => { const k0 = Math.max(0, daily.findIndex((v) => v != null)); return pqChart(avg.slice(k0), { dots: daily.slice(k0), col: 'var(--blue)', fmt: (v) => v.toFixed(1), labels: monthTicks(days[k0], t) }); })()}
     <div class="pq-nudge ${due ? 'due' : ''}"><span><b>Waist${wLast ? ` · ${S.waist[wLast]} cm` : ''}</b><br><span class="small muted">${wLast ? `Measured ${fmtDate(wLast, { day: 'numeric', month: 'short' })}${wPrev ? ` · ${S.waist[wLast] - S.waist[wPrev] > 0 ? '+' : ''}${Math.round((S.waist[wLast] - S.waist[wPrev]) * 10) / 10} cm since ${fmtDate(wPrev, { month: 'short' })}` : ''}. ` : ''}${due ? 'Once a month is enough.' : 'Next one next month.'}</span></span>${due ? '<button id="waistBtn">Measure</button>' : ''}</div></section>`;
 }
 function waistSheet() {
-  const last = Object.keys(S.waist || {}).sort().pop();
-  sheet(`<div class="sh-h">Waist</div><div class="small muted">Relaxed, after a normal breath out, tape level at your belly button. Same spot and time each month.</div>
-    <div class="row" style="gap:8px;margin-top:14px;align-items:center"><input id="waistIn" inputmode="decimal" placeholder="${last ? S.waist[last] : 'e.g. 102'}" style="flex:1"><span class="muted">cm</span></div>
-    <button class="btn" id="waistSave" style="margin-top:14px">Save</button>`, () => {
-    $('#waistIn').focus();
-    $('#waistSave').addEventListener('click', () => { const v = parseFloat($('#waistIn').value.replace(',', '.')); if (!(v > 50 && v < 200)) return toast('Enter your waist in cm'); (S.waist ||= {})[today()] = Math.round(v * 10) / 10; save(); closeSheet(); render(); });
+  // Same dial as the morning weigh-in: drag the tape or nudge in 0.5 cm steps, with a tick of haptic feedback
+  const t = today(); const last = Object.keys(S.waist || {}).sort().pop();
+  const init = S.waist?.[t] ?? (last ? S.waist[last] : 100);
+  const lo = Math.max(50, Math.floor(init) - 25), hi = Math.min(200, Math.ceil(init) + 25), STEP = 14;
+  let ticks = ''; for (let i = 0, n = Math.round((hi - lo) * 2); i <= n; i++) { const v = lo + i / 2; const big = v % 5 === 0, whole = v % 1 === 0; ticks += `<i class="${big ? 'w' : whole ? 'h' : ''}">${big ? `<span>${v}</span>` : ''}</i>`; }
+  let val = init;
+  sheet(`<div class="sh-h">Waist</div><div class="muted small">Relaxed, after a normal breath out, tape level at your belly button. Same spot and time each month.</div>
+    <div class="wd"><div class="wd-read"><button class="wd-nudge" data-n="-1">−</button><div><b id="wdV">${init.toFixed(1)}</b><span>cm</span></div><button class="wd-nudge" data-n="1">+</button></div>
+      <div class="wd-tape"><div class="wd-scroll" id="wdS"><div class="wd-ticks" style="--s:${STEP}px">${ticks}</div></div><div class="wd-needle"></div></div></div>
+    ${last ? `<div class="muted small" style="text-align:center;margin-top:8px">Last: ${S.waist[last]} cm on ${fmtDate(last, { day: 'numeric', month: 'short' })}</div>` : ''}
+    <button class="btn" id="waistSave" style="margin-top:16px">Save</button>`, () => {
+    const sc = $('#wdS'); let prev = val;
+    const toX = (v) => Math.round((v - lo) * 2) * STEP; sc.scrollLeft = toX(init);
+    sc.addEventListener('scroll', () => { val = Math.min(hi, Math.max(lo, lo + Math.round(sc.scrollLeft / STEP) / 2)); if (val !== prev) { prev = val; $('#wdV').textContent = val.toFixed(1); tap(); } }, { passive: true });
+    $('#sheet-card').querySelectorAll('.wd-nudge').forEach((b) => b.addEventListener('click', () => { val = Math.min(hi, Math.max(lo, val + +b.dataset.n / 2)); sc.scrollTo({ left: toX(val), behavior: 'smooth' }); }));
+    $('#waistSave').addEventListener('click', () => { (S.waist ||= {})[t] = val; save(); tap(); closeSheet(); render(); });
   });
 }
 // Consistency: sessions done against plan, week by week, and the alcohol-free streak
@@ -2460,6 +2470,12 @@ function renderData() {
       for (const [nm, path, q] of [['summary', `/activity-service/activity/${id}`], ['details', `/activity-service/activity/${id}/details`, { maxChartSize: 100 }], ['splits', `/activity-service/activity/${id}/splits`], ['typed splits', `/activity-service/activity/${id}/typedsplits`], ['TCX export', `/download-service/export/tcx/activity/${id}`], ['GPX export', `/download-service/export/gpx/activity/${id}`], ['original file', `/download-service/files/activity/${id}`]])
         lines.push(`${nm}: ${await gprobe(path, q)}`);
     }
+    { const dn = await (async () => { try { const p = await gget('/userprofile-service/socialProfile'); return p?.displayName || p?.userName || null; } catch { return null; } })(); const e = today(), b = addDays(e, -6);
+      lines.push('', `Resting heart rate routes (synced days on phone: ${Object.keys(S.rhrHist).length}):`);
+      lines.push(`stats: ${await gprobe(`/usersummary-service/stats/heartRate/daily/${b}/${e}`)}`);
+      lines.push(`sleep list has RHR: ${(S.recovery?.sleep || []).some((x) => x.rhr) ? 'yes' : 'no'}`);
+      if (dn) { lines.push(`wellness: ${await gprobe(`/userstats-service/wellness/daily/${encodeURIComponent(dn)}`, { fromDate: b, untilDate: e, metricId: 60 })}`); lines.push(`daily summary: ${await gprobe(`/usersummary-service/usersummary/daily/${encodeURIComponent(dn)}`, { calendarDate: e })}`); }
+      else lines.push('profile: no display name'); }
     out.textContent = lines.join('\n') + '\n\nScreenshot this for Claude.';
   });
   $('#waistBtn')?.addEventListener('click', waistSheet);
