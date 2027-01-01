@@ -136,19 +136,28 @@ export function coachNote(A) {
 
   // Repeat offences: name the worst one (unless already the headline)
   const worst = offences.filter((o) => !(o.id === 'hr' && /bpm|easy|hard|under/.test(headline) && tone === 'push'))[0];
+  let repeatLine = null;
   // A pattern is only "on repeat" if the latest occasion went wrong. Two or more right since = credit, one = back on track.
   const BACK = { hr: ['easy runs', 'under your cap'], cad: ['runs', 'on cadence'], over: ['runs', 'at the planned distance'], str: ['strength sessions', 'done'], ci: ['mornings', 'checked in'] };
   const fixed = offences.filter((o) => BACK[o.id] && o.ok >= 2).sort((a, b) => b.ok - a.ok)[0];
   const open = offences.filter((o) => !(BACK[o.id] && o.ok >= 1))[0];
   const back = offences.filter((o) => BACK[o.id] && o.ok === 1)[0];
-  if (worst && open === worst) { concepts.push({ hr: 'hr', cad: 'cad', over: 'ramp', str: 'strength', ci: 'checkin', dr: 'drinks', pli: 'pliability' }[worst.id]); tone = tone === 'ok' ? 'warn' : tone; lines.push(`On repeat: ${worst.label.toLowerCase()} (${worst.n} of ${worst.of}). ${worst.fix}`); }
-  else if (fixed) { const k = fixed.ok, m = fixed.n; lines.push({
+  if (worst && open === worst) { concepts.push({ hr: 'hr', cad: 'cad', over: 'ramp', str: 'strength', ci: 'checkin', dr: 'drinks', pli: 'pliability' }[worst.id]); tone = tone === 'ok' ? 'warn' : tone; const w = worst, say = {
+    hr: `${w.n} of your last ${w.of} easy runs went over your heart-rate cap, including the last one.`,
+    cad: `${w.n} of your last ${w.of} runs were under your cadence target, including the last one.`,
+    over: `${w.n} of your last ${w.of} runs went past the planned distance, including the last one.`,
+    str: `You've missed ${w.n} of your last ${w.of} strength sessions, including the last one.`,
+    ci: `You've skipped the morning check-in on ${w.n} of the last ${w.of} days, including yesterday.`,
+    pli: `Only ${w.n} ${(A.settings.mobName || 'mobility').toLowerCase()} session${w.n === 1 ? '' : 's'} in the last ${w.of} days.`,
+  }[w.id];
+    repeatLine = w.id === 'dr' ? w.fix : `<b>${say}</b> ${w.fix}`; lines.push(repeatLine); }
+  else if (fixed) { const k = fixed.ok, m = fixed.n; lines.push(repeatLine = {
     hr: `Easy runs are back under control: your last ${k} stayed under your cap, after ${m} ran too hot earlier in the fortnight.`,
     cad: `Cadence is sticking: your last ${k} runs were on target, after ${m} came in low earlier in the fortnight.`,
     over: `Good discipline: your last ${k} runs stopped at the planned distance, after ${m} ran long earlier in the fortnight.`,
     str: `Strength is back on track: you've done your last ${k} sessions, after missing ${m} earlier in the fortnight. That's the discipline that counts.`,
     ci: `Check-ins are back: the last ${k} mornings logged, after ${m} were skipped earlier in the week.` }[fixed.id]); }
-  else if (back) { const one = { hr: 'easy run stayed under your cap', cad: 'run was on cadence', over: 'run stopped at the planned distance', str: 'strength session got done', ci: 'morning check-in got done' }[back.id]; lines.push(`Good: your last ${one}. Make it two in a row.`); }
+  else if (back) { const one = { hr: 'easy run stayed under your cap', cad: 'run was on cadence', over: 'run stopped at the planned distance', str: 'strength session got done', ci: 'morning check-in got done' }[back.id]; lines.push(repeatLine = `Good: your last ${one}. Make it two in a row.`); }
 
   // Challenge for the next session
   // Only look ahead when the next session needs preparing for (long, race-pace, hills, quality, race)
@@ -180,5 +189,5 @@ export function coachNote(A) {
     if (key && LESSONS[key] && !(typeof restDay !== 'undefined' && key !== 'rest')) lesson = { key, title: fill(LESSONS[key][0]), text: fill(LESSONS[key][1]) };
   }
   const maxLines = detail === 'less' ? 2 : 3;
-  return { headline, lines: lines.slice(0, maxLines), tone, offences, lesson, open: detail === 'more' };
+  return { headline, lines: lines.slice(0, maxLines), tone, offences, lesson, open: detail === 'more', repeatLine };
 }
