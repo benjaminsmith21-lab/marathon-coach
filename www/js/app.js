@@ -1620,7 +1620,7 @@ function morningSheet() {
   const init = S.weights[t] ?? (prevKey ? S.weights[prevKey] : 80);
   const lo = Math.max(30, Math.floor(init) - 20), hi = Math.min(250, Math.ceil(init) + 20), STEP = 12;
   let ticks = ''; for (let i = 0, n = Math.round((hi - lo) * 10); i <= n; i++) { const whole = i % 10 === 0, half = i % 5 === 0; ticks += `<i class="${whole ? 'w' : half ? 'h' : ''}">${whole ? `<span>${Math.round(lo + i / 10)}</span>` : ''}</i>`; }
-  const n0 = S.niggles[t]; let pain = n0?.pain ?? 0, area = n0?.area && n0.area !== 'None' ? n0.area : '', feel = S.sleepFeel[t] || 0, dr = S.drinks[t], val = init, ill = S.unwell[t] ?? null;
+  const n0 = S.niggles[t]; let pain = n0?.pain ?? 0, area = n0?.area && n0.area !== 'None' ? n0.area : '', feel = S.sleepFeel[t] || 0, dr = S.drinks[t], val = init, ill = S.unwell[t] ?? 0;
   sheet(`<div class="sh-h">Morning check</div><div class="muted small">Weigh after the toilet, before food or drink.</div>
     <div class="mc-k">Weight</div>
     <div class="wd"><div class="wd-read"><button class="wd-nudge" data-n="-1">−</button><div><b id="wdV">${init.toFixed(1)}</b><span>kg</span></div><button class="wd-nudge" data-n="1">+</button></div>
@@ -1656,28 +1656,32 @@ function morningSheet() {
   });
 }
 function bodySheet() {
+  // One tap when all is well; only if something's off do you pick more
   const t = today(); const n = S.niggles[t];
-  const yes = n && n.pain > 0;
-  const ill = S.unwell[t] ?? 0;
-  sheet(`<div class="sh-h">Feeling unwell?</div>
-    <div class="seg3" style="margin-top:10px">${[[0, 'No'], [1, 'Run-down'], [2, 'Sick']].map(([v, l]) => `<button class="pb ${ill === v && S.unwell[t] != null ? 'on' : ''}" data-ill="${v}">${l}</button>`).join('')}</div>
-    <div class="sh-h" style="margin-top:18px">Any niggles today?</div>
-    <div class="seg" style="margin-top:10px"><button class="pb ${n && !n.pain ? 'on' : ''}" id="bNo">No, all good</button><button class="pb ${yes ? 'on' : ''}" id="bYes">Yes</button></div>
-    <div id="bMore" class="${yes ? '' : 'hidden'}"><div class="muted small" style="margin-top:14px">Where?</div>
-      <div class="chips">${NIGGLE_AREAS.map((a) => `<button class="chip ${n?.area === a ? 'on' : ''}" data-area="${a}">${a}</button>`).join('')}</div>
-      <div class="muted small" style="margin-top:14px">How bad? <b id="pv">${yes ? n.pain : 3}</b>/10 <span class="muted">(4+ adjusts the next 3 days)</span></div>
-      <input type="range" min="1" max="10" value="${yes ? n.pain : 3}" id="pain" class="range">
-      <button class="btn" id="bSave">Save</button></div>`, () => {
-    let area = n?.area && n.area !== 'None' ? n.area : '';
-    $('#sheet-card').querySelectorAll('[data-ill]').forEach((b) => b.addEventListener('click', () => { S.unwell[t] = +b.dataset.ill; save(); $('#sheet-card').querySelectorAll('[data-ill]').forEach((x) => x.classList.toggle('on', x === b)); tap(); }));
-    $('#bNo').addEventListener('click', () => { S.niggles[t] = { pain: 0, area: 'None' }; save(); closeSheet(); });
-    $('#bYes').addEventListener('click', () => { $('#bMore').classList.remove('hidden'); $('#bYes').classList.add('on'); $('#bNo').classList.remove('on'); });
-    $('#sheet-card').querySelectorAll('[data-area]').forEach((c) => c.addEventListener('click', () => { area = c.dataset.area; $('#sheet-card').querySelectorAll('[data-area]').forEach((x) => x.classList.toggle('on', x === c)); }));
-    $('#pain').addEventListener('input', (e) => { $('#pv').textContent = e.target.value; });
+  let ill = S.unwell[t] || 0, sore = !!(n && n.pain > 0), area = sore ? n.area : '', pain = sore ? n.pain : 3;
+  sheet(`<div class="sh-h">How's your body?</div>
+    <button class="btn bd-ok ${ill || sore ? 'ghost' : ''}" id="bOk">${icon('check', 18)} All good</button>
+    <div class="bd-k">Something off?</div>
+    <div class="seg3">
+      <button class="pb ${ill === 1 ? 'on' : ''}" data-ill="1">Run-down</button>
+      <button class="pb ${ill === 2 ? 'on' : ''}" data-ill="2">Sick</button>
+      <button class="pb ${sore ? 'on' : ''}" id="bSore">Sore spot</button></div>
+    <div id="bMore" class="${sore ? '' : 'hidden'}"><div class="bd-k">Where?</div>
+      <div class="chips">${NIGGLE_AREAS.map((a) => `<button class="chip ${area === a ? 'on' : ''}" data-area="${a}">${a}</button>`).join('')}</div>
+      <div class="bd-k">How bad? <b id="pv">${pain}</b>/10 <span class="muted">(4+ makes the next 3 days' hard sessions easy)</span></div>
+      <input type="range" min="1" max="10" value="${pain}" id="pain" class="range"></div>
+    <button class="btn ${ill || sore ? '' : 'hidden'}" id="bSave">Save</button>`, () => {
+    const card = $('#sheet-card'); const upd = () => { $('#bSave').classList.toggle('hidden', !ill && !sore); $('#bOk').classList.toggle('ghost', !!(ill || sore)); }; upd();
+    $('#bOk').addEventListener('click', () => { S.unwell[t] = 0; S.niggles[t] = { pain: 0, area: 'None' }; save(); tap(); closeSheet(); });
+    card.querySelectorAll('[data-ill]').forEach((b) => b.addEventListener('click', () => { ill = ill === +b.dataset.ill ? 0 : +b.dataset.ill; card.querySelectorAll('[data-ill]').forEach((x) => x.classList.toggle('on', +x.dataset.ill === ill)); tap(); upd(); }));
+    $('#bSore').addEventListener('click', () => { sore = !sore; $('#bSore').classList.toggle('on', sore); $('#bMore').classList.toggle('hidden', !sore); tap(); upd(); });
+    card.querySelectorAll('[data-area]').forEach((c) => c.addEventListener('click', () => { area = c.dataset.area; card.querySelectorAll('[data-area]').forEach((x) => x.classList.toggle('on', x === c)); }));
+    $('#pain').addEventListener('input', (e) => { pain = +e.target.value; $('#pv').textContent = pain; });
     $('#bSave').addEventListener('click', () => {
-      if (!area) return toast('Pick where it hurts');
-      const pain = +$('#pain').value; S.niggles[t] = { pain, area }; save(); closeSheet();
-      if (pain >= 4) toast('Logged. Hard sessions for the next 3 days are now easy.', 4000);
+      if (sore && !area) return toast('Pick where it hurts');
+      S.unwell[t] = ill; S.niggles[t] = sore ? { pain, area } : { pain: 0, area: 'None' }; save(); closeSheet();
+      if (sore && pain >= 4) toast('Logged. Hard sessions for the next 3 days are now easy.', 4000);
+      else if (ill) toast(ill === 2 ? 'Logged. The recovery card will factor it in.' : 'Logged. Take it easy today.');
     });
   });
 }
@@ -1912,7 +1916,7 @@ function renderToday() {
   const an = activeNiggle();
   if (!(tw != null && tn != null && td != null)) html += `<h2>Morning check-in</h2><div class="checkin">
     <button class="ci ${tw != null ? 'ok' : ''}" id="ciW">${icon('scale', 20)}<span class="ci-k">Weight</span><b>${tw != null ? tw.toFixed(1) : 'Log'}</b></button>
-    <button class="ci ${tn != null ? (tn.pain >= 4 ? 'bad' : 'ok') : ''}" id="ciB">${icon('heart-pulse', 20)}<span class="ci-k">Body</span><b>${tn == null ? 'Check' : tn.pain ? `${esc(tn.area.split(' ')[0])} ${tn.pain}` : 'Good'}</b></button>
+    <button class="ci ${tn != null ? (tn.pain >= 4 || S.unwell[today()] === 2 ? 'bad' : 'ok') : ''}" id="ciB">${icon('heart-pulse', 20)}<span class="ci-k">Body</span><b>${tn == null ? 'Check' : tn.pain ? `${esc(tn.area.split(' ')[0])} ${tn.pain}` : S.unwell[today()] === 2 ? 'Sick' : S.unwell[today()] === 1 ? 'Run-down' : 'Good'}</b></button>
     <button class="ci ${td != null ? 'ok' : ''}" id="ciD">${icon('wine', 20)}<span class="ci-k">Drinks</span><b>${td == null ? 'Log' : td === 0 ? 'None' : td === 1 ? '1–2' : '3+'}</b></button>
   </div>`;
   if (an && !(tn && tn.pain >= 4)) html += `<p class="inline-warn">${icon('triangle-alert', 15)} ${esc(an.area)} ${an.pain}/10 logged recently. The next few days are adjusted.</p>`;

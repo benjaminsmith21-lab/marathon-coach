@@ -856,3 +856,8 @@ details.adjust.watch { margin-top: 10px; border-top: 0; padding-top: 0; }
 .rs-r i.bad { background: color-mix(in srgb, var(--warn) 22%, transparent); color: var(--warn); }
 .rs-r i.good { background: color-mix(in srgb, var(--done) 22%, transparent); color: var(--done); }
 .rs-r b { display: block; font-size: 15px; } .rs-r span { font-size: 14px; color: var(--soft); line-height: 1.4; }
+
+/* Body check: one tap when all is well */
+.bd-ok { width: 100%; margin-top: 14px; display: flex; align-items: center; justify-content: center; gap: 8px; }
+.bd-k { margin: 18px 0 8px; font-size: 14px; color: var(--muted); font-weight: 600; }
+#sheet-card #bSave { margin-top: 18px; width: 100%; }

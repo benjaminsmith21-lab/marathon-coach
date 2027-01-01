@@ -44,7 +44,15 @@ export function repeatOffences(A) {
   const noCheckin = days7.filter((d) => A.weights[d] == null || A.niggles[d] == null || A.drinks[d] == null);
   const drinkNights = days7.filter((d) => A.drinks[d] > 0);
   const noPli = days7.filter((d) => !A.mobility[d]);
+  // How many of the most recent occasions went right: a pattern that's already been broken isn't "on repeat"
+  const streak = (items, ok) => { let n = 0; for (const x of items) { if (ok(x)) n++; else break; } return n; };
+  const newest = (arr) => [...arr].sort((a, b) => (b.date || b).localeCompare(a.date || a));
+  const strDays = days14.filter((d) => A.dayFor(d)?.strength);
   const out = [];
+  const okStreak = {
+    hr: streak(newest(easyRuns), (a) => !hrHigh.includes(a)), cad: streak(newest(runs.filter((a) => a.cad)), (a) => !cadLow.includes(a)),
+    over: streak(newest(runs), (a) => !over.includes(a)), str: streak(newest(strDays), (d) => !!A.sDone[d]), ci: streak(newest(days7), (d) => !noCheckin.includes(d)),
+  };
   if (hrHigh.length >= 2) out.push({ id: 'hr', n: hrHigh.length, of: easyRuns.length, label: 'Easy runs too hard', fix: `Slow down until HR is under ${A.hr.easy}. Walk the hills.` });
   if (cadLow.length >= 3) out.push({ id: 'cad', n: cadLow.length, of: runs.length, label: 'Cadence below target', fix: 'Metronome on for 3×2 min of your next easy run.' });
   if (over.length >= 2) out.push({ id: 'over', n: over.length, of: runs.length, label: 'Running more than planned', fix: 'Stop at the planned distance. Extra km is borrowed from race day.' });
@@ -52,6 +60,7 @@ export function repeatOffences(A) {
   if (noCheckin.length >= 3) out.push({ id: 'ci', n: noCheckin.length, of: days7.length, label: 'Morning check-ins skipped', fix: 'Three taps before coffee. I coach blind without it.' });
   if (days7.length >= 4 && drinkNights.length > 7 - (+A.settings.dryTarget || 5)) out.push({ id: 'dr', n: drinkNights.length, of: days7.length, label: 'More drinking nights than you\'re aiming for', fix: (() => { const tg = +A.settings.dryTarget || 5; const lim = 7 - tg; const n = drinkNights.length; return `You drank on ${n} of the last ${days7.length} nights. Your goal of ${tg} alcohol-free nights a week leaves room for ${lim === 0 ? 'none' : lim === 1 ? 'one' : lim}. ${lim === 0 ? 'If you do drink, keep it away from the two nights before your long run: that\'s when it costs the most sleep and recovery.' : 'If you drink, make it a night that isn\'t one of the two before your long run: that\'s when it costs the most sleep and recovery.'}`; })() });
   if (days7.length >= 5 && noPli.length >= 5) out.push({ id: 'pli', n: days7.length - noPli.length, of: days7.length, label: `${A.settings.mobName || 'Mobility'} sessions done`, fix: 'Even 10 minutes counts. Do it while the TV\'s on.' });
+  out.forEach((o) => { o.ok = okStreak[o.id] || 0; });
   return out;
 }
 
@@ -127,7 +136,19 @@ export function coachNote(A) {
 
   // Repeat offences: name the worst one (unless already the headline)
   const worst = offences.filter((o) => !(o.id === 'hr' && /bpm|easy|hard|under/.test(headline) && tone === 'push'))[0];
-  if (worst) { concepts.push({ hr: 'hr', cad: 'cad', over: 'ramp', str: 'strength', ci: 'checkin', dr: 'drinks', pli: 'pliability' }[worst.id]); tone = tone === 'ok' ? 'warn' : tone; lines.push(`On repeat: ${worst.label.toLowerCase()} (${worst.n} of ${worst.of}). ${worst.fix}`); }
+  // A pattern is only "on repeat" if the latest occasion went wrong. Two or more right since = credit, one = back on track.
+  const BACK = { hr: ['easy runs', 'under your cap'], cad: ['runs', 'on cadence'], over: ['runs', 'at the planned distance'], str: ['strength sessions', 'done'], ci: ['mornings', 'checked in'] };
+  const fixed = offences.filter((o) => BACK[o.id] && o.ok >= 2).sort((a, b) => b.ok - a.ok)[0];
+  const open = offences.filter((o) => !(BACK[o.id] && o.ok >= 1))[0];
+  const back = offences.filter((o) => BACK[o.id] && o.ok === 1)[0];
+  if (worst && open === worst) { concepts.push({ hr: 'hr', cad: 'cad', over: 'ramp', str: 'strength', ci: 'checkin', dr: 'drinks', pli: 'pliability' }[worst.id]); tone = tone === 'ok' ? 'warn' : tone; lines.push(`On repeat: ${worst.label.toLowerCase()} (${worst.n} of ${worst.of}). ${worst.fix}`); }
+  else if (fixed) { const k = fixed.ok, m = fixed.n; lines.push({
+    hr: `Easy runs are back under control: your last ${k} stayed under your cap, after ${m} ran too hot earlier in the fortnight.`,
+    cad: `Cadence is sticking: your last ${k} runs were on target, after ${m} came in low earlier in the fortnight.`,
+    over: `Good discipline: your last ${k} runs stopped at the planned distance, after ${m} ran long earlier in the fortnight.`,
+    str: `Strength is back on track: you've done your last ${k} sessions, after missing ${m} earlier in the fortnight. That's the discipline that counts.`,
+    ci: `Check-ins are back: the last ${k} mornings logged, after ${m} were skipped earlier in the week.` }[fixed.id]); }
+  else if (back) { const one = { hr: 'easy run stayed under your cap', cad: 'run was on cadence', over: 'run stopped at the planned distance', str: 'strength session got done', ci: 'morning check-in got done' }[back.id]; lines.push(`Good: your last ${one}. Make it two in a row.`); }
 
   // Challenge for the next session
   // Only look ahead when the next session needs preparing for (long, race-pace, hills, quality, race)
